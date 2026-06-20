@@ -49,12 +49,14 @@ import { checkDictation, type DictationResult } from "./dictation-diff";
 import {
   createEmptyDictationProgress,
   DICTATION_PROGRESS_KEY,
+  dictationMasteryKey,
   type DictationPromptMode,
   findNextUnmasteredItem,
   getDictationCursor,
   isDictationMastered,
   parseDictationProgress,
   recordDictationAttempt,
+  resetDictationMastery,
   selectionKey,
   setDictationCursor,
 } from "./dictation-progress";
@@ -510,17 +512,19 @@ export function DictationReviewView({
     [includeAi, includeUser],
   );
 
-  // The source queue: selected conversations' lines, filtered to the enabled types, in order.
+  // The source queue: selected conversations' lines, filtered to the enabled types, in order. Each line
+  // carries a content-based masteryKey so the same sentence (across conversations or a regenerate) is one
+  // unit and duplicates never re-drill.
   const items = useMemo(
     () =>
       selectedIds
         .flatMap((id) => itemsByConv[id] ?? [])
         .filter((it) => includes(it.side))
-        .map((item) => ({
-          ...item,
-          text: toDictationPlainText(item.text),
-        }))
-        .filter((item) => item.text.length > 0),
+        .map((item) => {
+          const text = toDictationPlainText(item.text);
+          return { ...item, text, masteryKey: dictationMasteryKey(text) };
+        })
+        .filter((item) => item.masteryKey.length > 0),
     [selectedIds, itemsByConv, includes],
   );
 
@@ -553,17 +557,18 @@ export function DictationReviewView({
     if (
       !scopeChanged &&
       active &&
-      (answered || !isDictationMastered(progress, active.id, mode))
+      (answered || !isDictationMastered(progress, active.masteryKey, mode))
     ) {
       return;
     }
 
     const savedId = getDictationCursor(progress, selectedKey, mode);
+    const savedItem = savedId
+      ? items.find((item) => item.id === savedId)
+      : undefined;
     const saved =
-      items.find((item) => item.id === savedId) &&
-      savedId &&
-      !isDictationMastered(progress, savedId, mode)
-        ? savedId
+      savedItem && !isDictationMastered(progress, savedItem.masteryKey, mode)
+        ? savedItem.id
         : null;
     const fallback = findNextUnmasteredItem(items, null, progress, mode, 1);
     const nextId = saved ?? fallback?.id ?? null;
@@ -657,7 +662,12 @@ export function DictationReviewView({
     setResult(nextResult);
     if (!usedHint || !nextResult.correct) {
       setProgress((previous) =>
-        recordDictationAttempt(previous, current.id, mode, nextResult.correct),
+        recordDictationAttempt(
+          previous,
+          current.masteryKey,
+          mode,
+          nextResult.correct,
+        ),
       );
     }
   }
@@ -669,6 +679,25 @@ export function DictationReviewView({
     setInput(nextInput);
     setUsedHint(true);
     requestAnimationFrame(() => inputRef.current?.focus());
+  }
+
+  // "Practice all again": clear this mode's mastery for the current queue so a finished set re-opens
+  // instead of dead-ending, then drop back to the first line.
+  function resetMastery() {
+    const keys = items.map((item) => item.masteryKey);
+    const first = items[0] ?? null;
+    setProgress((previous) =>
+      setDictationCursor(
+        resetDictationMastery(previous, keys, mode),
+        selectedKey,
+        mode,
+        first?.id ?? null,
+      ),
+    );
+    setInput("");
+    setResult(null);
+    setUsedHint(false);
+    setCurrentId(first?.id ?? null);
   }
 
   function retryCurrent() {
@@ -769,7 +798,7 @@ export function DictationReviewView({
   // Progress is now measured by mastery (answered-correct lines), not cursor position: the queue keeps
   // mastered lines but skips them, so a position counter would jump around and never complete.
   const masteredCount = items.filter((item) =>
-    isDictationMastered(progress, item.id, mode),
+    isDictationMastered(progress, item.masteryKey, mode),
   ).length;
   const allMastered =
     queueReady && items.length > 0 && masteredCount === items.length;
@@ -888,6 +917,16 @@ export function DictationReviewView({
                 ? t("dictationReview.allDoneHint")
                 : t("dictationReview.noSelectionHint")}
             </p>
+            {allMastered && (
+              <button
+                type="button"
+                onClick={resetMastery}
+                className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-md bg-primary px-5 text-ui-body font-medium text-primary-foreground shadow-minimal transition-colors hover:bg-primary/90"
+              >
+                <RotateCcwIcon className="size-4" />
+                {t("dictationReview.resetMastery")}
+              </button>
+            )}
           </div>
         ) : (
           <div className="flex min-h-0 flex-1 flex-col">

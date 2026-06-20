@@ -1,4 +1,12 @@
-export const DICTATION_PROGRESS_KEY = "dictation-review:progress:v1";
+// Bumped to v2 when mastery moved from per-message ids to stable content keys (see dictationMasteryKey)
+// and from "correct once" to a multi-correct threshold — old per-message attempts no longer apply, so a
+// new key starts everyone clean rather than carrying orphaned counts.
+export const DICTATION_PROGRESS_KEY = "dictation-review:progress:v2";
+
+// How many correct transcriptions retire a line from the training queue. Listening is not "heard it
+// once"; one correct attempt is luck as often as skill, so a line stays in rotation until answered
+// correctly this many times — and a later mistake (lastResult flips to incorrect) brings it back.
+export const DICTATION_MASTERY_THRESHOLD = 2;
 
 export type DictationPromptMode = "audio" | "meaning";
 type DictationAttemptResult = "correct" | "incorrect";
@@ -21,6 +29,20 @@ export interface DictationProgress {
 
 export function createEmptyDictationProgress(): DictationProgress {
   return { version: 1, attempts: {}, cursors: {} };
+}
+
+// Stable mastery key for a sentence: lowercased, whitespace-collapsed, punctuation-insensitive content.
+// Keyed by what was said, not which message instance said it — so the same sentence in two conversations
+// (or after a regenerate that changes the turn id) is one unit, and duplicates never re-drill. Mirrors
+// the grader's leniency (dictation-diff) so "the same line" means the same thing in both places.
+export function dictationMasteryKey(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize("NFC")
+    .split(/\s+/)
+    .map((token) => token.replace(/[^\p{L}\p{N}]/gu, ""))
+    .filter(Boolean)
+    .join(" ");
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -79,14 +101,15 @@ export function setDictationCursor(
   return { ...progress, cursors };
 }
 
+// Record one attempt against a sentence's content key (see dictationMasteryKey).
 export function recordDictationAttempt(
   progress: DictationProgress,
-  itemId: string,
+  masteryKey: string,
   mode: DictationPromptMode,
   correct: boolean,
   updatedAt = Date.now(),
 ): DictationProgress {
-  const previous = progress.attempts[itemId]?.[mode];
+  const previous = progress.attempts[masteryKey]?.[mode];
   const stats: DictationAttemptStats = {
     correctCount: (previous?.correctCount ?? 0) + (correct ? 1 : 0),
     incorrectCount: (previous?.incorrectCount ?? 0) + (correct ? 0 : 1),
@@ -97,23 +120,56 @@ export function recordDictationAttempt(
     ...progress,
     attempts: {
       ...progress.attempts,
-      [itemId]: {
-        ...progress.attempts[itemId],
+      [masteryKey]: {
+        ...progress.attempts[masteryKey],
         [mode]: stats,
       },
     },
   };
 }
 
+// Mastered = answered correctly at least DICTATION_MASTERY_THRESHOLD times AND not since gotten wrong.
+// The last-result guard is what makes a mistake resurface a previously-retired line for another pass.
 export function isDictationMastered(
   progress: DictationProgress,
-  itemId: string,
+  masteryKey: string,
   mode: DictationPromptMode,
 ): boolean {
-  return (progress.attempts[itemId]?.[mode]?.correctCount ?? 0) > 0;
+  const stats = progress.attempts[masteryKey]?.[mode];
+  if (!stats) return false;
+  return (
+    stats.correctCount >= DICTATION_MASTERY_THRESHOLD &&
+    stats.lastResult === "correct"
+  );
 }
 
-export function findNextUnmasteredItem<T extends { id: string }>(
+// Wipe mastery for the given content keys in one mode — backs "Practice all again" so a finished queue
+// is never a dead end. Other modes' progress is left untouched.
+export function resetDictationMastery(
+  progress: DictationProgress,
+  masteryKeys: string[],
+  mode: DictationPromptMode,
+): DictationProgress {
+  const keys = new Set(masteryKeys);
+  let changed = false;
+  const attempts: DictationProgress["attempts"] = {};
+  for (const [key, modes] of Object.entries(progress.attempts)) {
+    if (!keys.has(key) || !modes[mode]) {
+      attempts[key] = modes;
+      continue;
+    }
+    changed = true;
+    const { [mode]: _dropped, ...rest } = modes;
+    if (Object.keys(rest).length > 0) attempts[key] = rest;
+  }
+  return changed ? { ...progress, attempts } : progress;
+}
+
+// Walk the queue from the current line in `delta` direction, returning the next line whose content key
+// is not yet mastered in this mode. `masteryKey` falls back to `id` for callers without content keys.
+export function findNextUnmasteredItem<
+  T extends { id: string; masteryKey?: string },
+>(
   items: T[],
   currentId: string | null,
   progress: DictationProgress,
@@ -126,7 +182,8 @@ export function findNextUnmasteredItem<T extends { id: string }>(
   for (let step = 1; step <= items.length; step++) {
     const index = (start + delta * step + items.length) % items.length;
     const item = items[index];
-    if (!isDictationMastered(progress, item.id, mode)) return item;
+    if (!isDictationMastered(progress, item.masteryKey ?? item.id, mode))
+      return item;
   }
   return null;
 }
