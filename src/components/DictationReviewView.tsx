@@ -28,6 +28,7 @@ import {
   useKeybindings,
 } from "@/lib/app-actions";
 import { cn } from "@/lib/utils";
+import { getProvider } from "../config";
 import { getAppState, setAppState } from "../db/app-state";
 import type { ConversationMeta } from "../db/conversations";
 import { loadChatHistory } from "../db/turns";
@@ -388,6 +389,8 @@ export function DictationReviewView({
   const [includeAi, setIncludeAi] = useState(initial.includeAi);
   const [includeUser, setIncludeUser] = useState(initial.includeUser);
   const [autoplay, setAutoplay] = useState(initial.autoplay);
+  // By-meaning mode needs an LLM to translate lines on demand; null while we detect a provider.
+  const [llmAvailable, setLlmAvailable] = useState<boolean | null>(null);
 
   const [itemsByConv, setItemsByConv] = useState<
     Record<string, ListeningItem[]>
@@ -450,6 +453,25 @@ export function DictationReviewView({
       () => {},
     );
   }, [progress, progressReady]);
+
+  // Detect whether by-meaning mode is usable (it translates lines on demand). If not, fall back to
+  // by-ear so a persisted "meaning" mode doesn't strand the user on a mode that can't load prompts.
+  useEffect(() => {
+    let cancelled = false;
+    getProvider()
+      .then((p) => {
+        if (cancelled) return;
+        const available = !!p;
+        setLlmAvailable(available);
+        if (!available) setMode((m) => (m === "meaning" ? "audio" : m));
+      })
+      .catch(() => {
+        if (!cancelled) setLlmAvailable(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // The most recently active conversations — the default selection until the learner picks their own.
   const recentIds = useMemo(
@@ -854,13 +876,20 @@ export function DictationReviewView({
               <div className="inline-flex shrink-0 rounded-md bg-muted p-0.5 text-ui-caption">
                 {(["audio", "meaning"] as const).map((m) => {
                   const ModeIcon = m === "audio" ? EarIcon : LanguagesIcon;
+                  const blocked = m === "meaning" && llmAvailable === false;
                   return (
                     <button
                       key={m}
                       type="button"
-                      onClick={() => setMode(m)}
+                      onClick={() => !blocked && setMode(m)}
+                      disabled={blocked}
                       data-active={mode === m}
-                      className="inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 font-medium text-ui-muted transition-colors data-[active=true]:bg-background data-[active=true]:text-foreground data-[active=true]:shadow-minimal-flat"
+                      title={
+                        blocked
+                          ? t("dictationReview.meaningNeedsLlm")
+                          : undefined
+                      }
+                      className="inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 font-medium text-ui-muted transition-colors data-[active=true]:bg-background data-[active=true]:text-foreground data-[active=true]:shadow-minimal-flat disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       <ModeIcon className="size-3.5" />
                       {m === "audio"

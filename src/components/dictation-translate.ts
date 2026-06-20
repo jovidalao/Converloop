@@ -1,35 +1,41 @@
 import { getProvider, loadConfig } from "../config";
+import { getAppState, setAppState } from "../db/app-state";
 
-// Native-language prompt for the by-meaning dictation mode: the learner reads this and reproduces the
+// Native-language prompt for the by-meaning replay mode: the learner reads this and reproduces the
 // original target sentence. Most cached lines have no stored translation, so we translate them on
 // demand and cache the result — keyed by language pair + sentence — so a sentence always shows the
-// same prompt and repeats are instant (and survive restarts). Expression-gap lines never reach here:
-// their native source is already on the ListeningItem (see tts/listening.ts).
+// same prompt and repeats are instant. The cache lives in SQLite app_state (not localStorage) so it
+// travels with backups, matching where review progress is stored. Expression-gap lines never reach
+// here: their native source is already on the ListeningItem (see tts/listening.ts).
 
 // Thrown when no LLM provider is configured — the view maps this to a friendly, localized message.
 export const NO_PROVIDER = "no-provider";
 
 const memo = new Map<string, string>();
-const LS_KEY = "lang-agent.dictation-translations";
+const APP_STATE_KEY = "dictation-review:translations:v1";
 
-function loadStore(): Record<string, string> {
+// Lazily mirror the persisted blob into memory; a missing DB (plain-browser dev) just means we
+// re-translate this session.
+let store: Record<string, string> | null = null;
+
+async function ensureStore(): Promise<Record<string, string>> {
+  if (store) return store;
   try {
-    return JSON.parse(localStorage.getItem(LS_KEY) ?? "{}") as Record<
-      string,
-      string
-    >;
+    const raw = await getAppState(APP_STATE_KEY);
+    store = raw ? (JSON.parse(raw) as Record<string, string>) : {};
   } catch {
-    return {};
+    store = {};
   }
+  return store;
 }
 
-function persist(key: string, value: string) {
+async function persist(key: string, value: string): Promise<void> {
+  const current = await ensureStore();
+  current[key] = value;
   try {
-    const store = loadStore();
-    store[key] = value;
-    localStorage.setItem(LS_KEY, JSON.stringify(store));
+    await setAppState(APP_STATE_KEY, JSON.stringify(current));
   } catch {
-    // A full/blocked localStorage just means we re-translate next session — not worth surfacing.
+    // A missing/blocked DB just means we re-translate next session — not worth surfacing.
   }
 }
 
@@ -39,10 +45,12 @@ export async function translateForPrompt(sentence: string): Promise<string> {
   const cfg = loadConfig();
   const key = `${cfg.targetLanguage}»${cfg.nativeLanguage}»${text}`;
 
-  const cached = memo.get(key) ?? loadStore()[key];
-  if (cached) {
-    memo.set(key, cached);
-    return cached;
+  const cachedMemo = memo.get(key);
+  if (cachedMemo) return cachedMemo;
+  const persisted = (await ensureStore())[key];
+  if (persisted) {
+    memo.set(key, persisted);
+    return persisted;
   }
 
   const provider = await getProvider();
@@ -66,6 +74,6 @@ export async function translateForPrompt(sentence: string): Promise<string> {
     .replace(/^["“”'']+|["“”'']+$/g, "")
     .trim();
   memo.set(key, clean);
-  persist(key, clean);
+  await persist(key, clean);
   return clean;
 }
