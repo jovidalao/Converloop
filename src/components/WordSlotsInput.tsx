@@ -129,11 +129,12 @@ export const WordSlotsInput = forwardRef<
                   >
                     {word || " "}
                   </span>
-                  {/* Visible caret: the overlaid textarea hides the real one, so mark the active slot. */}
+                  {/* Visible caret: the overlaid textarea hides the real one, so sit a blinking cursor at
+                      the start of the active slot's underline. */}
                   {active && focused && (
                     <span
                       aria-hidden
-                      className="pointer-events-none absolute inset-y-1 right-1 w-[1.5px] animate-pulse rounded-full bg-primary"
+                      className="pointer-events-none absolute inset-y-1 left-0 w-[2px] animate-caret-blink rounded-full bg-primary"
                     />
                   )}
                 </span>
