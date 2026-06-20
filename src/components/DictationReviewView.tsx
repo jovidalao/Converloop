@@ -61,7 +61,10 @@ import {
   selectionKey,
   setDictationCursor,
 } from "./dictation-progress";
-import { toDictationPlainText } from "./dictation-text";
+import {
+  segmentDictationSentences,
+  toDictationPlainText,
+} from "./dictation-text";
 import { NO_PROVIDER, translateForPrompt } from "./dictation-translate";
 import { type ProviderKind, ProviderStatus } from "./ProviderStatus";
 import { SpeakButton } from "./SpeakButton";
@@ -90,7 +93,9 @@ const DEFAULTS: PersistedState = {
   customized: false,
   mode: "audio",
   includeAi: true,
-  includeUser: true,
+  // Default to AI replies only — they make for richer listening material than re-typing the polished
+  // version of a line you already wrote. The learner can opt their own lines in from settings.
+  includeUser: false,
   autoplay: true,
 };
 
@@ -542,9 +547,18 @@ export function DictationReviewView({
       selectedIds
         .flatMap((id) => itemsByConv[id] ?? [])
         .filter((it) => includes(it.side))
-        .map((item) => {
-          const text = toDictationPlainText(item.text);
-          return { ...item, text, masteryKey: dictationMasteryKey(text) };
+        .flatMap((item) => {
+          const plain = toDictationPlainText(item.text);
+          // AI replies can be long and multi-clause — split them into per-sentence items. The learner's
+          // own lines are kept whole (usually one sentence, and they carry the native prompt).
+          const segments =
+            item.side === "ai" ? segmentDictationSentences(plain) : [plain];
+          return segments.map((text, i) => ({
+            ...item,
+            id: segments.length > 1 ? `${item.id}#${i}` : item.id,
+            text,
+            masteryKey: dictationMasteryKey(text),
+          }));
         })
         .filter((item) => item.masteryKey.length > 0),
     [selectedIds, itemsByConv, includes],

@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { toDictationPlainText } from "./dictation-text";
+import {
+  segmentDictationSentences,
+  toDictationPlainText,
+} from "./dictation-text";
 
 describe("toDictationPlainText", () => {
   it("removes emphasis markers from a conversation reply", () => {
@@ -22,5 +25,41 @@ describe("toDictationPlainText", () => {
     expect(toDictationPlainText("```text\nSpeak clearly.\n```")).toBe(
       "Speak clearly.",
     );
+  });
+});
+
+describe("segmentDictationSentences", () => {
+  it("splits a multi-sentence reply into one item per sentence", () => {
+    expect(
+      segmentDictationSentences(
+        "I went to the market. Then I cooked dinner. It was great!",
+      ),
+    ).toEqual([
+      "I went to the market.",
+      "Then I cooked dinner.",
+      "It was great!",
+    ]);
+  });
+
+  it("folds a leading filler fragment into the next sentence", () => {
+    expect(segmentDictationSentences("Yes. I can do that today.")).toEqual([
+      "Yes. I can do that today.",
+    ]);
+  });
+
+  it("merges a tiny fragment back so a real sentence is not lost", () => {
+    expect(segmentDictationSentences("Mr. Smith went home early.")).toEqual([
+      "Mr. Smith went home early.",
+    ]);
+  });
+
+  it("returns a single item for a line with no sentence punctuation", () => {
+    expect(segmentDictationSentences("just a phrase here")).toEqual([
+      "just a phrase here",
+    ]);
+  });
+
+  it("drops an ultra-short line entirely", () => {
+    expect(segmentDictationSentences("Sure!")).toEqual([]);
   });
 });
