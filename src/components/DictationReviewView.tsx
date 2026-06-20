@@ -86,6 +86,8 @@ interface PersistedState {
   includeUser: boolean;
   /** Speak the current line automatically when it appears (by-ear mode only). */
   autoplay: boolean;
+  /** Reveal each word's slot (count + length). Off = unaided single-line dictation. */
+  revealShape: boolean;
 }
 
 const DEFAULTS: PersistedState = {
@@ -97,6 +99,7 @@ const DEFAULTS: PersistedState = {
   // version of a line you already wrote. The learner can opt their own lines in from settings.
   includeUser: false,
   autoplay: true,
+  revealShape: true,
 };
 
 function loadPersisted(): PersistedState {
@@ -312,6 +315,8 @@ function SettingsPopover({
   setIncludeUser,
   autoplay,
   setAutoplay,
+  revealShape,
+  setRevealShape,
 }: {
   mode: DictationPromptMode;
   includeAi: boolean;
@@ -320,6 +325,8 @@ function SettingsPopover({
   setIncludeUser: (v: boolean) => void;
   autoplay: boolean;
   setAutoplay: (v: boolean) => void;
+  revealShape: boolean;
+  setRevealShape: (v: boolean) => void;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -371,6 +378,9 @@ function SettingsPopover({
               <Switch checked={autoplay} onCheckedChange={setAutoplay} />
             </SettingRow>
           )}
+          <SettingRow label={t("dictationReview.revealShape")}>
+            <Switch checked={revealShape} onCheckedChange={setRevealShape} />
+          </SettingRow>
         </div>
       )}
     </div>
@@ -394,6 +404,7 @@ export function DictationReviewView({
   const [includeAi, setIncludeAi] = useState(initial.includeAi);
   const [includeUser, setIncludeUser] = useState(initial.includeUser);
   const [autoplay, setAutoplay] = useState(initial.autoplay);
+  const [revealShape, setRevealShape] = useState(initial.revealShape);
   // By-meaning mode needs an LLM to translate lines on demand; null while we detect a provider.
   const [llmAvailable, setLlmAvailable] = useState<boolean | null>(null);
 
@@ -502,9 +513,18 @@ export function DictationReviewView({
       includeAi,
       includeUser,
       autoplay,
+      revealShape,
     };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  }, [selectedIds, customized, mode, includeAi, includeUser, autoplay]);
+  }, [
+    selectedIds,
+    customized,
+    mode,
+    includeAi,
+    includeUser,
+    autoplay,
+    revealShape,
+  ]);
 
   // Drop selections whose conversation has since been deleted.
   useEffect(() => {
@@ -934,6 +954,8 @@ export function DictationReviewView({
                 setIncludeUser={setIncludeUser}
                 autoplay={autoplay}
                 setAutoplay={setAutoplay}
+                revealShape={revealShape}
+                setRevealShape={setRevealShape}
               />
             </div>
           </div>
@@ -1073,6 +1095,7 @@ export function DictationReviewView({
                     onChange={setInput}
                     onKeyDown={onInputKeyDown}
                     targetText={current.text}
+                    showShape={revealShape}
                     ariaLabel={
                       mode === "meaning"
                         ? t("dictationReview.inputPlaceholderMeaning")

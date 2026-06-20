@@ -1,4 +1,4 @@
-import { forwardRef, useMemo } from "react";
+import { forwardRef, useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
 
 export function dictationSlotWords(text: string): string[] {
@@ -51,8 +51,11 @@ export const WordSlotsInput = forwardRef<
     /** Target sentence used only to derive the number and widths of the hint underlines. */
     targetText: string;
     ariaLabel: string;
+    /** When false, hide the word count/length structure and type into one plain line. */
+    showShape?: boolean;
   }
->(({ value, onChange, onKeyDown, targetText, ariaLabel }, ref) => {
+>(({ value, onChange, onKeyDown, targetText, ariaLabel, showShape = true }, ref) => {
+  const [focused, setFocused] = useState(false);
   const { tokens, activeIndex } = useMemo(() => {
     const toks = value.split(/\s+/).filter(Boolean);
     // The slot being typed: the last word, or a fresh empty slot right after a space.
@@ -66,6 +69,24 @@ export const WordSlotsInput = forwardRef<
     [targetText],
   );
   const targetWordCount = targetWords.length;
+
+  // No-shape mode: a single plain line with a visible caret — gives away neither word count nor length.
+  if (!showShape) {
+    return (
+      <textarea
+        ref={ref}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={onKeyDown}
+        rows={1}
+        aria-label={ariaLabel}
+        autoComplete="off"
+        autoCapitalize="off"
+        spellCheck={false}
+        className="w-full shrink-0 resize-none border-b-2 border-border bg-transparent px-2 py-2 text-center text-xl leading-relaxed text-foreground caret-primary outline-none transition-colors focus:border-primary"
+      />
+    );
+  }
 
   // Always show at least the target's worth of slots (the word-count hint); grow if the learner
   // overshoots so every typed word stays visible.
@@ -104,6 +125,13 @@ export const WordSlotsInput = forwardRef<
                 >
                   {word || " "}
                 </span>
+                {/* Visible caret: the overlaid textarea hides the real one, so mark the active slot. */}
+                {active && focused && (
+                  <span
+                    aria-hidden
+                    className="pointer-events-none absolute inset-y-1 right-1 w-[1.5px] animate-pulse rounded-full bg-primary"
+                  />
+                )}
               </span>
               <span
                 className={cn(
@@ -126,6 +154,8 @@ export const WordSlotsInput = forwardRef<
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={onKeyDown}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
         rows={1}
         aria-label={ariaLabel}
         autoComplete="off"
