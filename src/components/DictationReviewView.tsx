@@ -4,8 +4,8 @@ import {
   GaugeIcon,
   LanguagesIcon,
   LightbulbIcon,
-  PencilLineIcon,
   PlayIcon,
+  Repeat2Icon,
   RotateCcwIcon,
   Settings2Icon,
   SkipBackIcon,
@@ -817,7 +817,7 @@ export function DictationReviewView({
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex min-w-0 items-center gap-4">
               <h2 className="m-0 flex shrink-0 items-center gap-2.5 text-ui-title font-semibold">
-                <PencilLineIcon className="size-6 shrink-0 text-primary" />
+                <Repeat2Icon className="size-6 shrink-0 text-primary" />
                 {t("dictationReview.title")}
               </h2>
               <div className="inline-flex shrink-0 rounded-md bg-muted p-0.5 text-ui-caption">
@@ -874,7 +874,7 @@ export function DictationReviewView({
             {allMastered ? (
               <CheckIcon className="mb-3 size-9 text-success" />
             ) : (
-              <PencilLineIcon className="mb-3 size-9 text-ui-muted" />
+              <Repeat2Icon className="mb-3 size-9 text-ui-muted" />
             )}
             <p className="m-0 text-ui-body text-foreground">
               {selectedIds.length === 0

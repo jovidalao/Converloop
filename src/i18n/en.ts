@@ -332,9 +332,9 @@ export const en = {
     listening: "Listening practice",
     listeningTooltip:
       "Play the lines from your past conversations in order, on repeat — for ear training",
-    dictationReview: "Sentence dictation",
+    dictationReview: "Replay review",
     dictationReviewTooltip:
-      "Replay sentences from your past conversations and type what you hear — served from cache, offline",
+      "Replay the real sentences you've chatted and type them back — served from cache, offline",
     group: {
       pinned: "Pinned",
       today: "Today",
@@ -516,22 +516,24 @@ export const en = {
     shortcutHint: "Space play/pause · ← → previous/next",
   },
   dictationReview: {
-    title: "Sentence dictation",
+    title: "Replay review",
     modeAudio: "By ear",
     modeMeaning: "By meaning",
     typeAi: "AI replies",
     typeUser: "Your polished lines",
     autoplay: "Autoplay",
-    noSelection: "Pick conversations to start dictation",
+    noSelection: "Pick conversations to start replay review",
     noSelectionHint:
-      "Their AI replies and the polished version of your own lines are replayed from cache — listen and type each one.",
+      "Replay the real sentences you've chatted — AI replies and the polished version of your own lines, all served from cache. Listen and type each one back.",
     noItems:
       "No matching lines in the selected conversations — try enabling another type.",
-    allDone: "You have completed every matching line in this mode.",
+    allDone: "You have mastered every line in this mode.",
     allDoneHint:
-      "Switch modes or select another conversation to keep training.",
-    settingsLabel: "Dictation settings",
-    contentLabel: "Lines to dictate",
+      "Switch modes, pick another conversation, or practice them all again.",
+    resetMastery: "Practice all again",
+    settingsLabel: "Replay settings",
+    contentLabel: "Lines to replay",
+    revealShape: "Show word count & length",
     inputPlaceholder: "Type what you hear…",
     inputPlaceholderMeaning: "Write the original sentence…",
     slow: "Slow",
@@ -541,6 +543,7 @@ export const en = {
     skip: "Skip",
     correct: "All correct",
     missedWords: "Missed {n} word(s)",
+    masteredOtherMode: "{n} mastered in the other mode",
     translation: "Meaning",
     yourAnswer: "Your answer",
     playPronunciation: "Play pronunciation",
@@ -551,6 +554,7 @@ export const en = {
     tryAgain: "Try again",
     submit: "Submit",
     showAnswer: "Show answer",
+    meaningNeedsLlm: "By-meaning mode needs an LLM provider",
     translateNeedsLlm:
       "Showing the meaning needs an LLM provider — set one up in settings.",
     translateFailed: "Couldn't translate this line — try again.",
@@ -647,7 +651,7 @@ export const en = {
     learning: "Create lesson",
     customLearning: "Practice Center",
     listening: "Listening practice",
-    dictationReview: "Sentence dictation",
+    dictationReview: "Replay review",
     design: "Design notes",
     agents: "Capabilities",
     logs: "Logs",
