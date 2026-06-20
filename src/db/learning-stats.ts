@@ -1,4 +1,5 @@
 import { db } from "./client";
+import { getDictationPracticeDays } from "./dictation-practice-log";
 import { turn } from "./schema";
 
 // Read-only learning-achievements stats for the practice-stats card. Pure helpers
@@ -82,10 +83,15 @@ export async function getLearningStats(): Promise<LearningStats> {
     const day = localDayNumber(row.createdAt);
     dayCounts.set(day, (dayCounts.get(day) ?? 0) + 1);
   }
+  // Fold in replay-review practice (which creates no chat turns) so it counts toward streak and trend.
+  for (const [day, count] of await getDictationPracticeDays()) {
+    dayCounts.set(day, (dayCounts.get(day) ?? 0) + count);
+  }
+  const totalSentences = [...dayCounts.values()].reduce((a, b) => a + b, 0);
   const { current, longest } = computeStreaks(dayCounts.keys(), today);
 
   return {
-    totalSentences: turns.length,
+    totalSentences,
     activeDays: dayCounts.size,
     currentStreak: current,
     longestStreak: longest,

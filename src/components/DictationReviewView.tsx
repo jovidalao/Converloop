@@ -31,6 +31,7 @@ import { cn } from "@/lib/utils";
 import { getProvider } from "../config";
 import { getAppState, setAppState } from "../db/app-state";
 import type { ConversationMeta } from "../db/conversations";
+import { recordDictationPractice } from "../db/dictation-practice-log";
 import { loadChatHistory } from "../db/turns";
 import {
   buildConversationItems,
@@ -50,8 +51,8 @@ import { checkDictation, type DictationResult } from "./dictation-diff";
 import {
   createEmptyDictationProgress,
   DICTATION_PROGRESS_KEY,
-  dictationMasteryKey,
   type DictationPromptMode,
+  dictationMasteryKey,
   findNextUnmasteredItem,
   getDictationCursor,
   isDictationMastered,
@@ -718,6 +719,8 @@ export function DictationReviewView({
       lenient: mode === "meaning",
     });
     setResult(nextResult);
+    // Count this attempt toward the global practice streak/trend (replay review creates no chat turns).
+    void recordDictationPractice();
     if (!usedHint || !nextResult.correct) {
       setProgress((previous) =>
         recordDictationAttempt(
@@ -858,6 +861,12 @@ export function DictationReviewView({
   const masteredCount = items.filter((item) =>
     isDictationMastered(progress, item.masteryKey, mode),
   ).length;
+  // How many of these lines the learner has already mastered in the other mode — a nudge that switching
+  // modes isn't starting from scratch.
+  const otherMode: DictationPromptMode = mode === "audio" ? "meaning" : "audio";
+  const masteredOtherCount = items.filter((item) =>
+    isDictationMastered(progress, item.masteryKey, otherMode),
+  ).length;
   const allMastered =
     queueReady && items.length > 0 && masteredCount === items.length;
   const missCount =
@@ -933,6 +942,13 @@ export function DictationReviewView({
                   );
                 })}
               </div>
+              {masteredOtherCount > 0 && (
+                <span className="hidden shrink-0 text-ui-caption text-ui-muted sm:inline">
+                  {t("dictationReview.masteredOtherMode", {
+                    n: masteredOtherCount,
+                  })}
+                </span>
+              )}
             </div>
             <div className="ml-auto flex items-center gap-2">
               <ConversationPickerPopover
