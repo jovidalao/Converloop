@@ -18,12 +18,56 @@ export interface DictationResult {
   expectedTokens: DictationToken[];
 }
 
-// Lowercase and drop every non-alphanumeric mark. This is deliberately lenient: apostrophes, hyphens
-// and end punctuation aren't audible, so "don't" matches "dont" and "today." matches "today" — what
-// matters in a listening drill is whether you heard the word. Returns "" for pure-punctuation tokens
-// (e.g. a lone "—"), which are then never counted as a miss.
+// Single-word number ↔ digit equivalences, collapsed to the digit form so "5" and "five" match (a
+// common dictation slip when the audio says a number). Bounded to single tokens — hyphenated compounds
+// like "twenty-one" are left as-is.
+const NUMBER_WORDS: Record<string, string> = {
+  zero: "0",
+  one: "1",
+  two: "2",
+  three: "3",
+  four: "4",
+  five: "5",
+  six: "6",
+  seven: "7",
+  eight: "8",
+  nine: "9",
+  ten: "10",
+  eleven: "11",
+  twelve: "12",
+  thirteen: "13",
+  fourteen: "14",
+  fifteen: "15",
+  sixteen: "16",
+  seventeen: "17",
+  eighteen: "18",
+  nineteen: "19",
+  twenty: "20",
+  thirty: "30",
+  forty: "40",
+  fifty: "50",
+  sixty: "60",
+  seventy: "70",
+  eighty: "80",
+  ninety: "90",
+  hundred: "100",
+  thousand: "1000",
+  million: "1000000",
+};
+
+// Lowercase a token to its comparable form. Apostrophes are kept (curly normalized to straight) so
+// homophones a dictation drill should distinguish — "it's"/"its", "we're"/"were", "you're"/"your" —
+// don't collapse together; other punctuation (hyphens, end marks) is dropped because it isn't audible.
+// Single number words fold to their digit form. Returns "" for pure-punctuation tokens (e.g. a lone
+// "—"), which are then never counted as a miss.
 function normalize(token: string): string {
-  return token.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  const core = token
+    .toLowerCase()
+    .normalize("NFC")
+    .replace(/['‘’]/g, "'")
+    .replace(/[^\p{L}\p{N}']/gu, "")
+    .replace(/^'+|'+$/g, "");
+  return NUMBER_WORDS[core] ?? core;
 }
 
 function words(text: string): string[] {
@@ -64,9 +108,14 @@ function lcsMatchedIndices(a: string[], b: string[]): Set<number> {
 }
 
 // Grade a dictation attempt against the known target sentence.
+//
+// `lenient` (by-meaning mode): the learner is reproducing the sentence from its translation, where word
+// order can shift and extra filler is fine, so the verdict is "every target word is present (in order)"
+// rather than an exact word-for-word match. By-ear mode stays strict — transcription is verbatim.
 export function checkDictation(
   expected: string,
   actual: string,
+  { lenient = false }: { lenient?: boolean } = {},
 ): DictationResult {
   const displayWords = words(expected);
 
@@ -90,6 +139,11 @@ export function checkDictation(
     status: normalize(w) === "" || matchedDisplay.has(idx) ? "hit" : "miss",
   }));
 
-  const correct = expectedNorm.join(" ") === actualNorm.join(" ");
+  // Strict: exact normalized word sequence. Lenient: every target word covered (extras/order tolerated),
+  // i.e. the LCS spans the whole expected side.
+  const allExpectedHit = matched.size === expectedNorm.length;
+  const correct = lenient
+    ? allExpectedHit
+    : expectedNorm.join(" ") === actualNorm.join(" ");
   return { correct, expectedTokens };
 }

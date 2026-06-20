@@ -658,7 +658,9 @@ export function DictationReviewView({
   function check() {
     if (!current || answered) return;
     stop();
-    const nextResult = checkDictation(current.text, input);
+    const nextResult = checkDictation(current.text, input, {
+      lenient: mode === "meaning",
+    });
     setResult(nextResult);
     if (!usedHint || !nextResult.correct) {
       setProgress((previous) =>
