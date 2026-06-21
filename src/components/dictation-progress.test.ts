@@ -49,7 +49,7 @@ describe("dictation progress", () => {
     expect(progress.attempts["hello there"]?.audio).toEqual({
       correctCount: 1,
       incorrectCount: 1,
-      lastResult: "correct",
+      consecutiveCorrect: 1,
       updatedAt: 200,
     });
     // One correct is not mastery — the threshold is more than one.
@@ -67,17 +67,30 @@ describe("dictation progress", () => {
     }
   });
 
-  it("resurfaces a mastered line after a later mistake", () => {
+  it("makes a later mistake re-prove a mastered line from scratch", () => {
     let progress = master(createEmptyDictationProgress(), "ship it", "audio");
     expect(isDictationMastered(progress, "ship it", "audio")).toBe(true);
 
+    // A mistake breaks the streak, dropping the line back into rotation.
     progress = recordDictationAttempt(progress, "ship it", "audio", false);
     expect(isDictationMastered(progress, "ship it", "audio")).toBe(false);
 
-    // One correct after the slip is still below threshold-from-clean? No — correctCount keeps climbing,
-    // so a single correct re-masters it (it was already proven), which is the intended forgiveness.
+    // One correct after the slip is NOT enough: the streak restarts at zero, so the line must be answered
+    // correctly the full threshold of times in a row before it retires again (no one-lucky-redo recovery).
+    progress = recordDictationAttempt(progress, "ship it", "audio", true);
+    expect(isDictationMastered(progress, "ship it", "audio")).toBe(false);
+
     progress = recordDictationAttempt(progress, "ship it", "audio", true);
     expect(isDictationMastered(progress, "ship it", "audio")).toBe(true);
+  });
+
+  it("keeps homophone apostrophes distinct so different sentences don't share progress", () => {
+    // Pre-v3 these collapsed (all apostrophes were stripped), so "it's"/"its" shared one record.
+    expect(dictationMasteryKey("It's time.")).not.toBe(
+      dictationMasteryKey("Its time"),
+    );
+    // Curly and straight apostrophes still fold together; edge punctuation is still dropped.
+    expect(dictationMasteryKey("don’t!")).toBe(dictationMasteryKey("'don't'"));
   });
 
   it("keys mastery by sentence content, not message instance", () => {
@@ -127,7 +140,7 @@ describe("dictation progress", () => {
               audio: {
                 correctCount: 2,
                 incorrectCount: 3,
-                lastResult: "incorrect",
+                consecutiveCorrect: 0,
                 updatedAt: 123,
               },
             },
@@ -142,7 +155,7 @@ describe("dictation progress", () => {
           audio: {
             correctCount: 2,
             incorrectCount: 3,
-            lastResult: "incorrect",
+            consecutiveCorrect: 0,
             updatedAt: 123,
           },
         },

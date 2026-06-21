@@ -1,20 +1,22 @@
-// Bumped to v2 when mastery moved from per-message ids to stable content keys (see dictationMasteryKey)
-// and from "correct once" to a multi-correct threshold — old per-message attempts no longer apply, so a
-// new key starts everyone clean rather than carrying orphaned counts.
-export const DICTATION_PROGRESS_KEY = "dictation-review:progress:v2";
+// Bumped to v3 when mastery moved from "correct N times ever + last was correct" to a consecutive-correct
+// streak (any mistake resets it to 0), and the mastery key began preserving apostrophes to match the
+// grader. Both change what the stored counts mean, so a new key starts everyone clean rather than
+// carrying numbers that no longer line up. (v2 was the earlier move to stable content keys.)
+export const DICTATION_PROGRESS_KEY = "dictation-review:progress:v3";
 
-// How many correct transcriptions retire a line from the training queue. Listening is not "heard it
-// once"; one correct attempt is luck as often as skill, so a line stays in rotation until answered
-// correctly this many times — and a later mistake (lastResult flips to incorrect) brings it back.
+// How many correct transcriptions IN A ROW retire a line from the training queue. Listening is not "heard
+// it once"; one correct attempt is luck as often as skill, so a line stays in rotation until answered
+// correctly this many times consecutively — and any later mistake resets the streak, bringing it back.
 export const DICTATION_MASTERY_THRESHOLD = 2;
 
 export type DictationPromptMode = "audio" | "meaning";
-type DictationAttemptResult = "correct" | "incorrect";
 
 export interface DictationAttemptStats {
   correctCount: number;
   incorrectCount: number;
-  lastResult: DictationAttemptResult;
+  // Correct answers in an unbroken run. Mastery keys off this (not cumulative correctCount), so any
+  // mistake resets it to 0 and a previously-retired line must be re-proven from clean.
+  consecutiveCorrect: number;
   updatedAt: number;
 }
 
@@ -34,13 +36,18 @@ export function createEmptyDictationProgress(): DictationProgress {
 // Stable mastery key for a sentence: lowercased, whitespace-collapsed, punctuation-insensitive content.
 // Keyed by what was said, not which message instance said it — so the same sentence in two conversations
 // (or after a regenerate that changes the turn id) is one unit, and duplicates never re-drill. Mirrors
-// the grader's leniency (dictation-diff) so "the same line" means the same thing in both places.
+// the grader's leniency (dictation-diff): apostrophes are kept (curly normalized to straight) so the
+// homophones the drill distinguishes — it's/its, you're/your — don't collapse into one shared record;
+// all other punctuation is dropped because it isn't part of "the same line".
 export function dictationMasteryKey(text: string): string {
   return text
     .toLowerCase()
     .normalize("NFC")
+    .replace(/['‘’]/g, "'")
     .split(/\s+/)
-    .map((token) => token.replace(/[^\p{L}\p{N}]/gu, ""))
+    .map((token) =>
+      token.replace(/[^\p{L}\p{N}']/gu, "").replace(/^'+|'+$/g, ""),
+    )
     .filter(Boolean)
     .join(" ");
 }
@@ -113,7 +120,7 @@ export function recordDictationAttempt(
   const stats: DictationAttemptStats = {
     correctCount: (previous?.correctCount ?? 0) + (correct ? 1 : 0),
     incorrectCount: (previous?.incorrectCount ?? 0) + (correct ? 0 : 1),
-    lastResult: correct ? "correct" : "incorrect",
+    consecutiveCorrect: correct ? (previous?.consecutiveCorrect ?? 0) + 1 : 0,
     updatedAt,
   };
   return {
@@ -128,8 +135,10 @@ export function recordDictationAttempt(
   };
 }
 
-// Mastered = answered correctly at least DICTATION_MASTERY_THRESHOLD times AND not since gotten wrong.
-// The last-result guard is what makes a mistake resurface a previously-retired line for another pass.
+// Mastered = answered correctly DICTATION_MASTERY_THRESHOLD times in a row. Keying off the streak (rather
+// than cumulative correctCount) is what makes a single mistake resurface a previously-retired line: the
+// mistake drops consecutiveCorrect to 0, so the line must be re-proven from clean, not recovered by one
+// lucky redo.
 export function isDictationMastered(
   progress: DictationProgress,
   masteryKey: string,
@@ -137,10 +146,7 @@ export function isDictationMastered(
 ): boolean {
   const stats = progress.attempts[masteryKey]?.[mode];
   if (!stats) return false;
-  return (
-    stats.correctCount >= DICTATION_MASTERY_THRESHOLD &&
-    stats.lastResult === "correct"
-  );
+  return stats.consecutiveCorrect >= DICTATION_MASTERY_THRESHOLD;
 }
 
 // Wipe mastery for the given content keys in one mode — backs "Practice all again" so a finished queue
