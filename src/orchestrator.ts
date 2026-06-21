@@ -842,6 +842,7 @@ export async function runTurn(
       turnId,
       offRecord,
       opts.displayText,
+      { signal: opts.signal },
     );
   }
 
@@ -1091,8 +1092,18 @@ export async function startLearningSession(
   conversationId: string,
   cb: TurnCallbacks,
   turnId?: string,
+  opts: { signal?: AbortSignal } = {},
 ): Promise<TurnResult> {
-  return runLearningTurn("", conversationId, cb, true, turnId);
+  return runLearningTurn(
+    "",
+    conversationId,
+    cb,
+    true,
+    turnId,
+    false,
+    undefined,
+    opts,
+  );
 }
 
 // Open a conversation with a hidden app kickoff (the AI speaks first): loads the same per-turn context as a normal
@@ -1104,6 +1115,7 @@ async function openConversationWithInstruction(
   openingInstruction: string,
   cb: TurnCallbacks,
   turnId?: string,
+  opts: { signal?: AbortSignal } = {},
 ): Promise<TurnResult> {
   const provider = await getProvider();
   if (!provider) throw new MissingApiKeyError();
@@ -1200,7 +1212,11 @@ async function openConversationWithInstruction(
     turnPersisted,
   };
 
-  const reply = await dispatchReply(ctx, cb.onReplyDelta);
+  const reply = await runAbortableStream(
+    (onDelta) => dispatchReply(ctx, onDelta),
+    cb.onReplyDelta,
+    opts.signal,
+  );
   await persistTurn(conversationId, "", reply, null, id);
   cb.onReplyComplete?.(reply);
   cb.onAnalysis(null);
@@ -1216,6 +1232,7 @@ export async function startDerivedConversation(
   conversationId: string,
   cb: TurnCallbacks,
   turnId?: string,
+  opts: { signal?: AbortSignal } = {},
 ): Promise<TurnResult> {
   const provider = await getProvider();
   if (!provider) throw new MissingApiKeyError();
@@ -1236,6 +1253,7 @@ export async function startDerivedConversation(
     openingInstruction,
     cb,
     turnId,
+    opts,
   );
 }
 
@@ -1247,6 +1265,7 @@ export async function startDrillSession(
   conversationId: string,
   cb: TurnCallbacks,
   turnId?: string,
+  opts: { signal?: AbortSignal } = {},
 ): Promise<TurnResult> {
   const conv = await getConversation(conversationId);
   const drill = await resolveDrill(
@@ -1258,7 +1277,13 @@ export async function startDrillSession(
     drill.params,
     drillLangExtras(loadConfig()),
   );
-  return openConversationWithInstruction(conversationId, opening, cb, turnId);
+  return openConversationWithInstruction(
+    conversationId,
+    opening,
+    cb,
+    turnId,
+    opts,
+  );
 }
 
 // Open a normal practice conversation on a chosen topic (the AI speaks first). The learner picked a recommended chip
@@ -1269,6 +1294,7 @@ export async function startTopicConversation(
   topic: string,
   cb: TurnCallbacks,
   turnId?: string,
+  opts: { signal?: AbortSignal } = {},
 ): Promise<TurnResult> {
   const openingInstruction = `Open a fresh, casual conversation centered on this topic: "${topic.trim()}". Lead with your own angle or a question that gets the user talking about it, calibrated to their level. Keep it natural and inviting — don't summarize the topic back or quiz them mechanically. Keep your opening to one or two sentences in the target language.`;
   return openConversationWithInstruction(
@@ -1276,6 +1302,7 @@ export async function startTopicConversation(
     openingInstruction,
     cb,
     turnId,
+    opts,
   );
 }
 
@@ -1287,6 +1314,7 @@ async function runLearningTurn(
   turnId?: string,
   offRecord = false,
   displayText?: string,
+  opts: { signal?: AbortSignal } = {},
 ): Promise<TurnResult> {
   const provider = await getProvider();
   if (!provider) throw new MissingApiKeyError();
@@ -1343,7 +1371,11 @@ async function runLearningTurn(
     turnPersisted,
   };
 
-  const reply = await dispatchReply(ctx, cb.onReplyDelta);
+  const reply = await runAbortableStream(
+    (onDelta) => dispatchReply(ctx, onDelta),
+    cb.onReplyDelta,
+    opts.signal,
+  );
 
   await persistTurn(conversationId, userInput, reply, null, id, {
     excludeFromContext: offRecord,

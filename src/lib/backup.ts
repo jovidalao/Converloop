@@ -57,6 +57,8 @@ const SETTINGS_KEYS = [
   "disabledAgents",
   "hiddenAgents",
   "builtinAgentOverrides",
+  "lang-agent.listening",
+  "lang-agent.dictation-review",
 ] as const;
 
 interface BackupBundle {
@@ -209,8 +211,8 @@ export function parseBackupBundle(raw: string): {
 export async function importBackupBundle(bundle: BackupBundle): Promise<void> {
   for (const [name, table] of Object.entries(TABLES)) {
     const rows = bundle.tables[name as TableName];
-    if (!Array.isArray(rows)) continue; // older bundle without this table — leave current data
     await db.delete(table);
+    if (!Array.isArray(rows)) continue; // older bundle without this table — restore as empty, not stale current data
     const sanitizedRows = withoutRetiredPronunciationData(name, rows);
     for (let i = 0; i < sanitizedRows.length; i += 50) {
       const chunk = sanitizedRows
@@ -229,6 +231,7 @@ export async function importBackupBundle(bundle: BackupBundle): Promise<void> {
     for (const key of SETTINGS_KEYS) {
       const value = bundle.settings[key];
       if (typeof value === "string") localStorage.setItem(key, value);
+      else localStorage.removeItem(key);
     }
   }
 }

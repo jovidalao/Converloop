@@ -18,6 +18,7 @@ export function TopicStartScreen({
   header,
   recommendedLabel,
   refreshLabel,
+  emptyLabel,
   topics,
   refreshing,
   busy,
@@ -33,6 +34,7 @@ export function TopicStartScreen({
   header?: ReactNode;
   recommendedLabel: string;
   refreshLabel: string;
+  emptyLabel?: string;
   /** Optional content slot between the header and the topic chips (the new-chat page embeds the practice-stats card here). */
   children?: ReactNode;
   /** Optional content slot below the topic chips (the new-chat page shows the active-provider status line here). */
@@ -96,6 +98,10 @@ export function TopicStartScreen({
               />
             ))}
           </div>
+        ) : !hasTopics && emptyLabel ? (
+          <p className="m-0 rounded-md bg-muted px-3 py-2 text-ui-caption leading-snug text-ui-muted">
+            {emptyLabel}
+          </p>
         ) : (
           // Re-keyed by content so swapping skeletons/cached → fresh remounts and plays the fade-in transition.
           <div

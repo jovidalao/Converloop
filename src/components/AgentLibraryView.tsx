@@ -298,6 +298,16 @@ function BuiltinTuneEditor({
           className="min-h-24 resize-y text-ui-caption leading-relaxed"
         />
       </div>
+      {instructions.trim() && (
+        <div className="rounded-md bg-muted px-3 py-2">
+          <div className="mb-1 text-ui-caption font-medium text-ui-muted">
+            {t("agentLibrary.supplementalPreview")}
+          </div>
+          <pre className="m-0 max-h-32 overflow-y-auto whitespace-pre-wrap font-mono text-ui-caption leading-relaxed text-foreground">
+            {instructions.trim()}
+          </pre>
+        </div>
+      )}
       {isTutor && (
         <p className="m-0 text-ui-caption leading-relaxed text-warning">
           {t("agentLibrary.tutorWarning")}
@@ -691,6 +701,13 @@ function CustomAgentForm({
           className="min-h-28 resize-y font-mono text-ui-caption leading-relaxed"
         />
         <OutputPreview kind={kind} />
+        <p className="m-0 rounded-md bg-muted px-3 py-2 text-ui-caption leading-relaxed text-ui-muted">
+          {kind === "observer"
+            ? t("agentLibrary.customImpactObserver")
+            : kind === "reply_transformer"
+              ? t("agentLibrary.customImpactReplyTransformer")
+              : t("agentLibrary.customImpactAction")}
+        </p>
       </FormSection>
 
       {error && (

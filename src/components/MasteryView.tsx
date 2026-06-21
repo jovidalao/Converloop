@@ -84,15 +84,48 @@ function Badge({
   );
 }
 
-function operationLabel(op: DataEditPreview["operations"][number]): string {
-  const parts = [`${op.action}: ${op.key}`];
-  if (op.target_key) parts.push(`→ ${op.target_key}`);
-  if (op.label) parts.push(`label="${op.label}"`);
-  if (op.type) parts.push(`type=${op.type}`);
-  if (op.status) parts.push(`status=${op.status}`);
-  if (op.example) parts.push(`example="${op.example}"`);
-  if (op.notes) parts.push(`notes="${op.notes}"`);
-  return parts.join(" · ");
+function statusLabel(status: string | undefined, t: TFunction): string {
+  if (status === "struggling") return t("mastery.status.struggling");
+  if (status === "learning") return t("mastery.status.learning");
+  if (status === "known") return t("mastery.status.known");
+  return status ?? "";
+}
+
+function operationLabel(
+  op: DataEditPreview["operations"][number],
+  t: TFunction,
+): string {
+  if (op.action === "delete") {
+    return t("mastery.operation.delete", { key: op.key });
+  }
+  if (op.action === "merge") {
+    return t("mastery.operation.merge", {
+      source: op.key,
+      target: op.target_key ?? "?",
+    });
+  }
+  if (op.action === "create") {
+    return t("mastery.operation.create", {
+      key: op.key,
+      label: op.label ?? op.key,
+      type: op.type ?? "?",
+      status: statusLabel(op.status, t) || t("mastery.status.learning"),
+    });
+  }
+  const changes: string[] = [];
+  if (op.status)
+    changes.push(
+      t("mastery.operation.setStatus", { status: statusLabel(op.status, t) }),
+    );
+  if (op.label) changes.push(t("mastery.operation.setLabel", { v: op.label }));
+  if (op.example !== undefined)
+    changes.push(t("mastery.operation.setExample", { v: op.example ?? "" }));
+  if (op.notes !== undefined)
+    changes.push(t("mastery.operation.setNotes", { v: op.notes ?? "" }));
+  return t("mastery.operation.update", {
+    key: op.key,
+    changes: changes.join("; ") || t("mastery.operation.noFieldChanges"),
+  });
 }
 
 // Tones for the evidence timeline, mirroring the coach panel's signal colors.
@@ -240,6 +273,13 @@ function MasteryRow({
   }
 
   async function markKnown() {
+    if (
+      !(await confirm({
+        title: t("mastery.markKnownTitle", { label: item.label }),
+        description: t("mastery.markKnownDesc"),
+      }))
+    )
+      return;
     await markMasteryKnown(item.key);
     onRefresh();
   }
@@ -490,6 +530,15 @@ export function MasteryView() {
 
   async function applyNaturalEditPreview() {
     if (!editPreview || applyBusy) return;
+    if (
+      !(await confirm({
+        title: t("mastery.applyPreviewTitle"),
+        description: t("mastery.applyPreviewDesc", {
+          n: String(editPreview.operations.length),
+        }),
+      }))
+    )
+      return;
     setApplyBusy(true);
     setEditResult(null);
     setEditError(null);
@@ -661,9 +710,9 @@ export function MasteryView() {
               {editPreview.operations.map((op, i) => (
                 <div
                   key={`${op.action}:${op.key}:${i}`}
-                  className="rounded bg-muted px-2 py-1.5 font-mono text-ui-caption leading-snug text-foreground"
+                  className="rounded bg-muted px-2 py-1.5 text-ui-caption leading-snug text-foreground"
                 >
-                  {operationLabel(op)}
+                  {operationLabel(op, t)}
                 </div>
               ))}
             </div>

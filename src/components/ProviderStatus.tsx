@@ -3,16 +3,29 @@ import { useEffect, useState } from "react";
 
 import { type MessageKey, useTranslation } from "@/i18n";
 import { cn } from "@/lib/utils";
-import { activeProvider, providerModelLabel, useConfig } from "../config";
 import {
+  activeProvider,
+  apiKeyAccount,
+  isOAuthProvider,
+  oauthAccount,
+  providerModelLabel,
+  useConfig,
+} from "../config";
+import { getSecret } from "../keychain";
+import { getTokens } from "../oauth/store";
+import {
+  type CloudSttProvider,
   loadSttConfig,
   STT_CONFIG_CHANGED_EVENT,
   type SttProvider,
+  sttKeyAccount,
   sttSupportsLanguage,
 } from "../stt/config";
+import { type LocalSttEngine, localAsrModelStatus } from "../stt/local";
 import {
   EDGE_VOICES,
   loadTtsConfig,
+  MIMO_TTS_KEY_ACCOUNT,
   MIMO_VOICES,
   TTS_CONFIG_CHANGED_EVENT,
   ttsSupportsLanguage,
@@ -25,6 +38,8 @@ import {
 // config-changed events instead of only at mount; the LLM part is already reactive via useConfig.
 
 export type ProviderKind = "llm" | "tts" | "stt";
+type ConnectionState = "connected" | "missing" | "checking";
+export const CREDENTIALS_CHANGED_EVENT = "lang-agent:credentials-changed";
 
 const STT_NAME_KEYS: Record<SttProvider, MessageKey> = {
   soniox: "newChat.sttSoniox",
@@ -57,6 +72,10 @@ export function ProviderStatus({
   const config = useConfig();
   const [tts, setTts] = useState(loadTtsConfig);
   const [stt, setStt] = useState(loadSttConfig);
+  const [connections, setConnections] = useState<
+    Record<ProviderKind, ConnectionState>
+  >({ llm: "checking", tts: "checking", stt: "checking" });
+  const [credentialTick, setCredentialTick] = useState(0);
 
   useEffect(() => {
     const syncTts = () => setTts(loadTtsConfig());
@@ -68,12 +87,71 @@ export function ProviderStatus({
     window.addEventListener(TTS_CONFIG_CHANGED_EVENT, syncTts);
     window.addEventListener(STT_CONFIG_CHANGED_EVENT, syncStt);
     window.addEventListener("storage", syncAll);
+    window.addEventListener(CREDENTIALS_CHANGED_EVENT, syncAll);
+    window.addEventListener("focus", syncAll);
     return () => {
       window.removeEventListener(TTS_CONFIG_CHANGED_EVENT, syncTts);
       window.removeEventListener(STT_CONFIG_CHANGED_EVENT, syncStt);
       window.removeEventListener("storage", syncAll);
+      window.removeEventListener(CREDENTIALS_CHANGED_EVENT, syncAll);
+      window.removeEventListener("focus", syncAll);
     };
   }, []);
+
+  useEffect(() => {
+    const refreshCredentials = () => setCredentialTick((n) => n + 1);
+    window.addEventListener(CREDENTIALS_CHANGED_EVENT, refreshCredentials);
+    window.addEventListener("focus", refreshCredentials);
+    return () => {
+      window.removeEventListener(CREDENTIALS_CHANGED_EVENT, refreshCredentials);
+      window.removeEventListener("focus", refreshCredentials);
+    };
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    const refreshId = credentialTick;
+    setConnections({
+      llm: "checking",
+      tts: tts.ttsProvider === "edge" ? "connected" : "checking",
+      stt: stt.sttProvider === null ? "missing" : "checking",
+    });
+    void (async () => {
+      const [llmConnected, ttsConnected, sttConnected] = await Promise.all([
+        isOAuthProvider(config.providerType)
+          ? getTokens(oauthAccount(config.providerType)).then(Boolean)
+          : getSecret(apiKeyAccount(config.providerType)).then(Boolean),
+        tts.ttsProvider === "edge"
+          ? Promise.resolve(true)
+          : getSecret(MIMO_TTS_KEY_ACCOUNT).then(Boolean),
+        stt.sttProvider === null
+          ? Promise.resolve(false)
+          : stt.sttProvider === "soniox" || stt.sttProvider === "openai"
+            ? getSecret(
+                sttKeyAccount(stt.sttProvider as CloudSttProvider),
+              ).then(Boolean)
+            : localAsrModelStatus(stt.sttProvider as LocalSttEngine).catch(
+                () => false,
+              ),
+      ]);
+      if (!alive || refreshId !== credentialTick) return;
+      setConnections({
+        llm: llmConnected ? "connected" : "missing",
+        tts: ttsConnected ? "connected" : "missing",
+        stt: sttConnected ? "connected" : "missing",
+      });
+    })().catch(() => {
+      if (!alive) return;
+      setConnections({
+        llm: "missing",
+        tts: tts.ttsProvider === "edge" ? "connected" : "missing",
+        stt: stt.sttProvider === null ? "missing" : "missing",
+      });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [config.providerType, credentialTick, stt.sttProvider, tts.ttsProvider]);
 
   const ttsValue =
     tts.ttsProvider === "edge"
@@ -107,7 +185,7 @@ export function ProviderStatus({
         config.providerType,
         activeProvider(config).model,
       ),
-      unset: false,
+      unset: connections.llm === "missing",
       warn: undefined as string | undefined,
       kind: "llm" as const,
     },
@@ -115,7 +193,7 @@ export function ProviderStatus({
       icon: Volume2Icon,
       label: t("newChat.providerTts"),
       value: ttsValue,
-      unset: false,
+      unset: connections.tts === "missing",
       warn: ttsWarn,
       kind: "tts" as const,
     },
@@ -123,7 +201,7 @@ export function ProviderStatus({
       icon: MicIcon,
       label: t("newChat.providerStt"),
       value: sttValue,
-      unset: stt.sttProvider === null,
+      unset: stt.sttProvider === null || connections.stt === "missing",
       warn: sttWarn,
       kind: "stt" as const,
     },
@@ -134,6 +212,14 @@ export function ProviderStatus({
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-ui-caption text-ui-muted">
       {shown.map(({ icon: Icon, label, value, unset, warn, kind }) => {
+        const connection = connections[kind];
+        const connectionText =
+          connection === "checking"
+            ? t("newChat.providerChecking")
+            : unset
+              ? t("newChat.providerDisconnected")
+              : t("newChat.providerConnected");
+        const title = [warn, connectionText, value].filter(Boolean).join(" · ");
         const body = (
           <>
             <Icon className="size-3.5 shrink-0" />
@@ -146,7 +232,7 @@ export function ProviderStatus({
             >
               {value}
             </span>
-            {warn && (
+            {(warn || unset) && (
               <TriangleAlertIcon className="size-3.5 shrink-0 text-warning" />
             )}
           </>
@@ -156,7 +242,7 @@ export function ProviderStatus({
             key={label}
             type="button"
             onClick={() => onOpen(kind)}
-            title={warn ?? value}
+            title={title}
             className="-mx-1.5 flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 transition-colors hover:bg-accent hover:text-foreground"
           >
             {body}
@@ -165,7 +251,7 @@ export function ProviderStatus({
           <span
             key={label}
             className="flex min-w-0 items-center gap-1.5"
-            title={warn ?? value}
+            title={title}
           >
             {body}
           </span>

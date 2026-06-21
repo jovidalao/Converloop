@@ -48,6 +48,7 @@ import {
 } from "../tts/playback";
 import { speakText } from "../tts/speak";
 import { ConversationPickerPopover } from "./ConversationPicker";
+import { useConfirm } from "./confirm";
 import { checkDictation, type DictationResult } from "./dictation-diff";
 import {
   createEmptyDictationProgress,
@@ -397,6 +398,7 @@ export function DictationReviewView({
   onOpenProviderSettings?: (kind: ProviderKind) => void;
 }) {
   const { t } = useTranslation();
+  const confirm = useConfirm();
   // Subscribe so the on-screen shortcut hints re-render when a chord is remapped in settings.
   useKeybindings();
   const initial = useRef(loadPersisted()).current;
@@ -768,7 +770,14 @@ export function DictationReviewView({
 
   // "Practice all again": clear this mode's mastery for the current queue so a finished set re-opens
   // instead of dead-ending, then drop back to the first line.
-  function resetMastery() {
+  async function resetMastery() {
+    if (
+      !(await confirm({
+        title: t("dictationReview.resetConfirmTitle"),
+        description: t("dictationReview.resetConfirmDesc"),
+      }))
+    )
+      return;
     const keys = items.map((item) => item.masteryKey);
     const first = items[0] ?? null;
     setProgress((previous) =>
@@ -853,12 +862,19 @@ export function DictationReviewView({
   // Stop audio when leaving the view.
   useEffect(() => () => stop(), [stop]);
 
-  const sideLabel = (side: ListeningSide) =>
-    side === "ai" ? t("listening.sideAi") : t("listening.sideUser");
+  const sourceLabel = (side: ListeningSide) =>
+    side === "ai"
+      ? t("dictationReview.sourceAi")
+      : t("dictationReview.sourceUser");
 
   function pickConversations(ids: string[]) {
     setCustomized(true);
     setSelectedIds(ids);
+  }
+
+  function resetToRecent() {
+    setCustomized(false);
+    setSelectedIds(recentIds);
   }
 
   function toggleConv(id: string) {
@@ -913,19 +929,23 @@ export function DictationReviewView({
           : "bg-accent text-foreground",
       )}
     >
-      {sideLabel(current.side)}
+      {sourceLabel(current.side)}
     </span>
   );
 
   const sourceChip = current && (
     <span className="flex min-w-0 items-center gap-1.5">
       {sourceBadge}
-      <span className="max-w-40 truncate">{convTitle}</span>
+      {convTitle && (
+        <span className="max-w-44 truncate">
+          {t("dictationReview.sourceConversation", { title: convTitle })}
+        </span>
+      )}
     </span>
   );
 
   const audioPromptSource = current && (
-    <span className="flex min-w-0 items-center">{sourceBadge}</span>
+    <span className="flex min-w-0 items-center">{sourceChip}</span>
   );
 
   return (
@@ -981,9 +1001,7 @@ export function DictationReviewView({
                 itemsByConv={itemsByConv}
                 loadingIds={loadingIds}
                 onToggle={toggleConv}
-                onSelectAll={() =>
-                  pickConversations(conversations.map((c) => c.id))
-                }
+                onSelectAll={pickConversations}
                 onClear={() => pickConversations([])}
               />
               <SettingsPopover
@@ -998,6 +1016,26 @@ export function DictationReviewView({
                 setRevealShape={setRevealShape}
               />
             </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-ui-caption text-ui-muted">
+            <span>
+              {customized
+                ? t("dictationReview.customSource", {
+                    n: selectedIds.length,
+                  })
+                : t("dictationReview.defaultRecentSource", {
+                    n: selectedIds.length,
+                  })}
+            </span>
+            {customized && recentIds.length > 0 && (
+              <button
+                type="button"
+                onClick={resetToRecent}
+                className="rounded px-1.5 py-0.5 text-primary hover:bg-accent"
+              >
+                {t("dictationReview.resetToRecent")}
+              </button>
+            )}
           </div>
         </div>
 
@@ -1027,7 +1065,7 @@ export function DictationReviewView({
             {allMastered && (
               <button
                 type="button"
-                onClick={resetMastery}
+                onClick={() => void resetMastery()}
                 className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-md bg-primary px-5 text-ui-body font-medium text-primary-foreground shadow-minimal transition-colors hover:bg-primary/90"
               >
                 <RotateCcwIcon className="size-4" />
@@ -1156,6 +1194,11 @@ export function DictationReviewView({
                         : t("dictationReview.inputPlaceholder")
                     }
                   />
+                  <p className="m-0 max-w-lg text-center text-ui-caption leading-snug text-ui-muted">
+                    {usedHint
+                      ? t("dictationReview.hintUsedNote")
+                      : t("dictationReview.hintRule")}
+                  </p>
                 </>
               ) : (
                 /* Reveal — page content, not a nested card. */

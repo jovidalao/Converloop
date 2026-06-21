@@ -803,6 +803,9 @@ export function ChatView({
     ]);
     setReplyBusy(true);
     setStreaming("");
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    setStoppable(true);
     let acc = "";
     try {
       if (lessonDraftActive) {
@@ -831,6 +834,7 @@ export function ChatView({
           },
         },
         turnId,
+        { signal: controller.signal },
       );
       if (turnGenRef.current === turnGen && !replyCommittedRef.current) {
         commitPartnerReply(turnId, result.reply);
@@ -850,6 +854,9 @@ export function ChatView({
       if (turnGenRef.current === turnGen) {
         setStreaming("");
         setReplyBusy(false);
+        setStoppable(false);
+        if (abortControllerRef.current === controller)
+          abortControllerRef.current = null;
       }
     }
   }
@@ -877,6 +884,9 @@ export function ChatView({
     ]);
     setReplyBusy(true);
     setStreaming("");
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    setStoppable(true);
     let acc = "";
     // Derived conversation opening also auto-speaks (same as regular send); not created when auto-speak is off.
     const speaker = loadTtsConfig().autoSpeak ? createReplySpeaker() : null;
@@ -905,6 +915,7 @@ export function ChatView({
           },
         },
         turnId,
+        { signal: controller.signal },
       );
       if (turnGenRef.current === turnGen && !replyCommittedRef.current) {
         setDerivationPreparing(false);
@@ -938,6 +949,9 @@ export function ChatView({
         setDerivationPreparing(false);
         setStreaming("");
         setReplyBusy(false);
+        setStoppable(false);
+        if (abortControllerRef.current === controller)
+          abortControllerRef.current = null;
       } else {
         speaker?.abort(); // this turn was superseded by a new action; stop synthesis
       }
@@ -977,6 +991,9 @@ export function ChatView({
     ]);
     setReplyBusy(true);
     setStreaming("");
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    setStoppable(true);
     let acc = "";
     const speaker = sayDrill
       ? createReplySpeaker()
@@ -1010,6 +1027,7 @@ export function ChatView({
           },
         },
         turnId,
+        { signal: controller.signal },
       );
       if (turnGenRef.current === turnGen && !replyCommittedRef.current) {
         commitPartnerReply(turnId, result.reply);
@@ -1033,6 +1051,9 @@ export function ChatView({
       if (turnGenRef.current === turnGen) {
         setStreaming("");
         setReplyBusy(false);
+        setStoppable(false);
+        if (abortControllerRef.current === controller)
+          abortControllerRef.current = null;
       } else {
         speaker?.abort();
       }
@@ -1098,6 +1119,9 @@ export function ChatView({
     ]);
     setReplyBusy(true);
     setStreaming("");
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    setStoppable(true);
     let acc = "";
     const speaker = loadTtsConfig().autoSpeak ? createReplySpeaker() : null;
     try {
@@ -1124,6 +1148,7 @@ export function ChatView({
           },
         },
         turnId,
+        { signal: controller.signal },
       );
       if (turnGenRef.current === turnGen && !replyCommittedRef.current) {
         commitPartnerReply(turnId, result.reply);
@@ -1147,6 +1172,9 @@ export function ChatView({
       if (turnGenRef.current === turnGen) {
         setStreaming("");
         setReplyBusy(false);
+        setStoppable(false);
+        if (abortControllerRef.current === controller)
+          abortControllerRef.current = null;
       } else {
         speaker?.abort();
       }
@@ -1295,6 +1323,7 @@ export function ChatView({
       if (resolveReplyAutoSpeak) void done.finally(finishReplyAutoSpeak);
     };
     try {
+      if (draftAtSend) await onCreateDraftConversation?.(conversationId);
       const result = await runTurn(
         text,
         conversationId,
@@ -1345,7 +1374,6 @@ export function ChatView({
       if (turnGenRef.current === turnGen && isSayDrill) {
         setDictationAwaitingEnter(true);
       }
-      if (draftAtSend) await onCreateDraftConversation?.(conversationId);
       // Turn persisted: update conversation sort order, auto-name on first message, then refresh sidebar.
       // Off-record turns (/btw) don't define the conversation topic and are excluded from auto-naming.
       await touchConversation(conversationId);

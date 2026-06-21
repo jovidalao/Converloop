@@ -1,5 +1,5 @@
 import { CheckCircle2Icon, GraduationCapIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { type Locale, UI_LOCALES, useTranslation } from "@/i18n";
 import {
   apiKeyAccount,
@@ -12,13 +12,13 @@ import {
   type ProviderType,
   saveConfig,
 } from "../config";
-import { setSecret } from "../keychain";
+import { getSecret, setSecret } from "../keychain";
 import { loginAnthropic } from "../oauth/anthropic";
 import { loginOpenAICodex } from "../oauth/openai";
-import { setTokens } from "../oauth/store";
+import { getTokens, setTokens } from "../oauth/store";
 import {
   biLabel,
-  LEVELS,
+  levelsForLanguage,
   NATIVE_LANGUAGES,
   TARGET_LANGUAGES,
 } from "./SettingsView";
@@ -48,6 +48,7 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
   const [keyInput, setKeyInput] = useState("");
   const [busy, setBusy] = useState<"test" | "login" | null>(null);
   const [verified, setVerified] = useState(false);
+  const [hasSavedCredential, setHasSavedCredential] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -55,7 +56,17 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
     key: K,
     value: string,
   ) {
-    const next = { ...cfg, [key]: value };
+    const next =
+      key === "targetLanguage"
+        ? {
+            ...cfg,
+            targetLanguage: value,
+            level: levelsForLanguage(value).some((l) => l.value === cfg.level)
+              ? cfg.level
+              : (levelsForLanguage(value)[2] ?? levelsForLanguage(value)[0])
+                  .value,
+          }
+        : { ...cfg, [key]: value };
     setCfg(next);
     saveConfig(next);
   }
@@ -69,6 +80,27 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
     setCfg(next);
     saveConfig(next);
   }
+
+  useEffect(() => {
+    let alive = true;
+    setHasSavedCredential(false);
+    void (async () => {
+      const credential = isOAuthProvider(providerType)
+        ? await getTokens(oauthAccount(providerType))
+        : await getSecret(apiKeyAccount(providerType));
+      if (!alive) return;
+      setHasSavedCredential(!!credential);
+      if (credential && isOAuthProvider(providerType)) setVerified(true);
+      if (credential && !keyInput.trim()) {
+        setStatus(t("onboarding.savedCredentialFound"));
+      }
+    })().catch(() => {
+      if (alive) setHasSavedCredential(false);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [providerType, keyInput, t]);
 
   // Save the typed key (if any), then run a real round-trip through the provider.
   async function saveAndTest() {
@@ -122,6 +154,7 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
 
   const preset = PROVIDER_PRESETS[providerType];
   const oauth = isOAuthProvider(providerType);
+  const levelOptions = levelsForLanguage(cfg.targetLanguage);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-background">
@@ -202,7 +235,7 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {LEVELS.map((l) => (
+                  {levelOptions.map((l) => (
                     <SelectItem key={l.value} value={l.value}>
                       {biLabel(l.label, locale)}
                     </SelectItem>
@@ -264,7 +297,9 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
                 </p>
                 <Button
                   onClick={() => void saveAndTest()}
-                  disabled={busy !== null || (!keyInput.trim() && !verified)}
+                  disabled={
+                    busy !== null || (!keyInput.trim() && !hasSavedCredential)
+                  }
                 >
                   {busy === "test" ? <Spinner /> : t("onboarding.saveAndTest")}
                 </Button>
