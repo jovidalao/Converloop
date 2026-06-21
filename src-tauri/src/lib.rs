@@ -283,6 +283,13 @@ CREATE TABLE IF NOT EXISTS memory_proposal (
 const ADD_TURN_EXCLUDE_FROM_CONTEXT: &str =
     "ALTER TABLE turn ADD COLUMN exclude_from_context INTEGER NOT NULL DEFAULT 0;";
 
+// Last ACTIVE-RETRIEVAL time (correct/error/gap), distinct from last_seen_at which also moves on passive
+// exposure ("introduced"). The forgetting curve must decay from when the learner last actually recalled
+// the item, not from when it was merely shown — exposure is not a successful test. Nullable: legacy rows
+// stay NULL and the code falls back to last_seen_at, so behaviour is unchanged until new retrievals land.
+const ADD_MASTERY_ITEM_LAST_RETRIEVED_AT: &str =
+    "ALTER TABLE mastery_item ADD COLUMN last_retrieved_at INTEGER;";
+
 /// Apply native vibrancy to the whole window using the Sidebar material. The
 /// window is transparent, while the frontend only lets the sidebar/titlebar/coach
 /// chrome show through; the main chat remains opaque for text readability. That
@@ -571,6 +578,12 @@ pub fn run() {
             version: 46,
             description: "delete_retired_read_aloud_drills",
             sql: DELETE_RETIRED_READ_ALOUD_DRILLS,
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 47,
+            description: "add_mastery_item_last_retrieved_at",
+            sql: ADD_MASTERY_ITEM_LAST_RETRIEVED_AT,
             kind: MigrationKind::Up,
         },
     ];

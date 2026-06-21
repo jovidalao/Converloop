@@ -123,7 +123,17 @@ describe("foldMasteryAccounting (event projector)", () => {
       incremental = applySignal(incremental, k, i + 1);
     });
     const events = kinds.map((k, i) => sig(k, i + 1));
-    expect(foldMasteryAccounting(events)).toEqual(incremental);
+    const { lastRetrievedAt, ...accounting } = foldMasteryAccounting(events);
+    expect(accounting).toEqual(incremental);
+    // Retrieval anchor = the last non-introduced signal (the closing "correct" at t=7).
+    expect(lastRetrievedAt).toBe(7);
+  });
+
+  it("advances lastRetrievedAt only on active retrievals, not on exposure", () => {
+    const events = [sig("correct", 1), sig("introduced", 5)];
+    const r = foldMasteryAccounting(events);
+    expect(r.lastSeenAt).toBe(5); // exposure still updates recency...
+    expect(r.lastRetrievedAt).toBe(1); // ...but not the retrieval anchor
   });
 
   it("orders by createdAt regardless of input order", () => {
@@ -143,6 +153,7 @@ describe("foldMasteryAccounting (event projector)", () => {
       errorCount: 2,
       status: "known",
       lastSeenAt: 3,
+      lastRetrievedAt: 2, // last error; the manual mark_known does not advance the retrieval anchor
     });
   });
 
@@ -171,6 +182,7 @@ describe("foldMasteryAccounting (event projector)", () => {
       errorCount: 1,
       status: "struggling",
       lastSeenAt: 2,
+      lastRetrievedAt: 1, // the error at t=1; set_status at t=2 doesn't advance the retrieval anchor
     });
   });
 
@@ -213,6 +225,7 @@ describe("foldMasteryAccounting (event projector)", () => {
       errorCount: 0,
       status: "learning",
       lastSeenAt: 0,
+      lastRetrievedAt: null,
     });
   });
 });
@@ -245,6 +258,34 @@ describe("retention", () => {
     };
     expect(retentionScore(input, 1_000 + day)).toBeGreaterThan(
       retentionScore(input, 1_000 + 10 * day),
+    );
+  });
+
+  it("decays from the last retrieval, not from passive exposure", () => {
+    const base = { seenCount: 5, errorCount: 0, status: "known" as const };
+    const now = 1_000 + 30 * day;
+    // Retrieved 30 days ago, but merely re-exposed yesterday: decay must follow the retrieval.
+    const fromRetrieval = retentionScore(
+      { ...base, lastSeenAt: 1_000 + 29 * day, lastRetrievedAt: 1_000 },
+      now,
+    );
+    // No retrieval recorded → falls back to lastSeenAt (the recent exposure) → looks much fresher.
+    const fromExposure = retentionScore(
+      { ...base, lastSeenAt: 1_000 + 29 * day },
+      now,
+    );
+    expect(fromRetrieval).toBeLessThan(fromExposure);
+  });
+
+  it("falls back to lastSeenAt when no retrieval is recorded", () => {
+    const input = {
+      seenCount: 4,
+      errorCount: 1,
+      status: "learning" as const,
+      lastSeenAt: 1_000,
+    };
+    expect(retentionScore(input, 1_000 + day)).toBe(
+      retentionScore({ ...input, lastRetrievedAt: 1_000 }, 1_000 + day),
     );
   });
 

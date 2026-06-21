@@ -32,6 +32,9 @@ export interface RetentionInput {
   errorCount: number;
   status: MasteryStatus;
   lastSeenAt: number;
+  // When the learner last actively retrieved this item (correct/error/gap). The forgetting curve decays
+  // from here, NOT from passive exposure. Optional/null → fall back to lastSeenAt (legacy + exposure-only).
+  lastRetrievedAt?: number | null;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -83,8 +86,14 @@ export function retentionScore(
   input: RetentionInput,
   now: number = Date.now(),
 ): number {
-  if (!Number.isFinite(input.lastSeenAt) || input.lastSeenAt <= 0) return 0;
-  const elapsedDays = Math.max(0, (now - input.lastSeenAt) / DAY_MS);
+  // Decay from the last active retrieval; passive exposure (which only moves lastSeenAt) must not reset
+  // the forgetting clock. Legacy / exposure-only items (no retrieval recorded) fall back to lastSeenAt.
+  const anchor =
+    input.lastRetrievedAt && input.lastRetrievedAt > 0
+      ? input.lastRetrievedAt
+      : input.lastSeenAt;
+  if (!Number.isFinite(anchor) || anchor <= 0) return 0;
+  const elapsedDays = Math.max(0, (now - anchor) / DAY_MS);
   return clamp(Math.exp(-elapsedDays / retentionStrengthDays(input)), 0, 1);
 }
 
@@ -198,21 +207,30 @@ function parseManualAction(
   return null;
 }
 
-// PROJECTOR: deterministically recompute an item's accounting snapshot (counts/status/lastSeenAt) from
-// its full event timeline. Signal events fold through the SAME applySignal the live write uses, so replay
-// and the incremental path can never diverge; manual events (create / set_status / mark_known / merge)
-// replay from their payloads. This is what makes a scoring-formula change safe: tweak the formula, then
-// rebuild from events. It recomputes ONLY the code-owned accounting — user-owned fields (notes / label /
-// example, some edited via paths that write no event) live on the row and are deliberately left untouched.
+export interface MasteryAccounting extends MasteryCounters {
+  // Last active-retrieval time across the timeline (correct/error/gap signals); null if the item has only
+  // ever been exposed (introduced) or manually touched. Feeds the row's lastRetrievedAt (decay anchor).
+  lastRetrievedAt: number | null;
+}
+
+// PROJECTOR: deterministically recompute an item's accounting snapshot (counts/status/lastSeenAt and the
+// retrieval anchor) from its full event timeline. Signal events fold through the SAME applySignal the live
+// write uses, so replay and the incremental path can never diverge; manual events (create / set_status /
+// mark_known / merge) replay from their payloads. This is what makes a scoring-formula change safe: tweak
+// the formula, then rebuild from events. It recomputes ONLY the code-owned accounting — user-owned fields
+// (notes / label / example, some edited via paths that write no event) live on the row and are left as-is.
 export function foldMasteryAccounting(
   events: MasteryEventLike[],
-): MasteryCounters {
+): MasteryAccounting {
   let state: MasteryCounters = {
     seenCount: 0,
     errorCount: 0,
     status: "learning",
     lastSeenAt: 0,
   };
+  // Only active retrievals (correct/error/gap) advance this — passive exposure (introduced) and manual
+  // edits do not, so the forgetting clock isn't reset by merely showing the item again.
+  let lastRetrievedAt: number | null = null;
   const ordered = [...events].sort((a, b) => a.createdAt - b.createdAt);
   for (const ev of ordered) {
     if (ev.source !== "manual") {
@@ -221,6 +239,7 @@ export function foldMasteryAccounting(
         ev.kind,
         ev.createdAt,
       );
+      if (ev.kind !== "introduced") lastRetrievedAt = ev.createdAt;
       continue;
     }
     const action = parseManualAction(ev.payloadJson);
@@ -257,7 +276,7 @@ export function foldMasteryAccounting(
         state = { ...state, lastSeenAt: ev.createdAt };
     }
   }
-  return state;
+  return { ...state, lastRetrievedAt };
 }
 
 // issues[] → error signals (span_original treated as real error evidence);

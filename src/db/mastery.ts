@@ -83,6 +83,10 @@ async function upsertSignal(sig: Signal, now: number): Promise<void> {
     .where(eq(masteryItem.key, sig.key))
     .limit(1);
 
+  // An active retrieval (correct/error/gap) resets the forgetting clock; passive exposure (introduced)
+  // updates lastSeenAt but leaves lastRetrievedAt, so re-showing an item doesn't fake a recall.
+  const retrieved = sig.kind !== "introduced";
+
   if (existing) {
     const next = applySignal(
       { seenCount: existing.seenCount, errorCount: existing.errorCount },
@@ -97,6 +101,7 @@ async function upsertSignal(sig: Signal, now: number): Promise<void> {
         errorCount: next.errorCount,
         status: next.status,
         lastSeenAt: now,
+        lastRetrievedAt: retrieved ? now : existing.lastRetrievedAt,
         example: sig.example ?? existing.example,
         // notes is a user-editable field (especially the idiomatic phrasing for expression gaps).
         // Once it has content, don't overwrite it with a new signal — that would erase the user's manual edits; only fill it when empty.
@@ -116,6 +121,7 @@ async function upsertSignal(sig: Signal, now: number): Promise<void> {
       seenCount: fresh.seenCount,
       errorCount: fresh.errorCount,
       lastSeenAt: now,
+      lastRetrievedAt: retrieved ? now : null,
       example: sig.example ?? null,
       notes: sig.note ?? null,
     });
@@ -424,6 +430,7 @@ export async function rebuildMastery(key: string): Promise<void> {
       errorCount: acc.errorCount,
       status: acc.status,
       lastSeenAt: acc.lastSeenAt,
+      lastRetrievedAt: acc.lastRetrievedAt,
     })
     .where(eq(masteryItem.key, k));
 }
@@ -678,6 +685,7 @@ export async function getReviewDueList(limit = 5): Promise<ReviewItem[]> {
       seenCount: masteryItem.seenCount,
       errorCount: masteryItem.errorCount,
       lastSeenAt: masteryItem.lastSeenAt,
+      lastRetrievedAt: masteryItem.lastRetrievedAt,
       example: masteryItem.example,
       notes: masteryItem.notes,
     })
