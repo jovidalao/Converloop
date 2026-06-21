@@ -1038,6 +1038,12 @@ export const zh: Messages = {
     applyPreview: "应用预览",
     applied: "{summary} 已应用 {n} 条。{skipped}",
     skippedSuffix: " 跳过：{items}",
+    mergeSuggestions: "可能重复的学习项",
+    mergeSuggestionsNote: "这些候选只来自本地文本相似度，不会自动合并。",
+    merge: "合并",
+    mergeSuggestionTitle: "合并这两个学习项？",
+    mergeSuggestionDescription:
+      "将「{source}」合并到「{target}」，计数和证据会归入目标 key。",
   },
   profile: {
     description:

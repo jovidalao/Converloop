@@ -1,5 +1,6 @@
 import {
   CheckCircle2Icon,
+  GitMergeIcon,
   HistoryIcon,
   PencilIcon,
   SaveIcon,
@@ -16,6 +17,7 @@ import {
   getAllMastery,
   listMasteryEvents,
   markMasteryKnown,
+  mergeMasteryItems,
   updateMasteryItem,
 } from "../db/mastery";
 import {
@@ -23,6 +25,7 @@ import {
   evidenceContextFromPayload,
 } from "../db/mastery-logic";
 import type { MasteryEvent, MasteryItem } from "../db/schema";
+import { findSimilarMasteryItems } from "../lib/mastery-similarity";
 import {
   applyLearningDataEditPreview,
   MissingApiKeyError,
@@ -403,6 +406,7 @@ function MasteryRow({
 
 export function MasteryView() {
   const { t } = useTranslation();
+  const confirm = useConfirm();
   const [items, setItems] = useState<MasteryItem[]>([]);
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
@@ -437,6 +441,28 @@ export function MasteryView() {
     () => Array.from(new Set(items.map((item) => item.type))).sort(),
     [items],
   );
+  const duplicateSuggestions = useMemo(
+    () =>
+      findSimilarMasteryItems(
+        items.filter((item) => !item.key.startsWith("listening:")),
+      ),
+    [items],
+  );
+
+  async function mergeSuggestion(source: MasteryItem, target: MasteryItem) {
+    if (
+      !(await confirm({
+        title: t("mastery.mergeSuggestionTitle"),
+        description: t("mastery.mergeSuggestionDescription", {
+          source: source.label,
+          target: target.label,
+        }),
+      }))
+    )
+      return;
+    await mergeMasteryItems(source.key, target.key);
+    await refresh();
+  }
 
   async function previewNaturalEdit() {
     const text = editText.trim();
@@ -536,6 +562,50 @@ export function MasteryView() {
           ))}
         </select>
       </div>
+
+      {duplicateSuggestions.length > 0 && (
+        <div className="mt-3 rounded-lg border border-warning/40 bg-warning/5 p-3">
+          <div className="text-ui-body font-semibold text-foreground">
+            {t("mastery.mergeSuggestions")}
+          </div>
+          <p className="m-0 mt-0.5 text-ui-caption text-ui-muted">
+            {t("mastery.mergeSuggestionsNote")}
+          </p>
+          <div className="mt-2 grid gap-1.5">
+            {duplicateSuggestions.map(({ source, target, score }) => (
+              <div
+                key={`${source.key}->${target.key}`}
+                className="flex items-center gap-2 rounded-md border bg-card px-2.5 py-2"
+              >
+                <span className="min-w-0 flex-1 truncate text-ui-caption text-foreground">
+                  {source.label}{" "}
+                  <span className="font-mono text-ui-muted">
+                    ({source.key})
+                  </span>
+                  {" → "}
+                  {target.label}{" "}
+                  <span className="font-mono text-ui-muted">
+                    ({target.key})
+                  </span>
+                </span>
+                <span className="shrink-0 text-ui-caption tabular-nums text-ui-muted">
+                  {Math.round(score * 100)}%
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 shrink-0"
+                  onClick={() => void mergeSuggestion(source, target)}
+                >
+                  <GitMergeIcon size={13} />
+                  {t("mastery.merge")}
+                </Button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="mt-3 grid gap-2">
         {filtered.map((item) => (

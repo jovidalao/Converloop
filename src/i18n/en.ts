@@ -1090,6 +1090,13 @@ export const en = {
     applyPreview: "Apply preview",
     applied: "{summary} Applied {n} item(s).{skipped}",
     skippedSuffix: " Skipped: {items}",
+    mergeSuggestions: "Possible duplicate learning items",
+    mergeSuggestionsNote:
+      "These are local text-similarity suggestions. Nothing is merged automatically.",
+    merge: "Merge",
+    mergeSuggestionTitle: "Merge these learning items?",
+    mergeSuggestionDescription:
+      'Merge "{source}" into "{target}". Counts and evidence will be combined under the target key.',
   },
   profile: {
     description:
