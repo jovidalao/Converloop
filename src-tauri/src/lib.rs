@@ -284,11 +284,21 @@ const ADD_TURN_EXCLUDE_FROM_CONTEXT: &str =
     "ALTER TABLE turn ADD COLUMN exclude_from_context INTEGER NOT NULL DEFAULT 0;";
 
 // Last ACTIVE-RETRIEVAL time (correct/error/gap), distinct from last_seen_at which also moves on passive
-// exposure ("introduced"). The forgetting curve must decay from when the learner last actually recalled
-// the item, not from when it was merely shown — exposure is not a successful test. Nullable: legacy rows
-// stay NULL and the code falls back to last_seen_at, so behaviour is unchanged until new retrievals land.
+// exposure ("introduced"). Nullable: a new exposure-only row has never been retrieved.
 const ADD_MASTERY_ITEM_LAST_RETRIEVED_AT: &str =
     "ALTER TABLE mastery_item ADD COLUMN last_retrieved_at INTEGER;";
+
+// Backfill the new retrieval anchor from the permanent evidence log. This is a follow-up migration rather
+// than an edit to v47 so an app that already applied v47 still converges. Exposure-only items remain NULL.
+const BACKFILL_MASTERY_ITEM_LAST_RETRIEVED_AT: &str = "\
+UPDATE mastery_item
+SET last_retrieved_at = (
+    SELECT MAX(created_at)
+    FROM mastery_event
+    WHERE mastery_event.key = mastery_item.key
+      AND mastery_event.kind IN ('correct', 'error', 'gap')
+)
+WHERE last_retrieved_at IS NULL;";
 
 /// Apply native vibrancy to the whole window using the Sidebar material. The
 /// window is transparent, while the frontend only lets the sidebar/titlebar/coach
@@ -584,6 +594,12 @@ pub fn run() {
             version: 47,
             description: "add_mastery_item_last_retrieved_at",
             sql: ADD_MASTERY_ITEM_LAST_RETRIEVED_AT,
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 48,
+            description: "backfill_mastery_item_last_retrieved_at",
+            sql: BACKFILL_MASTERY_ITEM_LAST_RETRIEVED_AT,
             kind: MigrationKind::Up,
         },
     ];

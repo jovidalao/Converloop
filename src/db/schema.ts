@@ -20,7 +20,7 @@ export const masteryItem = sqliteTable("mastery_item", {
   errorCount: integer("error_count").notNull().default(0),
   lastSeenAt: integer("last_seen_at").notNull(),
   // Last active-retrieval time (correct/error/gap), as opposed to lastSeenAt which also moves on passive
-  // exposure. Retention decays from this; NULL (legacy / exposure-only items) falls back to lastSeenAt.
+  // exposure. Existing rows are migration-backfilled; NULL means a new item has never been retrieved.
   lastRetrievedAt: integer("last_retrieved_at"),
   example: text("example"),
   notes: text("notes"),

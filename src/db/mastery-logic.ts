@@ -32,8 +32,8 @@ export interface RetentionInput {
   errorCount: number;
   status: MasteryStatus;
   lastSeenAt: number;
-  // When the learner last actively retrieved this item (correct/error/gap). The forgetting curve decays
-  // from here, NOT from passive exposure. Optional/null → fall back to lastSeenAt (legacy + exposure-only).
+  // When the learner last actively retrieved this item (correct/error/gap). Existing rows are migration-
+  // backfilled from lastSeenAt; null means the item has only been exposed and has no retrieval strength.
   lastRetrievedAt?: number | null;
 }
 
@@ -87,12 +87,10 @@ export function retentionScore(
   now: number = Date.now(),
 ): number {
   // Decay from the last active retrieval; passive exposure (which only moves lastSeenAt) must not reset
-  // the forgetting clock. Legacy / exposure-only items (no retrieval recorded) fall back to lastSeenAt.
-  const anchor =
-    input.lastRetrievedAt && input.lastRetrievedAt > 0
-      ? input.lastRetrievedAt
-      : input.lastSeenAt;
-  if (!Number.isFinite(anchor) || anchor <= 0) return 0;
+  // the forgetting clock. NULL is an explicit "never retrieved", so retention starts at zero.
+  const anchor = input.lastRetrievedAt;
+  if (typeof anchor !== "number" || !Number.isFinite(anchor) || anchor <= 0)
+    return 0;
   const elapsedDays = Math.max(0, (now - anchor) / DAY_MS);
   return clamp(Math.exp(-elapsedDays / retentionStrengthDays(input)), 0, 1);
 }
@@ -190,6 +188,8 @@ interface ManualActionPayload {
   status?: MasteryStatus;
   seenCount?: number;
   errorCount?: number;
+  lastSeenAt?: number;
+  lastRetrievedAt?: number | null;
 }
 
 function parseManualAction(
@@ -245,12 +245,17 @@ export function foldMasteryAccounting(
     const action = parseManualAction(ev.payloadJson);
     switch (action?.manual_action) {
       case "create_mastery_item":
+      case "projection_baseline":
         state = {
           seenCount: action.seenCount ?? state.seenCount,
           errorCount: action.errorCount ?? state.errorCount,
           status: action.status ?? state.status,
-          lastSeenAt: ev.createdAt,
+          lastSeenAt: action.lastSeenAt ?? ev.createdAt,
         };
+        lastRetrievedAt =
+          action.lastRetrievedAt === undefined
+            ? lastRetrievedAt
+            : action.lastRetrievedAt;
         break;
       case "set_status":
         state = {
@@ -269,6 +274,7 @@ export function foldMasteryAccounting(
           status: "known",
           lastSeenAt: ev.createdAt,
         };
+        lastRetrievedAt = ev.createdAt;
         break;
       default:
         // merge_mastery_items and any other audit-only manual event: the count changes already arrive via

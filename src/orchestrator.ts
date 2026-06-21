@@ -300,11 +300,14 @@ async function loadTurnContextData(conversationId: string, config: AppConfig) {
     conversationId,
     summaryData.throughId,
   );
+  const reviewKeys = new Set(reviewItemsRaw.map((item) => item.key));
   return {
     summaryData,
     weakListRaw,
     profileMd,
-    comfortableItemsRaw,
+    comfortableItemsRaw: comfortableItemsRaw.filter(
+      (item) => !reviewKeys.has(item.key),
+    ),
     reviewItemsRaw,
     proficiency,
     keyHints,

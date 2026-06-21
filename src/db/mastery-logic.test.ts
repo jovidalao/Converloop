@@ -153,7 +153,7 @@ describe("foldMasteryAccounting (event projector)", () => {
       errorCount: 2,
       status: "known",
       lastSeenAt: 3,
-      lastRetrievedAt: 2, // last error; the manual mark_known does not advance the retrieval anchor
+      lastRetrievedAt: 3, // explicit user override starts a fresh review interval
     });
   });
 
@@ -219,6 +219,28 @@ describe("foldMasteryAccounting (event projector)", () => {
     });
   });
 
+  it("a projection baseline resets all accounting after legacy history", () => {
+    const events = [
+      sig("error", 1),
+      manual("merge_mastery_items", 2),
+      manual("projection_baseline", 3, {
+        status: "known",
+        seenCount: 8,
+        errorCount: 1,
+        lastSeenAt: 20,
+        lastRetrievedAt: 18,
+      }),
+      sig("error", 21),
+    ];
+    expect(foldMasteryAccounting(events)).toEqual({
+      seenCount: 9,
+      errorCount: 2,
+      status: "learning",
+      lastSeenAt: 21,
+      lastRetrievedAt: 21,
+    });
+  });
+
   it("is empty-safe", () => {
     expect(foldMasteryAccounting([])).toEqual({
       seenCount: 0,
@@ -255,6 +277,7 @@ describe("retention", () => {
       errorCount: 1,
       status: "learning" as const,
       lastSeenAt: 1_000,
+      lastRetrievedAt: 1_000,
     };
     expect(retentionScore(input, 1_000 + day)).toBeGreaterThan(
       retentionScore(input, 1_000 + 10 * day),
@@ -269,24 +292,26 @@ describe("retention", () => {
       { ...base, lastSeenAt: 1_000 + 29 * day, lastRetrievedAt: 1_000 },
       now,
     );
-    // No retrieval recorded → falls back to lastSeenAt (the recent exposure) → looks much fresher.
-    const fromExposure = retentionScore(
+    // No retrieval recorded → the item has no demonstrated recall strength.
+    const exposureOnly = retentionScore(
       { ...base, lastSeenAt: 1_000 + 29 * day },
       now,
     );
-    expect(fromRetrieval).toBeLessThan(fromExposure);
+    expect(exposureOnly).toBe(0);
+    expect(fromRetrieval).toBeGreaterThan(exposureOnly);
   });
 
-  it("falls back to lastSeenAt when no retrieval is recorded", () => {
+  it("treats an exposure-only item as having no retrieval strength", () => {
     const input = {
       seenCount: 4,
       errorCount: 1,
       status: "learning" as const,
       lastSeenAt: 1_000,
     };
-    expect(retentionScore(input, 1_000 + day)).toBe(
+    expect(retentionScore(input, 1_000 + day)).toBe(0);
+    expect(
       retentionScore({ ...input, lastRetrievedAt: 1_000 }, 1_000 + day),
-    );
+    ).toBeGreaterThan(0);
   });
 
   it("resurfaces a decayed 'known' item but keeps a freshly-known one retired", () => {
@@ -300,6 +325,7 @@ describe("retention", () => {
       seenCount: 8,
       errorCount: 0,
       lastSeenAt,
+      lastRetrievedAt: lastSeenAt,
     });
     const now = 1_000_000_000;
     // Just reviewed → still well-remembered → stays out of the queue.

@@ -155,6 +155,12 @@ async function recordSignalsInner(
 // Code is the ground truth for counts, must be deterministic — chain all bookkeeping onto a single promise chain, execute one turn at a time.
 let recordQueue: Promise<unknown> = Promise.resolve();
 
+function enqueueMasteryWrite<T>(task: () => Promise<T>): Promise<T> {
+  const next = recordQueue.then(task);
+  recordQueue = next.catch(() => {});
+  return next;
+}
+
 // source: where the evidence comes from — "tutor" for ordinary graded turns; the weak-spot drill passes "review"
 // so its targeted retrieval evidence is distinguishable in the mastery-event audit trail.
 export function recordAnalysis(
@@ -162,12 +168,9 @@ export function recordAnalysis(
   turnId?: string,
   source: MasteryEventSource = "tutor",
 ): Promise<void> {
-  const next = recordQueue.then(() =>
+  return enqueueMasteryWrite(() =>
     recordAnalysisInner(analysis, turnId, source),
   );
-  // The chain must not break due to one turn throwing (otherwise subsequent bookkeeping is stuck forever); caller still receives the real result.
-  recordQueue = next.catch(() => {});
-  return next;
 }
 
 export function recordSignals(
@@ -179,11 +182,9 @@ export function recordSignals(
     ...sig,
     key: normalizeKey(sig.key),
   }));
-  const next = recordQueue.then(() =>
+  return enqueueMasteryWrite(() =>
     recordSignalsInner(normalized, turnId, source),
   );
-  recordQueue = next.catch(() => {});
-  return next;
 }
 
 // Word tokens of a sentence, lowercased with punctuation stripped — the comparison unit for listening bookkeeping.
@@ -408,9 +409,50 @@ export async function listMasteryEvents(
 // projector that makes scoring-formula changes safe and auditable: change the formula in
 // foldMasteryAccounting, then rebuild. A no-op when the key has no item row (e.g. events orphaned by a
 // prior delete) — the update simply matches nothing.
-export async function rebuildMastery(key: string): Promise<void> {
+function projectionBaselinePayload(item: MasteryItem) {
+  return {
+    manual_action: "projection_baseline",
+    status: item.status,
+    seenCount: item.seenCount,
+    errorCount: item.errorCount,
+    lastSeenAt: item.lastSeenAt,
+    lastRetrievedAt: item.lastRetrievedAt,
+  };
+}
+
+function manualTimelineNeedsBaseline(
+  events: Pick<MasteryEventRow, "source" | "payloadJson">[],
+): boolean {
+  return events.some((event) => {
+    if (event.source !== "manual") return false;
+    if (!event.payloadJson) return true;
+    try {
+      const payload = JSON.parse(event.payloadJson) as Record<string, unknown>;
+      if (payload.manual_action === "projection_baseline") return false;
+      if (payload.manual_action === "create_mastery_item") {
+        return (
+          typeof payload.seenCount !== "number" ||
+          typeof payload.errorCount !== "number" ||
+          typeof payload.status !== "string"
+        );
+      }
+      return payload.manual_action === "merge_mastery_items";
+    } catch {
+      return true;
+    }
+  });
+}
+
+async function rebuildMasteryInner(key: string): Promise<void> {
   const k = normalizeKey(key);
-  const events = await db
+  const [item] = await db
+    .select()
+    .from(masteryItem)
+    .where(eq(masteryItem.key, k))
+    .limit(1);
+  if (!item) return;
+
+  let events = await db
     .select({
       createdAt: masteryEvent.createdAt,
       kind: masteryEvent.kind,
@@ -421,6 +463,35 @@ export async function rebuildMastery(key: string): Promise<void> {
     .where(eq(masteryEvent.key, k))
     .orderBy(asc(masteryEvent.createdAt));
   if (events.length === 0) return;
+
+  // Old manual create/merge events did not contain enough state to replay safely. Establish one explicit
+  // snapshot boundary before rebuilding; later formula changes can still reinterpret every event after it.
+  if (manualTimelineNeedsBaseline(events)) {
+    const now = Date.now();
+    const baseline = projectionBaselinePayload(item);
+    await insertMasteryEvent(
+      {
+        key: item.key,
+        label: item.label,
+        type: item.type,
+        kind: "introduced",
+        example: "Projection baseline for legacy manual history",
+        payload: baseline,
+      },
+      now,
+      undefined,
+      "manual",
+    );
+    events = [
+      ...events,
+      {
+        createdAt: now,
+        kind: "introduced" as const,
+        source: "manual" as const,
+        payloadJson: JSON.stringify(baseline),
+      },
+    ];
+  }
 
   const acc = foldMasteryAccounting(events);
   await db
@@ -433,6 +504,10 @@ export async function rebuildMastery(key: string): Promise<void> {
       lastRetrievedAt: acc.lastRetrievedAt,
     })
     .where(eq(masteryItem.key, k));
+}
+
+export function rebuildMastery(key: string): Promise<void> {
+  return enqueueMasteryWrite(() => rebuildMasteryInner(key));
 }
 
 // Rebuild every item that has events. Use after a scoring-formula change. Returns the number of keys
@@ -538,9 +613,14 @@ export async function setMasteryStatus(
     .limit(1);
   if (!existing) return;
 
+  const now = Date.now();
   await db
     .update(masteryItem)
-    .set({ status, lastSeenAt: Date.now() })
+    .set({
+      status,
+      lastSeenAt: now,
+      lastRetrievedAt: status === "known" ? now : existing.lastRetrievedAt,
+    })
     .where(eq(masteryItem.key, key));
 
   await insertMasteryEvent(
@@ -552,7 +632,7 @@ export async function setMasteryStatus(
       example: `Status set to ${status} by user`,
       payload: { manual_action: "set_status", status },
     },
-    Date.now(),
+    now,
     undefined,
     "manual",
   );
@@ -589,13 +669,19 @@ export async function mergeMasteryItems(
   const seenCount = to.seenCount + from.seenCount;
   const errorCount = to.errorCount + from.errorCount;
   const now = Date.now();
+  const lastSeenAt = Math.max(to.lastSeenAt, from.lastSeenAt, now);
+  const lastRetrievedAt = Math.max(
+    to.lastRetrievedAt ?? 0,
+    from.lastRetrievedAt ?? 0,
+  );
   await db
     .update(masteryItem)
     .set({
       seenCount,
       errorCount,
       status: statusFromCounts(seenCount, errorCount),
-      lastSeenAt: Math.max(to.lastSeenAt, from.lastSeenAt, now),
+      lastSeenAt,
+      lastRetrievedAt: lastRetrievedAt || null,
       example: to.example ?? from.example,
       notes: to.notes?.trim() ? to.notes : from.notes,
     })
@@ -613,7 +699,16 @@ export async function mergeMasteryItems(
       type: to.type,
       kind: "introduced",
       example: `Merged ${sourceKey} into ${targetKey}`,
-      payload: { manual_action: "merge_mastery_items", sourceKey, targetKey },
+      payload: {
+        manual_action: "projection_baseline",
+        sourceKey,
+        targetKey,
+        status: statusFromCounts(seenCount, errorCount),
+        seenCount,
+        errorCount,
+        lastSeenAt,
+        lastRetrievedAt: lastRetrievedAt || null,
+      },
     },
     now,
     undefined,
@@ -639,6 +734,7 @@ export async function markMasteryKnown(key: string): Promise<void> {
       ),
       status: "known",
       lastSeenAt: now,
+      lastRetrievedAt: now,
     })
     .where(eq(masteryItem.key, key));
 

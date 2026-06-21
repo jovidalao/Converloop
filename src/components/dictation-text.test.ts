@@ -68,9 +68,9 @@ describe("segmentDictationSentences", () => {
       "I went to the market this morning, then I cooked a big lunch for everyone, and finally I cleaned the whole kitchen before dark.";
     const out = segmentDictationSentences(long);
     expect(out.length).toBeGreaterThan(1);
-    expect(
-      out.every((s) => s.split(/\s+/).filter(Boolean).length <= 12),
-    ).toBe(true);
+    expect(out.every((s) => s.split(/\s+/).filter(Boolean).length <= 12)).toBe(
+      true,
+    );
     // No words are lost — joined pieces equal the original word sequence.
     expect(out.join(" ")).toBe(long);
   });
