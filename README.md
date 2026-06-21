@@ -25,11 +25,14 @@ The v1 learning loop is complete and usable for daily practice. The current prod
 ### Learning Memory And Review
 
 - Local SQLite mastery records with evidence timelines; error, correct, introduced, and gap events are all traceable.
+- Evidence records distinguish modality, assistance, elicitation, self-repair, and response latency; heavily assisted success stays auditable without counting as independent mastery.
 - Markdown learner profile for personal facts, interests, long-term preferences, active learning focus, known items, and user-written notes.
 - AI preferences can affect conversation, correction, lessons, and reading help separately.
 - Code selects due review items from weakness and retention signals, then weaves them into conversation and training.
+- Adaptive practice plans choose cued recall, free recall, or cross-context transfer and fade or strengthen hints from the latest evidence.
 - Known items are reused as scaffolds for explanation and transfer, so the system does not only focus on mistakes.
 - Learning data view supports evidence inspection, manual edits, natural-language edit previews, and confirmed writeback.
+- Learning data view suggests likely duplicate mastery keys using local text similarity; merges always require confirmation.
 - Lesson review and drill writeback preview evidence before the learner confirms it into long-term memory.
 
 ### Training Center And Focused Lessons
@@ -41,6 +44,8 @@ The v1 learning loop is complete and usable for daily practice. The current prod
 - Drills can include topic recommendations, drill observers, session reports, import, and export.
 - Focused lessons open teacher-style sessions around grammar, expression gaps, daily review, or a learner-defined goal.
 - Task Agent can turn broad goals such as interview prep, business email, or a recurring expression need into a learning project and up to three lesson drafts.
+- Projects include observable Can-do goals with a first-attempt task and a different-context transfer task.
+- Text, Markdown, CSV, JSON, and PDF material can be imported locally to create grounded real-task projects. Images are previewed locally and use the learner's written description because the provider-neutral model interface is text-only.
 - Practice stats card shows overview, trends, knowledge points, and recurring weak spots.
 
 ### Capability Library And Custom Agents
