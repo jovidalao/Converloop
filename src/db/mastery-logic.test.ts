@@ -4,9 +4,14 @@ import {
   applySignal,
   deriveSignals,
   dueReviewScore,
+  foldMasteryAccounting,
+  type MasteryCounters,
+  type MasteryEventLike,
+  minSeenForKnown,
   normalizeKey,
   retentionScore,
   retentionStrengthDays,
+  type SignalKind,
 } from "./mastery-logic";
 
 describe("normalizeKey", () => {
@@ -76,6 +81,138 @@ describe("applySignal", () => {
     expect(applySignal({ seenCount: 5, errorCount: 2 }, "gap").errorCount).toBe(
       3,
     );
+  });
+});
+
+describe("foldMasteryAccounting (event projector)", () => {
+  const sig = (
+    kind: SignalKind,
+    createdAt: number,
+    source: MasteryEventLike["source"] = "tutor",
+  ): MasteryEventLike => ({ kind, createdAt, source, payloadJson: null });
+  const manual = (
+    action: string,
+    createdAt: number,
+    extra: Record<string, unknown> = {},
+  ): MasteryEventLike => ({
+    kind: "correct",
+    createdAt,
+    source: "manual",
+    payloadJson: JSON.stringify({ manual_action: action, ...extra }),
+  });
+
+  it("replays a signal sequence identically to the incremental applySignal path", () => {
+    const kinds: SignalKind[] = [
+      "error",
+      "correct",
+      "correct",
+      "introduced",
+      "correct",
+      "error",
+      "correct",
+    ];
+    // The live path folds one event at a time through applySignal — the projector must match it exactly.
+    let incremental: MasteryCounters = {
+      seenCount: 0,
+      errorCount: 0,
+      status: "learning",
+      lastSeenAt: 0,
+    };
+    kinds.forEach((k, i) => {
+      incremental = applySignal(incremental, k, i + 1);
+    });
+    const events = kinds.map((k, i) => sig(k, i + 1));
+    expect(foldMasteryAccounting(events)).toEqual(incremental);
+  });
+
+  it("orders by createdAt regardless of input order", () => {
+    const events = [sig("correct", 3), sig("error", 1), sig("correct", 2)];
+    // sorted: error(1) → seen1/err1, correct(2) → seen2/err1, correct(3) → seen3/err1.
+    expect(foldMasteryAccounting(events)).toMatchObject({
+      seenCount: 3,
+      errorCount: 1,
+      lastSeenAt: 3,
+    });
+  });
+
+  it("replays a mark_known event: bumps seen_count to the known floor for its errors", () => {
+    const events = [sig("error", 1), sig("error", 2), manual("mark_known", 3)];
+    expect(foldMasteryAccounting(events)).toEqual({
+      seenCount: minSeenForKnown(2),
+      errorCount: 2,
+      status: "known",
+      lastSeenAt: 3,
+    });
+  });
+
+  it("a set_status override is transient — the next signal recomputes status from counts", () => {
+    const events = [
+      sig("error", 1),
+      manual("set_status", 2, { status: "known" }),
+      sig("error", 3),
+    ];
+    // override known at t=2, then a second error (seen2/err2, <3 seen) recomputes to learning.
+    expect(foldMasteryAccounting(events)).toMatchObject({
+      seenCount: 2,
+      errorCount: 2,
+      status: "learning",
+      lastSeenAt: 3,
+    });
+  });
+
+  it("a trailing set_status override sticks", () => {
+    const events = [
+      sig("error", 1),
+      manual("set_status", 2, { status: "struggling" }),
+    ];
+    expect(foldMasteryAccounting(events)).toEqual({
+      seenCount: 1,
+      errorCount: 1,
+      status: "struggling",
+      lastSeenAt: 2,
+    });
+  });
+
+  it("replays create_mastery_item seeds from its payload", () => {
+    const events = [
+      manual("create_mastery_item", 1, {
+        status: "struggling",
+        seenCount: 1,
+        errorCount: 1,
+      }),
+      sig("correct", 2),
+    ];
+    // seeded seen1/err1, then a correct → seen2/err1 (still learning, <3 seen).
+    expect(foldMasteryAccounting(events)).toMatchObject({
+      seenCount: 2,
+      errorCount: 1,
+      status: "learning",
+      lastSeenAt: 2,
+    });
+  });
+
+  it("treats merge as count-neutral — summed counts come from the rewritten signal events", () => {
+    const events = [
+      sig("correct", 1),
+      sig("correct", 2),
+      manual("merge_mastery_items", 3, { sourceKey: "a", targetKey: "b" }),
+      sig("correct", 4),
+    ];
+    expect(foldMasteryAccounting(events)).toMatchObject({
+      seenCount: 3,
+      errorCount: 0,
+      status: "known",
+      lastSeenAt: 4,
+    });
+  });
+
+  it("is empty-safe", () => {
+    expect(foldMasteryAccounting([])).toEqual({
+      seenCount: 0,
+      errorCount: 0,
+      status: "learning",
+      lastSeenAt: 0,
+    });
   });
 });
 

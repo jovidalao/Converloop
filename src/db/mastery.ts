@@ -7,8 +7,10 @@ import {
   applySignal,
   deriveSignals,
   dueReviewScore,
+  foldMasteryAccounting,
   type MasteryStatus,
   type MasteryType,
+  minSeenForKnown,
   normalizeKey,
   retentionScore,
   type Signal,
@@ -396,6 +398,49 @@ export async function listMasteryEvents(
     .limit(limit);
 }
 
+// Recompute one item's accounting (counts / status / lastSeenAt) from its full event timeline and write
+// it back, leaving user-owned fields (notes / label / example) untouched. This is the deterministic
+// projector that makes scoring-formula changes safe and auditable: change the formula in
+// foldMasteryAccounting, then rebuild. A no-op when the key has no item row (e.g. events orphaned by a
+// prior delete) — the update simply matches nothing.
+export async function rebuildMastery(key: string): Promise<void> {
+  const k = normalizeKey(key);
+  const events = await db
+    .select({
+      createdAt: masteryEvent.createdAt,
+      kind: masteryEvent.kind,
+      source: masteryEvent.source,
+      payloadJson: masteryEvent.payloadJson,
+    })
+    .from(masteryEvent)
+    .where(eq(masteryEvent.key, k))
+    .orderBy(asc(masteryEvent.createdAt));
+  if (events.length === 0) return;
+
+  const acc = foldMasteryAccounting(events);
+  await db
+    .update(masteryItem)
+    .set({
+      seenCount: acc.seenCount,
+      errorCount: acc.errorCount,
+      status: acc.status,
+      lastSeenAt: acc.lastSeenAt,
+    })
+    .where(eq(masteryItem.key, k));
+}
+
+// Rebuild every item that has events. Use after a scoring-formula change. Returns the number of keys
+// processed. Serialized through the same write chain as ordinary bookkeeping (the DB client queues writes).
+export async function rebuildAllMastery(): Promise<number> {
+  const keys = await db
+    .selectDistinct({ key: masteryEvent.key })
+    .from(masteryEvent);
+  for (const { key } of keys) {
+    await rebuildMastery(key);
+  }
+  return keys.length;
+}
+
 export async function updateMasteryItem(
   key: string,
   patch: { label?: string; notes?: string | null; example?: string | null },
@@ -438,14 +483,19 @@ export async function createManualMasteryItem(input: {
     return;
   }
 
+  // Seed counts that make the chosen status self-consistent. Recorded in the event payload too, so the
+  // projector (foldMasteryAccounting) can replay this manual creation deterministically.
+  const seenCount = status === "known" ? 3 : status === "struggling" ? 1 : 0;
+  const errorCount = status === "struggling" ? 1 : 0;
+
   await db.insert(masteryItem).values({
     id: crypto.randomUUID(),
     type: input.type,
     key,
     label: input.label.trim(),
     status,
-    seenCount: status === "known" ? 3 : status === "struggling" ? 1 : 0,
-    errorCount: status === "struggling" ? 1 : 0,
+    seenCount,
+    errorCount,
     lastSeenAt: now,
     example: input.example?.trim() || null,
     notes: input.notes?.trim() || null,
@@ -458,7 +508,12 @@ export async function createManualMasteryItem(input: {
       type: input.type,
       kind: status === "known" ? "correct" : "introduced",
       example: "Created by natural-language data edit",
-      payload: { manual_action: "create_mastery_item" },
+      payload: {
+        manual_action: "create_mastery_item",
+        status,
+        seenCount,
+        errorCount,
+      },
     },
     now,
     undefined,
@@ -569,12 +624,13 @@ export async function markMasteryKnown(key: string): Promise<void> {
   if (!existing) return;
 
   const now = Date.now();
-  const minSeen =
-    existing.errorCount === 0 ? 3 : Math.floor(existing.errorCount / 0.149) + 1;
   await db
     .update(masteryItem)
     .set({
-      seenCount: Math.max(existing.seenCount, minSeen),
+      seenCount: Math.max(
+        existing.seenCount,
+        minSeenForKnown(existing.errorCount),
+      ),
       status: "known",
       lastSeenAt: now,
     })

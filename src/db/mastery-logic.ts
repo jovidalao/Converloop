@@ -129,6 +129,105 @@ export function applySignal(
   return { seenCount, errorCount, status, lastSeenAt: now };
 }
 
+// Minimum seen_count that makes an item read as "known" given its errors: error rate lands just under the
+// 0.15 "known" threshold, and never below the 3-seen learning floor. Shared by markMasteryKnown (the live
+// path) and foldMasteryAccounting (replay) so the bump is computed in exactly one place.
+export function minSeenForKnown(errorCount: number): number {
+  return errorCount === 0 ? 3 : Math.floor(errorCount / 0.149) + 1;
+}
+
+// Minimal projection of a mastery_event row needed to recompute accounting. Pure — no DB.
+export interface MasteryEventLike {
+  createdAt: number;
+  kind: SignalKind;
+  source: "tutor" | "review" | "manual";
+  payloadJson: string | null;
+}
+
+interface ManualActionPayload {
+  manual_action?: string;
+  status?: MasteryStatus;
+  seenCount?: number;
+  errorCount?: number;
+}
+
+function parseManualAction(
+  payloadJson: string | null,
+): ManualActionPayload | null {
+  if (!payloadJson) return null;
+  try {
+    const value: unknown = JSON.parse(payloadJson);
+    if (value && typeof value === "object" && "manual_action" in value) {
+      return value as ManualActionPayload;
+    }
+  } catch {
+    // Malformed payload — treat as an audit-only manual event.
+  }
+  return null;
+}
+
+// PROJECTOR: deterministically recompute an item's accounting snapshot (counts/status/lastSeenAt) from
+// its full event timeline. Signal events fold through the SAME applySignal the live write uses, so replay
+// and the incremental path can never diverge; manual events (create / set_status / mark_known / merge)
+// replay from their payloads. This is what makes a scoring-formula change safe: tweak the formula, then
+// rebuild from events. It recomputes ONLY the code-owned accounting — user-owned fields (notes / label /
+// example, some edited via paths that write no event) live on the row and are deliberately left untouched.
+export function foldMasteryAccounting(
+  events: MasteryEventLike[],
+): MasteryCounters {
+  let state: MasteryCounters = {
+    seenCount: 0,
+    errorCount: 0,
+    status: "learning",
+    lastSeenAt: 0,
+  };
+  const ordered = [...events].sort((a, b) => a.createdAt - b.createdAt);
+  for (const ev of ordered) {
+    if (ev.source !== "manual") {
+      state = applySignal(
+        { seenCount: state.seenCount, errorCount: state.errorCount },
+        ev.kind,
+        ev.createdAt,
+      );
+      continue;
+    }
+    const action = parseManualAction(ev.payloadJson);
+    switch (action?.manual_action) {
+      case "create_mastery_item":
+        state = {
+          seenCount: action.seenCount ?? state.seenCount,
+          errorCount: action.errorCount ?? state.errorCount,
+          status: action.status ?? state.status,
+          lastSeenAt: ev.createdAt,
+        };
+        break;
+      case "set_status":
+        state = {
+          ...state,
+          status: action.status ?? state.status,
+          lastSeenAt: ev.createdAt,
+        };
+        break;
+      case "mark_known":
+        state = {
+          seenCount: Math.max(
+            state.seenCount,
+            minSeenForKnown(state.errorCount),
+          ),
+          errorCount: state.errorCount,
+          status: "known",
+          lastSeenAt: ev.createdAt,
+        };
+        break;
+      default:
+        // merge_mastery_items and any other audit-only manual event: the count changes already arrive via
+        // the (key-rewritten) signal events folded above — just advance the recency clock.
+        state = { ...state, lastSeenAt: ev.createdAt };
+    }
+  }
+  return state;
+}
+
 // issues[] → error signals (span_original treated as real error evidence);
 // mastery_updates[] → correct / introduced signals.
 // Error signals are derived solely from issues; the LLM must never re-report them via mastery_updates.
