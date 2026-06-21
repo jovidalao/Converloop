@@ -277,6 +277,7 @@ const tutorObserver: Observer = {
             analysis,
             turnId,
             mastery === "review" ? "review" : "tutor",
+            ctx.evidenceContext,
           );
         } else if (mastery === "listening" && ctx.dictationStandardAnswer) {
           await recordDictationAnalysis(
@@ -284,6 +285,7 @@ const tutorObserver: Observer = {
             ctx.dictationStandardAnswer,
             turnId,
             ctx.langs.targetLanguage,
+            ctx.evidenceContext,
           );
         }
         await updateTurnAnalysis(turnId, analysis);

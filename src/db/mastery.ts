@@ -4,8 +4,10 @@ import type { WeakItem } from "../agents/tutor";
 import { languageToBcp47, segmentWords } from "../lib/language";
 import { db } from "./client";
 import {
-  applySignal,
+  applyEvidenceSignal,
   deriveSignals,
+  type EvidenceContextInput,
+  evidenceOutcomeForSignal,
   foldMasteryAccounting,
   type MasteryStatus,
   type MasteryType,
@@ -13,6 +15,7 @@ import {
   normalizeKey,
   rankReviewDue,
   type Signal,
+  signalCountsAsRetrieval,
   statusFromCounts,
 } from "./mastery-logic";
 import {
@@ -22,8 +25,19 @@ import {
   masteryItem,
 } from "./schema";
 
-function payloadJson(payload: unknown): string | null {
-  if (payload == null) return null;
+function signalPayloadJson(sig: Signal): string | null {
+  if (sig.payload == null && !sig.evidenceContext) return null;
+  const payload =
+    sig.payload &&
+    typeof sig.payload === "object" &&
+    !Array.isArray(sig.payload)
+      ? { ...sig.payload }
+      : sig.payload == null
+        ? {}
+        : { raw: sig.payload };
+  if (sig.evidenceContext) {
+    Object.assign(payload, { evidence_context: sig.evidenceContext });
+  }
   return JSON.stringify(payload);
 }
 
@@ -71,7 +85,7 @@ async function insertMasteryEvent(
     source,
     evidence: sig.example ?? null,
     note: sig.note ?? null,
-    payloadJson: payloadJson(sig.payload),
+    payloadJson: signalPayloadJson(sig),
   });
 }
 
@@ -85,12 +99,13 @@ async function upsertSignal(sig: Signal, now: number): Promise<void> {
 
   // An active retrieval (correct/error/gap) resets the forgetting clock; passive exposure (introduced)
   // updates lastSeenAt but leaves lastRetrievedAt, so re-showing an item doesn't fake a recall.
-  const retrieved = sig.kind !== "introduced";
+  const retrieved = signalCountsAsRetrieval(sig.kind, sig.evidenceContext);
 
   if (existing) {
-    const next = applySignal(
+    const next = applyEvidenceSignal(
       { seenCount: existing.seenCount, errorCount: existing.errorCount },
       sig.kind,
+      sig.evidenceContext,
       now,
     );
     await db
@@ -111,7 +126,12 @@ async function upsertSignal(sig: Signal, now: number): Promise<void> {
       })
       .where(eq(masteryItem.key, sig.key));
   } else {
-    const fresh = applySignal({ seenCount: 0, errorCount: 0 }, sig.kind, now);
+    const fresh = applyEvidenceSignal(
+      { seenCount: 0, errorCount: 0 },
+      sig.kind,
+      sig.evidenceContext,
+      now,
+    );
     await db.insert(masteryItem).values({
       id: crypto.randomUUID(),
       type: sig.type,
@@ -133,9 +153,23 @@ async function recordAnalysisInner(
   analysis: TutorAnalysis,
   turnId?: string,
   source: MasteryEventSource = "tutor",
+  evidenceContext?: EvidenceContextInput,
 ): Promise<void> {
   const now = Date.now();
-  await recordSignalsInner(deriveSignals(analysis), turnId, source, now);
+  const signals = deriveSignals(analysis).map((signal) => ({
+    ...signal,
+    evidenceContext: evidenceContext
+      ? {
+          ...evidenceContext,
+          outcome:
+            evidenceContext.outcome === "self_repaired" &&
+            signal.kind === "correct"
+              ? "self_repaired"
+              : evidenceOutcomeForSignal(signal.kind),
+        }
+      : undefined,
+  }));
+  await recordSignalsInner(signals, turnId, source, now);
 }
 
 async function recordSignalsInner(
@@ -167,9 +201,10 @@ export function recordAnalysis(
   analysis: TutorAnalysis,
   turnId?: string,
   source: MasteryEventSource = "tutor",
+  evidenceContext?: EvidenceContextInput,
 ): Promise<void> {
   return enqueueMasteryWrite(() =>
-    recordAnalysisInner(analysis, turnId, source),
+    recordAnalysisInner(analysis, turnId, source, evidenceContext),
   );
 }
 
@@ -214,10 +249,20 @@ export async function recordDictationAnalysis(
   standardAnswer: string,
   turnId?: string,
   targetLanguage?: string,
+  evidenceContext?: EvidenceContextInput,
 ): Promise<void> {
-  const errorSignals = deriveSignals(analysis).filter(
-    (sig) => sig.kind === "error" && isListeningKey(sig.key),
-  );
+  const withContext = (signal: Signal): Signal => ({
+    ...signal,
+    evidenceContext: evidenceContext
+      ? {
+          ...evidenceContext,
+          outcome: evidenceOutcomeForSignal(signal.kind),
+        }
+      : undefined,
+  });
+  const errorSignals = deriveSignals(analysis)
+    .filter((sig) => sig.kind === "error" && isListeningKey(sig.key))
+    .map(withContext);
   const missedKeys = new Set(errorSignals.map((sig) => normalizeKey(sig.key)));
 
   const tracked = await db
@@ -231,13 +276,15 @@ export async function recordDictationAnalysis(
         !missedKeys.has(item.key) &&
         heardWords.has(item.key.slice(LISTENING_KEY_PREFIX.length)),
     )
-    .map((item) => ({
-      key: item.key,
-      label: item.label,
-      type: "vocab" as const,
-      kind: "correct" as const,
-      example: standardAnswer,
-    }));
+    .map((item) =>
+      withContext({
+        key: item.key,
+        label: item.label,
+        type: "vocab" as const,
+        kind: "correct" as const,
+        example: standardAnswer,
+      }),
+    );
 
   const signals = [...errorSignals, ...correctSignals];
   if (signals.length === 0) return;
@@ -288,6 +335,7 @@ export async function recordReplayListening(
   missedTexts: string[],
   targetLanguage?: string,
   turnId?: string,
+  evidenceContext?: EvidenceContextInput,
 ): Promise<void> {
   const tracked = await db
     .select({ key: masteryItem.key, label: masteryItem.label })
@@ -298,7 +346,15 @@ export async function recordReplayListening(
     missedTexts,
     tracked,
     targetLanguage,
-  );
+  ).map((signal) => ({
+    ...signal,
+    evidenceContext: evidenceContext
+      ? {
+          ...evidenceContext,
+          outcome: evidenceOutcomeForSignal(signal.kind),
+        }
+      : undefined,
+  }));
   if (signals.length === 0) return;
   await recordSignals(signals, turnId, "review");
 }

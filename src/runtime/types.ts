@@ -14,6 +14,7 @@ import type {
   TransformerStage,
 } from "../db/learning-agents";
 import type { ComfortableItem, ReviewItem } from "../db/mastery";
+import type { EvidenceContextInput } from "../db/mastery-logic";
 import type { ResolvedDrill } from "../drills/types";
 import type { ProficiencySnapshot } from "../lib/proficiency";
 import type { CorrectionPreferenceFlags } from "../profile/preferences";
@@ -151,6 +152,8 @@ export interface PracticeContext extends BaseContext {
   sayDrillReplayCount?: number;
   /** "Say it again": this turn re-produces the learner's previous sentence using the correction, from memory. */
   redoTurn?: boolean;
+  /** Code-owned provenance attached to every mastery signal emitted for this attempt. */
+  evidenceContext: EvidenceContextInput;
   /** Ask the reply agent for a private [[HINT]] trailer (input-box coaching hint, stripped before display/TTS/history). */
   includeHintTrailer?: boolean;
 }

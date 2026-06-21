@@ -745,6 +745,13 @@ export function DictationReviewView({
           current.text,
           missedTexts,
           loadConfig().targetLanguage,
+          undefined,
+          {
+            modality: "listening",
+            assistance: usedHint ? "keyword" : "none",
+            elicitation: "review_task",
+            contextId: `dictation-review:${current.id}`,
+          },
         ).catch(() => {});
       }
     }

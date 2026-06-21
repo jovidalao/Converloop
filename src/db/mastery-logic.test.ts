@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { TutorAnalysis } from "../agents/schema";
 import {
+  applyEvidenceSignal,
   applySignal,
   deriveSignals,
   dueReviewScore,
@@ -13,6 +14,7 @@ import {
   retentionScore,
   retentionStrengthDays,
   type SignalKind,
+  signalCountsAsRetrieval,
 } from "./mastery-logic";
 
 describe("normalizeKey", () => {
@@ -85,6 +87,47 @@ describe("applySignal", () => {
   });
 });
 
+describe("evidence-aware accounting", () => {
+  const context = (assistance: "none" | "sentence_starter" | "model") => ({
+    modality: "writing" as const,
+    assistance,
+    elicitation: "review_task" as const,
+    outcome: "correct" as const,
+  });
+
+  it("counts unaided correct production as retrieval", () => {
+    expect(signalCountsAsRetrieval("correct", context("none"))).toBe(true);
+    expect(
+      applyEvidenceSignal(
+        { seenCount: 2, errorCount: 0 },
+        "correct",
+        context("none"),
+        1,
+      ),
+    ).toMatchObject({ seenCount: 3, status: "known" });
+  });
+
+  it("keeps model/sentence-starter success as audit evidence without promoting mastery", () => {
+    for (const assistance of ["sentence_starter", "model"] as const) {
+      expect(signalCountsAsRetrieval("correct", context(assistance))).toBe(
+        false,
+      );
+      expect(
+        applyEvidenceSignal(
+          { seenCount: 2, errorCount: 0 },
+          "correct",
+          context(assistance),
+          1,
+        ),
+      ).toMatchObject({ seenCount: 2, status: "learning" });
+    }
+  });
+
+  it("still counts an assisted failed attempt as negative retrieval evidence", () => {
+    expect(signalCountsAsRetrieval("error", context("model"))).toBe(true);
+  });
+});
+
 describe("foldMasteryAccounting (event projector)", () => {
   const sig = (
     kind: SignalKind,
@@ -134,6 +177,27 @@ describe("foldMasteryAccounting (event projector)", () => {
     const r = foldMasteryAccounting(events);
     expect(r.lastSeenAt).toBe(5); // exposure still updates recency...
     expect(r.lastRetrievedAt).toBe(1); // ...but not the retrieval anchor
+  });
+
+  it("does not advance retrieval accounting for a model-assisted correct event", () => {
+    const assisted = {
+      ...sig("correct", 5),
+      payloadJson: JSON.stringify({
+        evidence_context: {
+          modality: "writing",
+          assistance: "model",
+          elicitation: "review_task",
+          outcome: "correct",
+        },
+      }),
+    };
+    expect(foldMasteryAccounting([assisted])).toEqual({
+      seenCount: 0,
+      errorCount: 0,
+      status: "learning",
+      lastSeenAt: 5,
+      lastRetrievedAt: null,
+    });
   });
 
   it("orders by createdAt regardless of input order", () => {

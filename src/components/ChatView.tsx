@@ -39,6 +39,7 @@ import {
   getLearningAgent,
   type LearningAgentMeta,
 } from "../db/learning-agents";
+import type { EvidenceAssistance, EvidenceModality } from "../db/mastery-logic";
 import {
   type ChatTurn,
   incrementBilingualCount,
@@ -274,6 +275,10 @@ export function ChatView({
   // Streaming voice input: remember the composer draft before speech starts.
   // Partials append after it; onTranscript("") restores it on cancel/error.
   const sttBaseRef = useRef<string | null>(null);
+  const draftAssistanceRef = useRef<EvidenceAssistance>("none");
+  const inputModalityRef =
+    useRef<Extract<EvidenceModality, "writing" | "speaking">>("writing");
+  const lastPartnerReplyAtRef = useRef<number | null>(null);
   const stickToBottomRef = useRef(true);
   const turnGenRef = useRef(0);
   const replyCommittedRef = useRef(false);
@@ -330,6 +335,7 @@ export function ChatView({
     if (!externalDraft) return;
     setInput(externalDraft.text);
     setInputHints(null);
+    draftAssistanceRef.current = "sentence_starter";
     requestAnimationFrame(() => inputRef.current?.focus());
   }, [externalDraft]);
   // Drill start page: an uncommitted drill draft (no conversation row yet). Drives the drill start
@@ -730,6 +736,7 @@ export function ChatView({
     patchTurn(turnId, { partnerText: reply });
     setStreaming("");
     setReplyBusy(false);
+    lastPartnerReplyAtRef.current = Date.now();
     requestAnimationFrame(() => inputRef.current?.focus());
   }
 
@@ -1169,6 +1176,9 @@ export function ChatView({
     displayText?: string;
     titleSeed?: string;
     redo?: boolean;
+    inputModality?: Extract<EvidenceModality, "writing" | "speaking">;
+    assistance?: EvidenceAssistance;
+    responseLatencyMs?: number;
   }) {
     const isRetry = opts?.text !== undefined;
     const text = (opts?.text ?? input).trim();
@@ -1176,6 +1186,15 @@ export function ChatView({
     // Redo turn ("say it again"): captured before the banner state is consumed below, and carried through retries so
     // the conversation agent keeps treating the re-attempt as a redo, not a brand-new message.
     const redo = opts?.redo ?? redoActive;
+    const inputModality = opts?.inputModality ?? inputModalityRef.current;
+    const assistance =
+      opts?.assistance ??
+      (redo ? "model" : (draftAssistanceRef.current ?? "none"));
+    const responseLatencyMs =
+      opts?.responseLatencyMs ??
+      (lastPartnerReplyAtRef.current
+        ? Math.max(0, Date.now() - lastPartnerReplyAtRef.current)
+        : undefined);
     const offRecord = opts?.offRecord ?? false;
     const displayText = opts?.displayText;
     const isPromptMacro = displayText !== undefined;
@@ -1190,6 +1209,10 @@ export function ChatView({
     liveTurnIdsRef.current.add(turnId);
     stickToBottomRef.current = true;
     if (!isRetry) setInput("");
+    if (!isRetry) {
+      draftAssistanceRef.current = "none";
+      inputModalityRef.current = "writing";
+    }
     setError(null);
     setRetry(null);
     replyCommittedRef.current = false;
@@ -1308,6 +1331,9 @@ export function ChatView({
           signal: controller.signal,
           replayCount,
           redo,
+          inputModality,
+          assistance,
+          responseLatencyMs,
         },
       );
       if (turnGenRef.current === turnGen && !replyCommittedRef.current) {
@@ -1356,6 +1382,9 @@ export function ChatView({
             displayText,
             titleSeed: opts?.titleSeed,
             redo,
+            inputModality,
+            assistance,
+            responseLatencyMs,
           }),
       });
     } finally {
@@ -1914,6 +1943,14 @@ export function ChatView({
                   ref={inputRef}
                   value={input}
                   onChange={(e) => {
+                    if (
+                      input.length === 0 &&
+                      e.target.value.length > 0 &&
+                      inputHints?.[0]
+                    ) {
+                      draftAssistanceRef.current = "sentence_starter";
+                    }
+                    inputModalityRef.current = "writing";
                     setInput(e.target.value);
                   }}
                   onKeyDown={(e) => {
@@ -2156,6 +2193,7 @@ export function ChatView({
                     (isSayDrill && dictationAwaitingEnter)
                   }
                   onPartial={(live) => {
+                    if (live) inputModalityRef.current = "speaking";
                     setInput((cur) => {
                       if (sttBaseRef.current === null) {
                         sttBaseRef.current = cur.trim()
@@ -2166,6 +2204,7 @@ export function ChatView({
                     });
                   }}
                   onTranscript={(text) => {
+                    if (text) inputModalityRef.current = "speaking";
                     setInput((cur) => {
                       const base = sttBaseRef.current;
                       sttBaseRef.current = null;

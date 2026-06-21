@@ -70,6 +70,8 @@ import {
   recordSignals,
 } from "./db/mastery";
 import {
+  type EvidenceAssistance,
+  type EvidenceModality,
   type MasteryType,
   normalizeKey,
   type Signal,
@@ -230,6 +232,12 @@ async function runStandaloneSideQuestion(
     reviewItems: [],
     proficiency: await getProficiencySnapshot(),
     agentModifiers: {},
+    evidenceContext: {
+      modality: "writing",
+      assistance: "none",
+      elicitation: "spontaneous",
+      contextId: conversationId,
+    },
     callbacks: cb,
     standaloneQuestion: true,
     turnPersisted,
@@ -464,6 +472,7 @@ export interface LessonMasteryPreview {
 function lessonPreviewToSignals(
   preview: LessonMasteryPreview,
   agent: LearningAgentMeta,
+  contextId: string,
 ): Signal[] {
   return preview.signals.map((signal) => ({
     key: signal.key,
@@ -477,6 +486,13 @@ function lessonPreviewToSignals(
         lessonName: agent.name,
         summary: preview.summary,
       },
+    },
+    evidenceContext: {
+      modality: "writing",
+      assistance: "none",
+      elicitation: "review_task",
+      outcome: "correct",
+      contextId,
     },
   }));
 }
@@ -573,7 +589,7 @@ export async function applyLearningTurnMasteryPreview(
   if (!turn || turn.conversationId !== conversationId) {
     throw new Error(staticT("errors.lessonTurnNotFound"));
   }
-  const signals = lessonPreviewToSignals(preview, agent);
+  const signals = lessonPreviewToSignals(preview, agent, conversationId);
   if (signals.length > 0) {
     await recordSignals(signals, turnId, "review");
   }
@@ -722,7 +738,7 @@ export async function applyLessonSessionMasteryPreview(
   if (!agentId) throw new Error(staticT("errors.lessonNoAgent"));
   const agent = await getLearningAgent(agentId);
   if (!agent) throw new Error(staticT("errors.agentNotFound"));
-  const signals = lessonPreviewToSignals(preview, agent);
+  const signals = lessonPreviewToSignals(preview, agent, conversationId);
   if (signals.length > 0) {
     await recordSignals(signals, undefined, "review");
   }
@@ -800,6 +816,9 @@ export async function runTurn(
     replayCount?: number;
     /** "Say it again": this message re-produces the learner's previous sentence using the correction, from memory. */
     redo?: boolean;
+    inputModality?: Extract<EvidenceModality, "writing" | "speaking">;
+    assistance?: EvidenceAssistance;
+    responseLatencyMs?: number;
   } = {},
 ): Promise<TurnResult> {
   // Off-record turn (/btw "by the way"): standalone helper answer, no correction, not counted in future context, no compression.
@@ -962,6 +981,27 @@ export async function runTurn(
     dictationFocusWords,
     sayDrillReplayCount: opts.replayCount,
     redoTurn: opts.redo,
+    evidenceContext: {
+      modality: dictationStandardAnswer
+        ? "listening"
+        : (opts.inputModality ?? "writing"),
+      assistance:
+        opts.assistance ??
+        (opts.redo
+          ? "model"
+          : opts.replayCount && opts.replayCount > 0
+            ? "replay"
+            : "none"),
+      elicitation:
+        drill?.def.mastery === "review"
+          ? "review_task"
+          : opts.redo
+            ? "targeted"
+            : "spontaneous",
+      outcome: opts.redo ? "self_repaired" : undefined,
+      contextId: conversationId,
+      responseLatencyMs: opts.responseLatencyMs,
+    },
     includeHintTrailer: wantsInlineHint,
     callbacks: cb,
     turnPersisted,
@@ -1139,6 +1179,12 @@ async function openConversationWithInstruction(
     agentModifiers: openingModifiers,
     drill,
     dictationFocusWords,
+    evidenceContext: {
+      modality: "writing",
+      assistance: "none",
+      elicitation: "spontaneous",
+      contextId: conversationId,
+    },
     callbacks: cb,
     turnPersisted,
   };

@@ -9,7 +9,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { type Locale, useTranslation } from "@/i18n";
+import { type Locale, type TFunction, useTranslation } from "@/i18n";
 import type { DataEditPreview } from "../data-edit";
 import {
   deleteMasteryItem,
@@ -18,6 +18,10 @@ import {
   markMasteryKnown,
   updateMasteryItem,
 } from "../db/mastery";
+import {
+  type EvidenceContext,
+  evidenceContextFromPayload,
+} from "../db/mastery-logic";
 import type { MasteryEvent, MasteryItem } from "../db/schema";
 import {
   applyLearningDataEditPreview,
@@ -96,6 +100,48 @@ const EVENT_KIND_TONE: Record<string, string> = {
   gap: "bg-accent text-primary",
 };
 
+function evidenceContextLabel(context: EvidenceContext, t: TFunction): string {
+  const modality =
+    context.modality === "writing"
+      ? t("mastery.history.modality.writing")
+      : context.modality === "speaking"
+        ? t("mastery.history.modality.speaking")
+        : context.modality === "listening"
+          ? t("mastery.history.modality.listening")
+          : t("mastery.history.modality.reading");
+  const assistance =
+    context.assistance === "none"
+      ? t("mastery.history.assistance.none")
+      : context.assistance === "intent"
+        ? t("mastery.history.assistance.intent")
+        : context.assistance === "keyword"
+          ? t("mastery.history.assistance.keyword")
+          : context.assistance === "replay"
+            ? t("mastery.history.assistance.replay")
+            : context.assistance === "sentence_starter"
+              ? t("mastery.history.assistance.sentence_starter")
+              : context.assistance === "model"
+                ? t("mastery.history.assistance.model")
+                : t("mastery.history.assistance.copy");
+  const elicitation =
+    context.elicitation === "spontaneous"
+      ? t("mastery.history.elicitation.spontaneous")
+      : context.elicitation === "targeted"
+        ? t("mastery.history.elicitation.targeted")
+        : t("mastery.history.elicitation.review_task");
+  const outcome =
+    context.outcome === "correct"
+      ? t("mastery.history.outcome.correct")
+      : context.outcome === "partial"
+        ? t("mastery.history.outcome.partial")
+        : context.outcome === "error"
+          ? t("mastery.history.outcome.error")
+          : context.outcome === "self_repaired"
+            ? t("mastery.history.outcome.self_repaired")
+            : t("mastery.history.outcome.introduced");
+  return [modality, assistance, elicitation, outcome].join(" · ");
+}
+
 // Evidence timeline behind one learning item: every mastery_event recorded for
 // its key, newest first. Read-only — this is the audit trail that explains the
 // current status/counters.
@@ -129,34 +175,42 @@ function MasteryHistory({ itemKey }: { itemKey: string }) {
   }
   return (
     <ul className="m-0 mt-2 flex max-h-56 list-none flex-col gap-1 overflow-y-auto border-t p-0 pt-2">
-      {events.map((ev) => (
-        <li key={ev.id} className="flex items-start gap-2 py-0.5">
-          <span
-            className={`mt-px shrink-0 rounded-full px-1.5 py-0.5 text-ui-caption font-semibold ${
-              EVENT_KIND_TONE[ev.kind] ?? "bg-muted text-ui-muted"
-            }`}
-          >
-            {t(
-              `coach.signal.${ev.kind as "error" | "correct" | "introduced" | "gap"}`,
-            )}
-          </span>
-          <span className="min-w-0 flex-1 text-ui-caption leading-snug">
-            {(ev.evidence?.trim() || ev.note?.trim()) && (
-              <span className="block truncate text-foreground">
-                {ev.evidence?.trim() || ev.note?.trim()}
-              </span>
-            )}
-            <span className="text-ui-muted">
-              {new Intl.DateTimeFormat(locale, {
-                dateStyle: "medium",
-                timeStyle: "short",
-              }).format(new Date(ev.createdAt))}
-              {ev.source !== "tutor" &&
-                ` · ${t(`mastery.history.source.${ev.source as "review" | "manual"}`)}`}
+      {events.map((ev) => {
+        const context = evidenceContextFromPayload(ev.payloadJson);
+        return (
+          <li key={ev.id} className="flex items-start gap-2 py-0.5">
+            <span
+              className={`mt-px shrink-0 rounded-full px-1.5 py-0.5 text-ui-caption font-semibold ${
+                EVENT_KIND_TONE[ev.kind] ?? "bg-muted text-ui-muted"
+              }`}
+            >
+              {t(
+                `coach.signal.${ev.kind as "error" | "correct" | "introduced" | "gap"}`,
+              )}
             </span>
-          </span>
-        </li>
-      ))}
+            <span className="min-w-0 flex-1 text-ui-caption leading-snug">
+              {(ev.evidence?.trim() || ev.note?.trim()) && (
+                <span className="block truncate text-foreground">
+                  {ev.evidence?.trim() || ev.note?.trim()}
+                </span>
+              )}
+              <span className="text-ui-muted">
+                {new Intl.DateTimeFormat(locale, {
+                  dateStyle: "medium",
+                  timeStyle: "short",
+                }).format(new Date(ev.createdAt))}
+                {ev.source !== "tutor" &&
+                  ` · ${t(`mastery.history.source.${ev.source as "review" | "manual"}`)}`}
+              </span>
+              {context && (
+                <span className="block text-ui-muted">
+                  {evidenceContextLabel(context, t)}
+                </span>
+              )}
+            </span>
+          </li>
+        );
+      })}
     </ul>
   );
 }

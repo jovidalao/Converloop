@@ -18,6 +18,43 @@ export interface Signal {
   example?: string;
   note?: string; // additionally stored in mastery_item.notes (e.g. the idiomatic phrasing for an expression gap)
   payload?: unknown; // raw structured evidence, written to mastery_event for auditing / recomputation
+  evidenceContext?: EvidenceContext;
+}
+
+export type EvidenceModality = "writing" | "speaking" | "listening" | "reading";
+export type EvidenceAssistance =
+  | "none"
+  | "intent"
+  | "keyword"
+  | "replay"
+  | "sentence_starter"
+  | "model"
+  | "copy";
+export type EvidenceElicitation = "spontaneous" | "targeted" | "review_task";
+export type EvidenceOutcome =
+  | "correct"
+  | "partial"
+  | "error"
+  | "self_repaired"
+  | "introduced";
+
+export interface EvidenceContext {
+  modality: EvidenceModality;
+  assistance: EvidenceAssistance;
+  elicitation: EvidenceElicitation;
+  outcome: EvidenceOutcome;
+  contextId?: string;
+  responseLatencyMs?: number;
+}
+
+export type EvidenceContextInput = Omit<EvidenceContext, "outcome"> & {
+  outcome?: EvidenceOutcome;
+};
+
+export function evidenceOutcomeForSignal(kind: SignalKind): EvidenceOutcome {
+  if (kind === "correct") return "correct";
+  if (kind === "introduced") return "introduced";
+  return "error";
 }
 
 export interface MasteryCounters {
@@ -168,6 +205,30 @@ export function applySignal(
   return { seenCount, errorCount, status, lastSeenAt: now };
 }
 
+export function signalCountsAsRetrieval(
+  kind: SignalKind,
+  context?: EvidenceContext | null,
+): boolean {
+  if (kind === "introduced") return false;
+  if (kind !== "correct") return true;
+  return !["sentence_starter", "model", "copy"].includes(
+    context?.assistance ?? "none",
+  );
+}
+
+export function applyEvidenceSignal(
+  prev: Pick<MasteryCounters, "seenCount" | "errorCount">,
+  kind: SignalKind,
+  context: EvidenceContext | null | undefined,
+  now: number = Date.now(),
+): MasteryCounters {
+  return applySignal(
+    prev,
+    signalCountsAsRetrieval(kind, context) ? kind : "introduced",
+    now,
+  );
+}
+
 // Minimum seen_count that makes an item read as "known" given its errors: error rate lands just under the
 // 0.15 "known" threshold, and never below the 3-seen learning floor. Shared by markMasteryKnown (the live
 // path) and foldMasteryAccounting (replay) so the bump is computed in exactly one place.
@@ -207,6 +268,20 @@ function parseManualAction(
   return null;
 }
 
+export function evidenceContextFromPayload(
+  payloadJson: string | null,
+): EvidenceContext | null {
+  if (!payloadJson) return null;
+  try {
+    const value = JSON.parse(payloadJson) as {
+      evidence_context?: EvidenceContext;
+    };
+    return value.evidence_context ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export interface MasteryAccounting extends MasteryCounters {
   // Last active-retrieval time across the timeline (correct/error/gap signals); null if the item has only
   // ever been exposed (introduced) or manually touched. Feeds the row's lastRetrievedAt (decay anchor).
@@ -234,12 +309,15 @@ export function foldMasteryAccounting(
   const ordered = [...events].sort((a, b) => a.createdAt - b.createdAt);
   for (const ev of ordered) {
     if (ev.source !== "manual") {
-      state = applySignal(
+      const context = evidenceContextFromPayload(ev.payloadJson);
+      state = applyEvidenceSignal(
         { seenCount: state.seenCount, errorCount: state.errorCount },
         ev.kind,
+        context,
         ev.createdAt,
       );
-      if (ev.kind !== "introduced") lastRetrievedAt = ev.createdAt;
+      if (signalCountsAsRetrieval(ev.kind, context))
+        lastRetrievedAt = ev.createdAt;
       continue;
     }
     const action = parseManualAction(ev.payloadJson);
