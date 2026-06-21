@@ -62,4 +62,28 @@ describe("segmentDictationSentences", () => {
   it("drops an ultra-short line entirely", () => {
     expect(segmentDictationSentences("Sure!")).toEqual([]);
   });
+
+  it("breaks an over-long sentence on clause punctuation", () => {
+    const long =
+      "I went to the market this morning, then I cooked a big lunch for everyone, and finally I cleaned the whole kitchen before dark.";
+    const out = segmentDictationSentences(long);
+    expect(out.length).toBeGreaterThan(1);
+    expect(
+      out.every((s) => s.split(/\s+/).filter(Boolean).length <= 12),
+    ).toBe(true);
+    // No words are lost — joined pieces equal the original word sequence.
+    expect(out.join(" ")).toBe(long);
+  });
+
+  it("leaves a long sentence whole when it has no clause punctuation to break on", () => {
+    const runOn =
+      "the quick brown fox jumped over the lazy sleeping dog again and again all day";
+    expect(segmentDictationSentences(runOn)).toEqual([runOn]);
+  });
+
+  it("does not split a short sentence that has commas", () => {
+    expect(segmentDictationSentences("Yes, of course.")).toEqual([
+      "Yes, of course.",
+    ]);
+  });
 });

@@ -570,15 +570,18 @@ export function DictationReviewView({
         .filter((it) => includes(it.side))
         .flatMap((item) => {
           const plain = toDictationPlainText(item.text);
-          // AI replies can be long and multi-clause — split them into per-sentence items. The learner's
-          // own lines are kept whole (usually one sentence, and they carry the native prompt).
-          const segments =
-            item.side === "ai" ? segmentDictationSentences(plain) : [plain];
+          // Split long, multi-sentence lines into per-sentence (and per-clause) items — for AI replies
+          // and the learner's own lines alike, since either can be long.
+          const segments = segmentDictationSentences(plain);
+          const split = segments.length > 1;
           return segments.map((text, i) => ({
             ...item,
-            id: segments.length > 1 ? `${item.id}#${i}` : item.id,
+            id: split ? `${item.id}#${i}` : item.id,
             text,
             masteryKey: dictationMasteryKey(text),
+            // A split line's stored native prompt covers the whole line, not each piece — drop it so
+            // by-meaning mode translates each piece on demand instead of showing the wrong prompt.
+            nativePrompt: split ? undefined : item.nativePrompt,
           }));
         })
         .filter((item) => item.masteryKey.length > 0),
