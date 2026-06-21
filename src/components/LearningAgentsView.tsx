@@ -14,6 +14,12 @@ import {
   reviewAgentPackage,
 } from "../agent-package";
 import {
+  type CanDoGoal,
+  canDoEvidence,
+  listCanDoGoals,
+  recordCanDoEvidence,
+} from "../db/can-do-goals";
+import {
   DATA_SCOPE_LABELS,
   LEARNING_DATA_SCOPES,
   type LearningAgentMeta,
@@ -89,6 +95,7 @@ export function LearningAgentsView({
   const [projectRequest, setProjectRequest] = useState("");
   const [projectBusy, setProjectBusy] = useState(false);
   const [projects, setProjects] = useState<LearningProject[]>([]);
+  const [canDoGoals, setCanDoGoals] = useState<CanDoGoal[]>([]);
   const [lessons, setLessons] = useState<LearningAgentMeta[]>([]);
   const [packageText, setPackageText] = useState("");
   const [packageBusy, setPackageBusy] = useState(false);
@@ -101,12 +108,15 @@ export function LearningAgentsView({
 
   const refreshLocalItems = useCallback(
     () =>
-      Promise.all([listLearningProjects(), listLearningAgents()]).then(
-        ([projectRows, lessonRows]) => {
-          setProjects(projectRows);
-          setLessons(lessonRows);
-        },
-      ),
+      Promise.all([
+        listLearningProjects(),
+        listLearningAgents(),
+        listCanDoGoals(),
+      ]).then(([projectRows, lessonRows, goalRows]) => {
+        setProjects(projectRows);
+        setLessons(lessonRows);
+        setCanDoGoals(goalRows);
+      }),
     [],
   );
 
@@ -163,6 +173,28 @@ export function LearningAgentsView({
       reportError(e);
     } finally {
       setLessonBusy(false);
+    }
+  }
+
+  async function recordGoalAttempt(
+    goal: CanDoGoal,
+    stage: "baseline" | "transfer",
+  ) {
+    setError(null);
+    try {
+      await recordCanDoEvidence(
+        goal.id,
+        stage,
+        stage === "baseline" ? goal.baselineTask : goal.transferTask,
+      );
+      await refreshLocalItems();
+      setMessage(
+        stage === "baseline"
+          ? t("learningAgents.baselineRecorded")
+          : t("learningAgents.transferRecorded"),
+      );
+    } catch (e) {
+      reportError(e);
     }
   }
 
@@ -320,6 +352,9 @@ export function LearningAgentsView({
               const doneCount = projectLessons.filter((lesson) =>
                 completedIds.has(lesson.id),
               ).length;
+              const projectGoals = canDoGoals.filter(
+                (goal) => goal.projectId === project.id,
+              );
               return (
                 <div
                   key={project.id}
@@ -360,6 +395,93 @@ export function LearningAgentsView({
                   </button>
                   {open && (
                     <div className="border-t px-3 py-3">
+                      {projectGoals.length > 0 && (
+                        <div className="mb-3 flex flex-col gap-2">
+                          <div className="text-ui-caption font-medium text-ui-muted">
+                            {t("learningAgents.canDoGoals")}
+                          </div>
+                          {projectGoals.map((goal) => {
+                            const evidence = canDoEvidence(goal);
+                            const baselineDone = evidence.some(
+                              (item) => item.stage === "baseline",
+                            );
+                            const transferDone = evidence.some(
+                              (item) => item.stage === "transfer",
+                            );
+                            return (
+                              <div
+                                key={goal.id}
+                                className="rounded-md border bg-background p-2.5"
+                              >
+                                <div className="flex items-start gap-2">
+                                  <CheckCircle2Icon
+                                    size={17}
+                                    className={
+                                      goal.status === "achieved"
+                                        ? "mt-0.5 shrink-0 text-success"
+                                        : "mt-0.5 shrink-0 text-ui-muted"
+                                    }
+                                  />
+                                  <div className="min-w-0 flex-1">
+                                    <div className="font-medium text-foreground">
+                                      {goal.title}
+                                    </div>
+                                    <p className="m-0 mt-0.5 text-ui-caption text-ui-muted">
+                                      {goal.description}
+                                    </p>
+                                  </div>
+                                </div>
+                                <div className="mt-2 grid gap-1.5">
+                                  <div className="rounded bg-muted px-2 py-1.5 text-ui-caption">
+                                    <span className="font-medium">
+                                      {t("learningAgents.baselineTask")}:
+                                    </span>{" "}
+                                    {goal.baselineTask}
+                                  </div>
+                                  <div className="rounded bg-muted px-2 py-1.5 text-ui-caption">
+                                    <span className="font-medium">
+                                      {t("learningAgents.transferTask")}:
+                                    </span>{" "}
+                                    {goal.transferTask}
+                                  </div>
+                                </div>
+                                <div className="mt-2 flex gap-1.5">
+                                  <Button
+                                    type="button"
+                                    variant={
+                                      baselineDone ? "secondary" : "outline"
+                                    }
+                                    size="sm"
+                                    disabled={baselineDone}
+                                    onClick={() =>
+                                      void recordGoalAttempt(goal, "baseline")
+                                    }
+                                  >
+                                    {baselineDone
+                                      ? t("learningAgents.baselineDone")
+                                      : t("learningAgents.recordBaseline")}
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    variant={
+                                      transferDone ? "secondary" : "outline"
+                                    }
+                                    size="sm"
+                                    disabled={transferDone}
+                                    onClick={() =>
+                                      void recordGoalAttempt(goal, "transfer")
+                                    }
+                                  >
+                                    {transferDone
+                                      ? t("learningAgents.transferDone")
+                                      : t("learningAgents.recordTransfer")}
+                                  </Button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
                       {details.nextActions.length > 0 && (
                         <div className="mb-3">
                           <div className="mb-1 text-ui-caption font-medium text-ui-muted">

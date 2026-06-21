@@ -15,6 +15,13 @@ const SuggestedLesson = z.object({
   data_scopes: z.array(z.enum(LEARNING_DATA_SCOPE_VALUES)).min(1),
 });
 
+const CanDoGoal = z.object({
+  title: z.string().min(1).max(80),
+  description: z.string().min(1).max(240),
+  baseline_task: z.string().min(1).max(400),
+  transfer_task: z.string().min(1).max(400),
+});
+
 export const GeneratedLearningProject = z.object({
   title: z.string().min(1).max(40),
   goal: z.string().min(1).max(300),
@@ -22,6 +29,7 @@ export const GeneratedLearningProject = z.object({
   notes_markdown: z.string().optional(),
   suggested_lessons: z.array(SuggestedLesson).max(3),
   next_actions: z.array(z.string()).max(6),
+  can_do_goals: z.array(CanDoGoal).min(1).max(3),
 });
 
 export type GeneratedLearningProject = z.infer<typeof GeneratedLearningProject>;
@@ -33,6 +41,12 @@ export interface LearningProjectPlan {
   notesMarkdown: string;
   suggestedLessons: LearningAgentDraft[];
   nextActions: string[];
+  canDoGoals: {
+    title: string;
+    description: string;
+    baselineTask: string;
+    transferTask: string;
+  }[];
   raw: GeneratedLearningProject;
 }
 
@@ -60,6 +74,7 @@ The learner is a ${ctx.nativeLanguage} speaker learning ${ctx.targetLanguage} at
 Your job is to turn a broad learning need into:
 - one concrete learning project,
 - a readable study plan,
+- 1–3 observable "Can do" goals,
 - up to 3 reusable customized lesson agents that the app can create.
 
 Available data scopes for suggested lesson agents:
@@ -72,6 +87,8 @@ Hard boundaries:
 - Keep the plan practical for chat-based language learning, not flashcards or a full LMS.
 - Use ${ctx.nativeLanguage} for project planning notes; use ${ctx.targetLanguage} for examples or drills where useful.
 - Each suggested lesson prompt must be interactive: explain briefly, ask the learner to produce language, and give feedback in chat.
+- Each Can-do goal must describe a real communicative action, not a grammar label. Give a baseline_task the learner can attempt immediately and a transfer_task that tests the same ability in a clearly different situation after practice.
+- Structure plan_markdown as a task loop: baseline attempt → targeted practice → delayed/different-context transfer attempt.
 - If the user request is broad, create a staged plan instead of trying to solve everything in one lesson.`;
 }
 
@@ -117,6 +134,12 @@ export async function planLearningProject(
       writebackPolicy: "none",
     })),
     nextActions: [...validated.data.next_actions],
+    canDoGoals: validated.data.can_do_goals.map((goal) => ({
+      title: goal.title,
+      description: goal.description,
+      baselineTask: goal.baseline_task,
+      transferTask: goal.transfer_task,
+    })),
     raw: validated.data,
   };
 }

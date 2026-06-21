@@ -37,6 +37,7 @@ import {
 } from "./data-edit";
 import { runTrackedAgentJob } from "./db/agent-jobs";
 import { getAppState, setAppState } from "./db/app-state";
+import { createCanDoGoals } from "./db/can-do-goals";
 import {
   type AgentModifiers,
   completeDerivedConversation,
@@ -418,12 +419,14 @@ export async function createLearningProjectFromGoal(
       }
       // Link the generated lessons to the project so progress (done marks, next step) can be tracked.
       await setLearningProjectLessons(projectId, createdLearningAgentIds);
+      await createCanDoGoals(projectId, plan.canDoGoals);
       return {
         projectId,
         createdLearningAgentIds,
         title: plan.title,
         goal: plan.goal,
         nextActions: plan.nextActions,
+        canDoGoals: plan.canDoGoals,
       };
     },
   );

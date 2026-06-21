@@ -3,6 +3,7 @@ import { db } from "../db/client";
 import {
   agentJob,
   appState,
+  canDoGoal,
   conversation,
   learningAgent,
   learningProject,
@@ -36,6 +37,7 @@ const TABLES = {
   agent_job: agentJob,
   learning_project: learningProject,
   app_state: appState,
+  can_do_goal: canDoGoal,
 } as const;
 
 type TableName = keyof typeof TABLES;

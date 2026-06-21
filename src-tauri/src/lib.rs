@@ -277,6 +277,20 @@ CREATE TABLE IF NOT EXISTS memory_proposal (
     result_json     TEXT
 );";
 
+const CREATE_CAN_DO_GOAL: &str = "\
+CREATE TABLE IF NOT EXISTS can_do_goal (
+    id              TEXT PRIMARY KEY NOT NULL,
+    project_id      TEXT,
+    title           TEXT NOT NULL,
+    description     TEXT NOT NULL,
+    baseline_task   TEXT NOT NULL,
+    transfer_task   TEXT NOT NULL,
+    status          TEXT NOT NULL DEFAULT 'active',
+    evidence_json   TEXT NOT NULL DEFAULT '[]',
+    created_at      INTEGER NOT NULL,
+    updated_at      INTEGER NOT NULL
+);";
+
 // Off-profile /btw turns: still persisted and shown in history, but skipped when
 // building context and not fed to the maintainer agent. Code records this; LLMs do
 // not. Legacy rows default to 0, meaning normal inclusion.
@@ -600,6 +614,12 @@ pub fn run() {
             version: 48,
             description: "backfill_mastery_item_last_retrieved_at",
             sql: BACKFILL_MASTERY_ITEM_LAST_RETRIEVED_AT,
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 49,
+            description: "create_can_do_goal",
+            sql: CREATE_CAN_DO_GOAL,
             kind: MigrationKind::Up,
         },
     ];

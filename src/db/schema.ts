@@ -213,6 +213,26 @@ export const learningProject = sqliteTable("learning_project", {
 export type LearningProject = typeof learningProject.$inferSelect;
 export type NewLearningProject = typeof learningProject.$inferInsert;
 
+export const canDoGoal = sqliteTable("can_do_goal", {
+  id: text("id").primaryKey(),
+  projectId: text("project_id"),
+  title: text("title").notNull(),
+  description: text("description").notNull(),
+  baselineTask: text("baseline_task").notNull(),
+  transferTask: text("transfer_task").notNull(),
+  status: text("status", {
+    enum: ["active", "achieved", "archived"],
+  })
+    .notNull()
+    .default("active"),
+  evidenceJson: text("evidence_json").notNull().default("[]"),
+  createdAt: integer("created_at").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+});
+
+export type CanDoGoal = typeof canDoGoal.$inferSelect;
+export type NewCanDoGoal = typeof canDoGoal.$inferInsert;
+
 // Internal application continuity markers. Not user preferences; must be backed up / migrated with the database.
 export const appState = sqliteTable("app_state", {
   key: text("key").primaryKey(),
