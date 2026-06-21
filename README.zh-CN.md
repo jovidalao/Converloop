@@ -126,6 +126,7 @@ pnpm tauri dev
 | 文档 | 内容 |
 |---|---|
 | [docs/design.md](docs/design.md) | 当前产品形态、核心设计原则和后续开发指导 |
+| [docs/memory-and-recording.md](docs/memory-and-recording.md) | 记忆与记录系统设计、证据模型和参考理念 |
 | [AGENTS.md](AGENTS.md) | 本仓库 AI coding agent 工作规则 |
 
 ## 隐私与安全

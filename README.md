@@ -126,6 +126,7 @@ See [docs/design.md](docs/design.md) for the current product shape, core design 
 | Document | Contents |
 |---|---|
 | [docs/design.md](docs/design.md) | Current product shape, core design principles, and development guidance |
+| [docs/memory-and-recording.md](docs/memory-and-recording.md) | Memory and recording system design, evidence model, and reference principles |
 | [AGENTS.md](AGENTS.md) | Working rules for AI coding agents in this repository |
 
 ## Privacy And Security
