@@ -104,6 +104,38 @@ export function dueReviewScore(
   return (1 - retention) * statusNeed + errorRate * 0.35;
 }
 
+// A "known" item is re-surfaced for review only once its predicted recall has decayed below this. Fresh
+// known items stay retired; genuinely-faded ones come back — the forgetting curve the app already models
+// (getReviewDueList previously excluded ALL known items, so decayed-known were never reviewed again, and
+// dueReviewScore's known→0.7 branch could never fire). Non-known items are always review-eligible.
+// Tunable: higher = re-review known material sooner / more often; lower = only clearly-forgotten items.
+export const KNOWN_REVIEW_RETENTION = 0.6;
+
+// Rank review candidates by how overdue they are (dueReviewScore), keeping only items worth surfacing:
+// every non-known item, plus known items whose retention has decayed past KNOWN_REVIEW_RETENTION. Pure +
+// tested; getReviewDueList is the thin DB wrapper that feeds it rows. Ties break toward lower retention,
+// then label, for a stable order.
+export function rankReviewDue<T extends RetentionInput & { label: string }>(
+  candidates: T[],
+  now: number,
+  limit: number,
+): (T & { retention: number; dueScore: number })[] {
+  return candidates
+    .map((c) => ({
+      ...c,
+      retention: retentionScore(c, now),
+      dueScore: dueReviewScore(c, now),
+    }))
+    .filter((c) => c.status !== "known" || c.retention < KNOWN_REVIEW_RETENTION)
+    .sort(
+      (a, b) =>
+        b.dueScore - a.dueScore ||
+        a.retention - b.retention ||
+        (a.label > b.label ? 1 : -1),
+    )
+    .slice(0, limit);
+}
+
 // Formulas can be tuned later; the key is that they live in code and are testable.
 export function applySignal(
   prev: Pick<MasteryCounters, "seenCount" | "errorCount">,

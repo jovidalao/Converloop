@@ -9,6 +9,7 @@ import {
   type MasteryEventLike,
   minSeenForKnown,
   normalizeKey,
+  rankReviewDue,
   retentionScore,
   retentionStrengthDays,
   type SignalKind,
@@ -245,6 +246,57 @@ describe("retention", () => {
     expect(retentionScore(input, 1_000 + day)).toBeGreaterThan(
       retentionScore(input, 1_000 + 10 * day),
     );
+  });
+
+  it("resurfaces a decayed 'known' item but keeps a freshly-known one retired", () => {
+    const known = (lastSeenAt: number) => ({
+      key: "vocab:receipt",
+      label: "receipt",
+      type: "vocab",
+      status: "known" as const,
+      example: null,
+      notes: null,
+      seenCount: 8,
+      errorCount: 0,
+      lastSeenAt,
+    });
+    const now = 1_000_000_000;
+    // Just reviewed → still well-remembered → stays out of the queue.
+    expect(rankReviewDue([known(now - 1 * day)], now, 5)).toHaveLength(0);
+    // Untouched for ~6 weeks → recall has faded → comes back for review.
+    expect(rankReviewDue([known(now - 42 * day)], now, 5)).toHaveLength(1);
+  });
+
+  it("keeps every non-known item review-eligible regardless of retention", () => {
+    const now = 1_000_000_000;
+    const fresh = {
+      key: "grammar:articles",
+      label: "articles",
+      type: "grammar",
+      status: "learning" as const,
+      example: null,
+      notes: null,
+      seenCount: 1,
+      errorCount: 0,
+      lastSeenAt: now - 1 * day, // recent → high retention, but not "known"
+    };
+    expect(rankReviewDue([fresh], now, 5)).toHaveLength(1);
+  });
+
+  it("ranks the more-overdue item first and respects the limit", () => {
+    const now = 1_000_000_000;
+    const base = {
+      type: "vocab",
+      status: "learning" as const,
+      example: null,
+      notes: null,
+      seenCount: 4,
+      errorCount: 1,
+    };
+    const stale = { ...base, key: "a", label: "a", lastSeenAt: now - 30 * day };
+    const recent = { ...base, key: "b", label: "b", lastSeenAt: now - 2 * day };
+    const ranked = rankReviewDue([recent, stale], now, 1);
+    expect(ranked.map((r) => r.key)).toEqual(["a"]);
   });
 
   it("when equally overdue, the item with higher error rate has a higher due score", () => {

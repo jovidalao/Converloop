@@ -6,13 +6,12 @@ import { db } from "./client";
 import {
   applySignal,
   deriveSignals,
-  dueReviewScore,
   foldMasteryAccounting,
   type MasteryStatus,
   type MasteryType,
   minSeenForKnown,
   normalizeKey,
-  retentionScore,
+  rankReviewDue,
   type Signal,
   statusFromCounts,
 } from "./mastery-logic";
@@ -666,8 +665,10 @@ export interface ReviewItem {
   dueScore: number;
 }
 
+// Review candidates feed natural reuse in conversation. Includes non-known items AND "known" items whose
+// recall has decayed (rankReviewDue applies the threshold) — so a word mastered months ago resurfaces
+// instead of being retired forever. Listening/drill keys are excluded.
 export async function getReviewDueList(limit = 5): Promise<ReviewItem[]> {
-  const now = Date.now();
   const rows = await db
     .select({
       key: masteryItem.key,
@@ -681,35 +682,18 @@ export async function getReviewDueList(limit = 5): Promise<ReviewItem[]> {
       notes: masteryItem.notes,
     })
     .from(masteryItem)
-    .where(and(ne(masteryItem.status, "known"), excludeListeningKeys()))
-    .orderBy(asc(masteryItem.lastSeenAt));
+    .where(excludeListeningKeys());
 
-  return rows
-    .map((row) => {
-      const retentionInput = {
-        seenCount: row.seenCount,
-        errorCount: row.errorCount,
-        status: row.status,
-        lastSeenAt: row.lastSeenAt,
-      };
-      return {
-        key: row.key,
-        label: row.label,
-        type: row.type,
-        status: row.status,
-        example: row.example,
-        notes: row.notes,
-        retention: retentionScore(retentionInput, now),
-        dueScore: dueReviewScore(retentionInput, now),
-      };
-    })
-    .sort(
-      (a, b) =>
-        b.dueScore - a.dueScore ||
-        a.retention - b.retention ||
-        (a.label > b.label ? 1 : -1),
-    )
-    .slice(0, limit);
+  return rankReviewDue(rows, Date.now(), limit).map((r) => ({
+    key: r.key,
+    label: r.label,
+    type: r.type,
+    status: r.status,
+    example: r.example,
+    notes: r.notes,
+    retention: r.retention,
+    dueScore: r.dueScore,
+  }));
 }
 
 export interface ComfortableItem {
