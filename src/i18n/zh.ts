@@ -276,6 +276,17 @@ export const zh: Messages = {
     transferDone: "已完成迁移",
     baselineRecorded: "已记录首次尝试证据。",
     transferRecorded: "已记录迁移证据，目标已达成。",
+    materialTitle: "使用桌面材料学习",
+    materialDescription:
+      "可导入文本、Markdown、CSV、JSON 或 PDF。图片可以本地预览，但当前跨 provider 接口只支持文本，需要你补充图片说明。",
+    chooseMaterial: "选择材料",
+    replaceMaterial: "更换材料",
+    materialTaskPlaceholder:
+      "你希望用这份材料完成什么真实任务？例如向同事总结，或回复其中的信息。",
+    imageTaskPlaceholder: "描述图片内容，以及你希望练习的真实任务。",
+    imageCapabilityNote: "图片只在本地预览，像素内容不会发送给语言模型。",
+    imageDescriptionRequired: "创建项目前请先描述图片内容。",
+    createFromMaterial: "从材料创建项目",
     packageSection: "专项课导入/导出",
     packageNote:
       "分享包只包含 prompt、权限和课程结构,不包含你的学习数据、对话历史或密钥。",

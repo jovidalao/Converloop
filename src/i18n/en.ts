@@ -295,6 +295,19 @@ export const en = {
     transferDone: "Transfer demonstrated",
     baselineRecorded: "First-attempt evidence recorded.",
     transferRecorded: "Transfer evidence recorded; goal achieved.",
+    materialTitle: "Learn from desktop material",
+    materialDescription:
+      "Import text, Markdown, CSV, JSON, or a PDF. Images can be previewed, but need your written description because the current cross-provider interface is text-only.",
+    chooseMaterial: "Choose material",
+    replaceMaterial: "Replace material",
+    materialTaskPlaceholder:
+      "What should you be able to do with this material? e.g. summarize it for a colleague or reply to it.",
+    imageTaskPlaceholder:
+      "Describe what the image shows and the real task you want to practise.",
+    imageCapabilityNote:
+      "The image is kept only as a local preview; its pixels are not sent to the language model.",
+    imageDescriptionRequired: "Describe the image before creating a project.",
+    createFromMaterial: "Create project from material",
     packageSection: "Import / export lessons",
     packageNote:
       "A share package only contains the prompt, permissions, and lesson structure — not your learning data, conversation history, or keys.",

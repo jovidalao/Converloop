@@ -6,7 +6,7 @@ import {
   UploadIcon,
   WandSparklesIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "@/i18n";
 import {
   exportAgentPackage,
@@ -34,6 +34,11 @@ import {
   setLearningProjectLessonDone,
   updateLearningProject,
 } from "../db/learning-projects";
+import {
+  type ImportedMaterial,
+  importLearningMaterial,
+  materialProjectRequest,
+} from "../materials/import";
 import {
   createCustomLearningAgentFromDescription,
   createLearningProjectFromGoal,
@@ -94,6 +99,9 @@ export function LearningAgentsView({
   const [lessonBusy, setLessonBusy] = useState(false);
   const [projectRequest, setProjectRequest] = useState("");
   const [projectBusy, setProjectBusy] = useState(false);
+  const [material, setMaterial] = useState<ImportedMaterial | null>(null);
+  const [materialTask, setMaterialTask] = useState("");
+  const [materialBusy, setMaterialBusy] = useState(false);
   const [projects, setProjects] = useState<LearningProject[]>([]);
   const [canDoGoals, setCanDoGoals] = useState<CanDoGoal[]>([]);
   const [lessons, setLessons] = useState<LearningAgentMeta[]>([]);
@@ -105,6 +113,7 @@ export function LearningAgentsView({
   );
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const materialInputRef = useRef<HTMLInputElement>(null);
 
   const refreshLocalItems = useCallback(
     () =>
@@ -123,6 +132,12 @@ export function LearningAgentsView({
   useEffect(() => {
     void refreshLocalItems();
   }, [refreshLocalItems]);
+
+  useEffect(() => {
+    return () => {
+      if (material?.kind === "image") URL.revokeObjectURL(material.previewUrl);
+    };
+  }, [material]);
 
   function reportError(e: unknown) {
     setError(
@@ -154,6 +169,51 @@ export function LearningAgentsView({
       reportError(e);
     } finally {
       setProjectBusy(false);
+    }
+  }
+
+  async function chooseMaterial(file: File | undefined) {
+    if (!file) return;
+    setError(null);
+    try {
+      const next = await importLearningMaterial(file);
+      setMaterial((previous) => {
+        if (previous?.kind === "image")
+          URL.revokeObjectURL(previous.previewUrl);
+        return next;
+      });
+    } catch (e) {
+      reportError(e);
+    }
+  }
+
+  async function generateMaterialProject() {
+    if (!material || materialBusy) return;
+    if (material.kind === "image" && !materialTask.trim()) {
+      setError(t("learningAgents.imageDescriptionRequired"));
+      return;
+    }
+    setMaterialBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const result = await createLearningProjectFromGoal(
+        materialProjectRequest({ material, userTask: materialTask }),
+      );
+      await refreshLocalItems();
+      await onRefresh();
+      setMessage(
+        t("learningAgents.projectCreated", {
+          n: result.createdLearningAgentIds.length,
+        }),
+      );
+      if (material.kind === "image") URL.revokeObjectURL(material.previewUrl);
+      setMaterial(null);
+      setMaterialTask("");
+    } catch (e) {
+      reportError(e);
+    } finally {
+      setMaterialBusy(false);
     }
   }
 
@@ -333,6 +393,84 @@ export function LearningAgentsView({
             ? t("learningAgents.planning")
             : t("learningAgents.generateProject")}
         </Button>
+      </div>
+
+      <div className="mt-4 rounded-lg border bg-card p-3">
+        <div className="mb-1 text-ui-body font-semibold">
+          {t("learningAgents.materialTitle")}
+        </div>
+        <p className="m-0 mb-2 text-ui-caption leading-relaxed text-ui-muted">
+          {t("learningAgents.materialDescription")}
+        </p>
+        <input
+          ref={materialInputRef}
+          type="file"
+          accept=".txt,.md,.csv,.json,.pdf,text/*,application/pdf,image/*"
+          className="hidden"
+          onChange={(event) => {
+            void chooseMaterial(event.target.files?.[0]);
+            event.currentTarget.value = "";
+          }}
+        />
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => materialInputRef.current?.click()}
+        >
+          <UploadIcon size={15} />
+          {material
+            ? t("learningAgents.replaceMaterial")
+            : t("learningAgents.chooseMaterial")}
+        </Button>
+        {material && (
+          <div className="mt-2 rounded-md border bg-background p-2.5">
+            <div className="text-ui-caption font-medium text-foreground">
+              {material.name}
+            </div>
+            {material.kind === "image" ? (
+              <img
+                src={material.previewUrl}
+                alt=""
+                className="mt-2 max-h-48 max-w-full rounded border object-contain"
+              />
+            ) : (
+              <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-muted p-2 text-ui-caption text-ui-muted">
+                {material.text.slice(0, 3000)}
+              </pre>
+            )}
+            <Textarea
+              value={materialTask}
+              onChange={(event) => setMaterialTask(event.target.value)}
+              placeholder={
+                material.kind === "image"
+                  ? t("learningAgents.imageTaskPlaceholder")
+                  : t("learningAgents.materialTaskPlaceholder")
+              }
+              className="mt-2 min-h-20 resize-none"
+            />
+            {material.kind === "image" && (
+              <p className="m-0 mt-1 text-ui-caption text-warning">
+                {t("learningAgents.imageCapabilityNote")}
+              </p>
+            )}
+            <Button
+              type="button"
+              size="sm"
+              className="mt-2"
+              disabled={
+                materialBusy ||
+                (material.kind === "image" && !materialTask.trim())
+              }
+              onClick={() => void generateMaterialProject()}
+            >
+              <ListChecksIcon size={15} />
+              {materialBusy
+                ? t("learningAgents.planning")
+                : t("learningAgents.createFromMaterial")}
+            </Button>
+          </div>
+        )}
       </div>
 
       {projects.length > 0 && (

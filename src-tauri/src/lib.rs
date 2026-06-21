@@ -1,6 +1,7 @@
 mod backup;
 mod edge_tts;
 mod llm;
+mod material;
 mod oauth;
 mod profile;
 mod secrets;
@@ -647,6 +648,7 @@ pub fn run() {
             secrets::delete_secret,
             llm::llm_request,
             llm::llm_stream,
+            material::extract_pdf_text,
             edge_tts::edge_tts_synthesize,
             oauth::oauth_listen,
             oauth::oauth_token_post,
