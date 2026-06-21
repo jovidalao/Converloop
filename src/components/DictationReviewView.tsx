@@ -1012,7 +1012,21 @@ export function DictationReviewView({
             )}
           </div>
         ) : (
-          <div className="flex min-h-0 flex-1 flex-col">
+          // While transcribing, keep the answer field focused so clicking play/replay/speed/hint (or
+          // empty space) never pulls the caret out — the learner can play a line and keep typing without
+          // re-clicking the input. preventDefault stops the control from taking focus; the click still
+          // fires. Clicks on the input itself, and the answered (reveal) phase where focus belongs to
+          // Next, are left alone. Scoped to the stage so the header popovers/mode toggle behave normally.
+          // biome-ignore lint/a11y/noStaticElementInteractions: focus guard for the answer field, not a semantic control.
+          <div
+            className="flex min-h-0 flex-1 flex-col"
+            onMouseDown={(e) => {
+              if (answered || !current) return;
+              if ((e.target as HTMLElement).closest("textarea")) return;
+              e.preventDefault();
+              inputRef.current?.focus();
+            }}
+          >
             {/* Stage — the active question. Top-anchored (not centred) so the prompt stays put as the
                 answer grows across lines; the area scrolls if a long prompt + answer overflow. */}
             <div className="flex min-h-0 flex-1 flex-col items-center gap-7 overflow-y-auto px-2 pt-9 pb-6">
