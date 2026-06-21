@@ -42,6 +42,10 @@ export function ReviewDrillStartScreen({
             type: row.type,
             example: row.example,
             notes: row.notes,
+            retrievalStage: row.practicePlan.retrievalStage,
+            assistance: row.practicePlan.assistance,
+            contextStrategy: row.practicePlan.contextStrategy,
+            reason: row.practicePlan.reason,
           })),
         );
       })

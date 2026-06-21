@@ -1,12 +1,24 @@
-import { and, asc, desc, eq, like, ne, notLike, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  like,
+  ne,
+  notLike,
+  sql,
+} from "drizzle-orm";
 import type { TutorAnalysis } from "../agents/schema";
 import type { WeakItem } from "../agents/tutor";
 import { languageToBcp47, segmentWords } from "../lib/language";
+import { buildPracticePlan, type PracticePlan } from "../lib/practice-plan";
 import { db } from "./client";
 import {
   applyEvidenceSignal,
   deriveSignals,
   type EvidenceContextInput,
+  evidenceContextFromPayload,
   evidenceOutcomeForSignal,
   foldMasteryAccounting,
   type MasteryStatus,
@@ -822,6 +834,7 @@ export interface ReviewItem {
   notes: string | null;
   retention: number;
   dueScore: number;
+  practicePlan: PracticePlan;
 }
 
 // Review candidates feed natural reuse in conversation. Includes non-known items AND "known" items whose
@@ -844,7 +857,31 @@ export async function getReviewDueList(limit = 5): Promise<ReviewItem[]> {
     .from(masteryItem)
     .where(excludeListeningKeys());
 
-  return rankReviewDue(rows, Date.now(), limit).map((r) => ({
+  const ranked = rankReviewDue(rows, Date.now(), limit);
+  if (ranked.length === 0) return [];
+  const events = await db
+    .select({
+      key: masteryEvent.key,
+      payloadJson: masteryEvent.payloadJson,
+    })
+    .from(masteryEvent)
+    .where(
+      inArray(
+        masteryEvent.key,
+        ranked.map((item) => item.key),
+      ),
+    )
+    .orderBy(desc(masteryEvent.createdAt));
+  const latestEvidence = new Map<
+    string,
+    ReturnType<typeof evidenceContextFromPayload>
+  >();
+  for (const event of events) {
+    if (latestEvidence.has(event.key)) continue;
+    const context = evidenceContextFromPayload(event.payloadJson);
+    if (context) latestEvidence.set(event.key, context);
+  }
+  return ranked.map((r) => ({
     key: r.key,
     label: r.label,
     type: r.type,
@@ -853,6 +890,7 @@ export async function getReviewDueList(limit = 5): Promise<ReviewItem[]> {
     notes: r.notes,
     retention: r.retention,
     dueScore: r.dueScore,
+    practicePlan: buildPracticePlan(r, latestEvidence.get(r.key)),
   }));
 }
 

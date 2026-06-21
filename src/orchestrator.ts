@@ -923,6 +923,13 @@ export async function runTurn(
   // Drills with snapshotted target items (setup: review-items): the items go to the FRONT of the tutor's weak list,
   // so it reuses exactly these keys and its "correct" signals land on them (dropUntrackedCorrects keeps corrects only for listed keys).
   const drillItems = drill?.params.items ?? [];
+  const reviewAttemptIndex = verbatimTurns.filter((turn) =>
+    turn.userInput.trim(),
+  ).length;
+  const activeReviewItem =
+    drill?.def.mastery === "review" && drillItems.length > 0
+      ? drillItems[reviewAttemptIndex % drillItems.length]
+      : undefined;
   const weakListWithDrill =
     drillItems.length > 0
       ? [
@@ -986,6 +993,7 @@ export async function runTurn(
         ? "listening"
         : (opts.inputModality ?? "writing"),
       assistance:
+        activeReviewItem?.assistance ??
         opts.assistance ??
         (opts.redo
           ? "model"

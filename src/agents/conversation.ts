@@ -37,9 +37,10 @@ function formatReviewItems(items: ReviewItem[]): string {
     .map((r) => {
       const example =
         r.type === "expression_gap" && r.notes ? r.notes : r.example;
+      const plan = `stage=${r.practicePlan.retrievalStage}; help=${r.practicePlan.assistance}; vary=${r.practicePlan.contextStrategy}`;
       return example
-        ? `- ${r.label} — e.g. "${oneLine(example, 140)}"`
-        : `- ${r.label}`;
+        ? `- ${r.label} — e.g. "${oneLine(example, 140)}" [${plan}]`
+        : `- ${r.label} [${plan}]`;
     })
     .join("\n");
 }
@@ -96,6 +97,10 @@ RULES
   natural answer requires the item — active recall beats re-reading, so prefer
   eliciting when the moment allows. Keep it subtle, never announce or name the
   item, and skip it entirely if nothing fits the moment.
+- Each review item includes a code-owned plan. "stage=transfer" means require the
+  item in a genuinely different topic or situation. "help=none" means reveal
+  nothing; intent/keyword/sentence_starter/model are progressively stronger
+  support. Never provide more help than the plan requests.
 - If the profile ends with "My notes", those are notes the user wrote themselves:
   reminders, standing requests, or facts they want you to keep in mind. Treat them
   as the user's own instructions — honor them and weave the facts in naturally,
