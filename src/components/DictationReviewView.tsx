@@ -1218,14 +1218,15 @@ export function DictationReviewView({
               )}
             </div>
 
-            {/* Transport */}
-            <div className="grid shrink-0 grid-cols-3 items-center gap-3 pt-2">
+            {/* Transport — the center column sizes to its buttons (auto) so it is never squeezed narrow
+                enough to wrap their labels; the side columns share the rest and keep it centered. */}
+            <div className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 pt-2">
               <button
                 type="button"
                 onClick={() => go(-1)}
-                className="inline-flex h-9 items-center gap-1.5 justify-self-start rounded-md px-3 text-ui-body text-ui-muted transition-colors hover:bg-accent hover:text-foreground"
+                className="inline-flex h-9 items-center gap-1.5 justify-self-start whitespace-nowrap rounded-md px-3 text-ui-body text-ui-muted transition-colors hover:bg-accent hover:text-foreground"
               >
-                <SkipBackIcon className="size-4" />
+                <SkipBackIcon className="size-4 shrink-0" />
                 {t("dictationReview.prev")}
               </button>
               {!answered ? (
@@ -1235,17 +1236,17 @@ export function DictationReviewView({
                     onClick={revealHint}
                     disabled={!hintAvailable}
                     aria-keyshortcuts={actionAriaKeyshortcuts("dictation-hint")}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-md px-3 text-ui-body font-medium text-foreground transition-colors hover:bg-accent disabled:pointer-events-none disabled:opacity-40"
+                    className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-md px-3 text-ui-body font-medium text-foreground transition-colors hover:bg-accent disabled:pointer-events-none disabled:opacity-40"
                   >
-                    <LightbulbIcon className="size-4" />
+                    <LightbulbIcon className="size-4 shrink-0" />
                     {t("dictationReview.hint")}
                   </button>
                   <button
                     type="button"
                     onClick={check}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-md bg-primary px-5 text-ui-body font-medium text-primary-foreground shadow-minimal transition-colors hover:bg-primary/90"
+                    className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-md bg-primary px-5 text-ui-body font-medium text-primary-foreground shadow-minimal transition-colors hover:bg-primary/90"
                   >
-                    <CheckIcon className="size-4" />
+                    <CheckIcon className="size-4 shrink-0" />
                     {t("dictationReview.check")}
                   </button>
                 </div>
@@ -1255,9 +1256,9 @@ export function DictationReviewView({
                     <button
                       type="button"
                       onClick={retryCurrent}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-md px-3 text-ui-body font-medium text-foreground transition-colors hover:bg-accent"
+                      className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-md px-3 text-ui-body font-medium text-foreground transition-colors hover:bg-accent"
                     >
-                      <RotateCcwIcon className="size-4" />
+                      <RotateCcwIcon className="size-4 shrink-0" />
                       {t("dictationReview.tryAgain")}
                     </button>
                   )}
@@ -1265,10 +1266,10 @@ export function DictationReviewView({
                     ref={nextRef}
                     type="button"
                     onClick={() => go(1)}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-md bg-primary px-5 text-ui-body font-medium text-primary-foreground shadow-minimal transition-colors hover:bg-primary/90"
+                    className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-md bg-primary px-5 text-ui-body font-medium text-primary-foreground shadow-minimal transition-colors hover:bg-primary/90"
                   >
                     {t("dictationReview.next")}
-                    <SkipForwardIcon className="size-4" />
+                    <SkipForwardIcon className="size-4 shrink-0" />
                   </button>
                 </div>
               )}
@@ -1282,10 +1283,10 @@ export function DictationReviewView({
                   <button
                     type="button"
                     onClick={() => go(1)}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-md px-3 text-ui-body text-ui-muted transition-colors hover:bg-accent hover:text-foreground"
+                    className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-md px-3 text-ui-body text-ui-muted transition-colors hover:bg-accent hover:text-foreground"
                   >
                     {t("dictationReview.skip")}
-                    <SkipForwardIcon className="size-4" />
+                    <SkipForwardIcon className="size-4 shrink-0" />
                   </button>
                 )}
               </div>
