@@ -236,6 +236,65 @@ export async function recordDictationAnalysis(
   await recordSignals(signals, turnId, "tutor");
 }
 
+// PURE decision for replay-review (DictationReviewView) listening bookkeeping. The offline grader can't
+// tell a mishearing from a typo, so — unlike the LLM path — replay NEVER creates new listening items: it
+// only reinforces words already tracked in the listening dimension (surfaced earlier by the tutor). For
+// each tracked listening word that appears in the spoken sentence: missed this attempt → error signal,
+// otherwise (heard correctly) → correct signal. Words not yet tracked are ignored entirely.
+// `missedTexts` are the raw display words the grader flagged "miss"; both they and the sentence are
+// normalized through sentenceWords so they share one comparison vocabulary with the tracked keys.
+export function deriveReplayListeningSignals(
+  sentence: string,
+  missedTexts: string[],
+  tracked: { key: string; label: string }[],
+  targetLanguage?: string,
+): Signal[] {
+  if (tracked.length === 0) return [];
+  const heardWords = sentenceWords(sentence, targetLanguage);
+  const missedWords = new Set<string>();
+  for (const text of missedTexts) {
+    for (const word of sentenceWords(text, targetLanguage))
+      missedWords.add(word);
+  }
+  return tracked
+    .filter((item) =>
+      heardWords.has(item.key.slice(LISTENING_KEY_PREFIX.length)),
+    )
+    .map((item) => {
+      const word = item.key.slice(LISTENING_KEY_PREFIX.length);
+      return {
+        key: item.key,
+        label: item.label,
+        type: "vocab" as const,
+        kind: missedWords.has(word) ? ("error" as const) : ("correct" as const),
+        example: sentence,
+      };
+    });
+}
+
+// SHELL: load tracked listening items, derive signals (above), persist. Source "review" tags these as
+// targeted replay evidence in the mastery-event audit trail. Caller restricts to audio mode and skips
+// hinted-correct attempts (same guard as sentence progress) — see DictationReviewView.check().
+export async function recordReplayListening(
+  sentence: string,
+  missedTexts: string[],
+  targetLanguage?: string,
+  turnId?: string,
+): Promise<void> {
+  const tracked = await db
+    .select({ key: masteryItem.key, label: masteryItem.label })
+    .from(masteryItem)
+    .where(like(masteryItem.key, `${LISTENING_KEY_PREFIX}%`));
+  const signals = deriveReplayListeningSignals(
+    sentence,
+    missedTexts,
+    tracked,
+    targetLanguage,
+  );
+  if (signals.length === 0) return;
+  await recordSignals(signals, turnId, "review");
+}
+
 // Listening words worth re-exposing in the next dictation sentences: tracked listening items that are not yet
 // reliably heard, most-missed and most-recent first. Returns the bare words (the label is the word verbatim).
 export async function getListeningFocusWords(limit = 6): Promise<string[]> {

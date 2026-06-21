@@ -28,10 +28,11 @@ import {
   useKeybindings,
 } from "@/lib/app-actions";
 import { cn } from "@/lib/utils";
-import { getProvider } from "../config";
+import { getProvider, loadConfig } from "../config";
 import { getAppState, setAppState } from "../db/app-state";
 import type { ConversationMeta } from "../db/conversations";
 import { recordDictationPractice } from "../db/dictation-practice-log";
+import { recordReplayListening } from "../db/mastery";
 import { loadChatHistory } from "../db/turns";
 import {
   buildConversationItems,
@@ -733,6 +734,19 @@ export function DictationReviewView({
           nextResult.correct,
         ),
       );
+      // By-ear only: feed the listening dimension. Reinforces words already tracked there (missed → error,
+      // heard → correct) so dictation weaknesses recover/resurface; never creates new ones (the offline
+      // grader can't tell a mishearing from a typo). By-meaning is production-from-meaning, not listening.
+      if (mode === "audio") {
+        const missedTexts = nextResult.expectedTokens
+          .filter((tk) => tk.status === "miss")
+          .map((tk) => tk.text);
+        void recordReplayListening(
+          current.text,
+          missedTexts,
+          loadConfig().targetLanguage,
+        ).catch(() => {});
+      }
     }
   }
 
