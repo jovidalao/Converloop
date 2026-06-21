@@ -21,6 +21,7 @@ import {
   evidenceContextFromPayload,
   evidenceOutcomeForSignal,
   foldMasteryAccounting,
+  foldRetentionModel,
   type MasteryStatus,
   type MasteryType,
   minSeenForKnown,
@@ -636,6 +637,7 @@ export async function createManualMasteryItem(input: {
   // projector (foldMasteryAccounting) can replay this manual creation deterministically.
   const seenCount = status === "known" ? 3 : status === "struggling" ? 1 : 0;
   const errorCount = status === "struggling" ? 1 : 0;
+  const lastRetrievedAt = status === "known" ? now : null;
 
   await db.insert(masteryItem).values({
     id: crypto.randomUUID(),
@@ -646,6 +648,7 @@ export async function createManualMasteryItem(input: {
     seenCount,
     errorCount,
     lastSeenAt: now,
+    lastRetrievedAt,
     example: input.example?.trim() || null,
     notes: input.notes?.trim() || null,
   });
@@ -662,6 +665,8 @@ export async function createManualMasteryItem(input: {
         status,
         seenCount,
         errorCount,
+        lastSeenAt: now,
+        lastRetrievedAt,
       },
     },
     now,
@@ -682,12 +687,13 @@ export async function setMasteryStatus(
   if (!existing) return;
 
   const now = Date.now();
+  const lastRetrievedAt = status === "known" ? now : existing.lastRetrievedAt;
   await db
     .update(masteryItem)
     .set({
       status,
       lastSeenAt: now,
-      lastRetrievedAt: status === "known" ? now : existing.lastRetrievedAt,
+      lastRetrievedAt,
     })
     .where(eq(masteryItem.key, key));
 
@@ -698,7 +704,7 @@ export async function setMasteryStatus(
       type: existing.type,
       kind: status === "known" ? "correct" : "introduced",
       example: `Status set to ${status} by user`,
-      payload: { manual_action: "set_status", status },
+      payload: { manual_action: "set_status", status, lastRetrievedAt },
     },
     now,
     undefined,
@@ -856,31 +862,54 @@ export async function getReviewDueList(limit = 5): Promise<ReviewItem[]> {
     })
     .from(masteryItem)
     .where(excludeListeningKeys());
+  if (rows.length === 0) return [];
 
-  const ranked = rankReviewDue(rows, Date.now(), limit);
-  if (ranked.length === 0) return [];
   const events = await db
     .select({
       key: masteryEvent.key,
+      createdAt: masteryEvent.createdAt,
+      kind: masteryEvent.kind,
+      source: masteryEvent.source,
       payloadJson: masteryEvent.payloadJson,
     })
     .from(masteryEvent)
     .where(
       inArray(
         masteryEvent.key,
-        ranked.map((item) => item.key),
+        rows.map((item) => item.key),
       ),
     )
     .orderBy(desc(masteryEvent.createdAt));
+
+  const eventsByKey = new Map<string, typeof events>();
   const latestEvidence = new Map<
     string,
     ReturnType<typeof evidenceContextFromPayload>
   >();
   for (const event of events) {
-    if (latestEvidence.has(event.key)) continue;
-    const context = evidenceContextFromPayload(event.payloadJson);
-    if (context) latestEvidence.set(event.key, context);
+    const existing = eventsByKey.get(event.key);
+    if (existing) {
+      existing.push(event);
+    } else {
+      eventsByKey.set(event.key, [event]);
+    }
+    if (!latestEvidence.has(event.key)) {
+      const context = evidenceContextFromPayload(event.payloadJson);
+      if (context) latestEvidence.set(event.key, context);
+    }
   }
+
+  const rankable = rows.map((row) => {
+    const model = foldRetentionModel(eventsByKey.get(row.key) ?? []);
+    return {
+      ...row,
+      stabilityDays: model.stabilityDays || null,
+      difficulty: model.difficulty,
+      lastRetrievedAt: model.lastRetrievedAt ?? row.lastRetrievedAt,
+    };
+  });
+  const ranked = rankReviewDue(rankable, Date.now(), limit);
+  if (ranked.length === 0) return [];
   return ranked.map((r) => ({
     key: r.key,
     label: r.label,

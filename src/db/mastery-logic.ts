@@ -69,6 +69,10 @@ export interface RetentionInput {
   errorCount: number;
   status: MasteryStatus;
   lastSeenAt: number;
+  // Optional event-derived recall stability. When present, scheduling uses it instead of the older
+  // count-derived heuristic; the fallback keeps legacy callers/test fixtures simple.
+  stabilityDays?: number | null;
+  difficulty?: number | null;
   // When the learner last actively retrieved this item (correct/error/gap). Existing rows are migration-
   // backfilled from lastSeenAt; null means the item has only been exposed and has no retrieval strength.
   lastRetrievedAt?: number | null;
@@ -105,7 +109,7 @@ export function statusFromCounts(
   return "learning";
 }
 
-export function retentionStrengthDays(input: RetentionInput): number {
+function countBasedRetentionStrengthDays(input: RetentionInput): number {
   const correctCount = Math.max(0, input.seenCount - input.errorCount);
   const accuracy = input.seenCount > 0 ? correctCount / input.seenCount : 0;
   const statusBoost =
@@ -117,6 +121,17 @@ export function retentionStrengthDays(input: RetentionInput): number {
     statusBoost -
     input.errorCount * 0.5;
   return clamp(raw, 0.75, 30);
+}
+
+export function retentionStrengthDays(input: RetentionInput): number {
+  if (
+    typeof input.stabilityDays === "number" &&
+    Number.isFinite(input.stabilityDays) &&
+    input.stabilityDays > 0
+  ) {
+    return clamp(input.stabilityDays, 0.75, 60);
+  }
+  return countBasedRetentionStrengthDays(input);
 }
 
 export function retentionScore(
@@ -139,13 +154,17 @@ export function dueReviewScore(
   const retention = retentionScore(input, now);
   const errorRate =
     input.seenCount > 0 ? input.errorCount / input.seenCount : 0.5;
+  const difficulty =
+    typeof input.difficulty === "number" && Number.isFinite(input.difficulty)
+      ? clamp(input.difficulty, 0, 1)
+      : errorRate;
   const statusNeed =
     input.status === "struggling"
       ? 1.25
       : input.status === "learning"
         ? 1
         : 0.7;
-  return (1 - retention) * statusNeed + errorRate * 0.35;
+  return (1 - retention) * statusNeed + errorRate * 0.3 + difficulty * 0.1;
 }
 
 // A "known" item is re-surfaced for review only once its predicted recall has decayed below this. Fresh
@@ -283,9 +302,120 @@ export function evidenceContextFromPayload(
 }
 
 export interface MasteryAccounting extends MasteryCounters {
-  // Last active-retrieval time across the timeline (correct/error/gap signals); null if the item has only
-  // ever been exposed (introduced) or manually touched. Feeds the row's lastRetrievedAt (decay anchor).
+  // Last active-retrieval time across the timeline (correct/error/gap signals, or an explicit manual-known
+  // override); null if the item has only ever been passively exposed. Feeds the row's decay anchor.
   lastRetrievedAt: number | null;
+}
+
+export interface RetentionModel {
+  // FSRS-lite state derived from the event ledger. This is intentionally small: no dependency, no optimizer,
+  // no 1-4 grade assumption. It only needs to distinguish spaced success, failure/lapse, and assistance.
+  stabilityDays: number;
+  difficulty: number;
+  lastRetrievedAt: number | null;
+}
+
+function retentionSeedFromSnapshot(
+  action: ManualActionPayload,
+): RetentionModel {
+  const seenCount = action.seenCount ?? 0;
+  const errorCount = action.errorCount ?? 0;
+  const status = action.status ?? statusFromCounts(seenCount, errorCount);
+  const stabilityDays = countBasedRetentionStrengthDays({
+    seenCount,
+    errorCount,
+    status,
+    lastSeenAt: action.lastSeenAt ?? 0,
+    lastRetrievedAt: action.lastRetrievedAt,
+  });
+  const accuracy =
+    seenCount > 0 ? Math.max(0, seenCount - errorCount) / seenCount : 0.5;
+  return {
+    stabilityDays,
+    difficulty: clamp(0.85 - accuracy * 0.45 + errorCount * 0.03, 0.15, 0.95),
+    lastRetrievedAt: action.lastRetrievedAt ?? null,
+  };
+}
+
+function applyRetentionAttempt(
+  prev: RetentionModel,
+  kind: SignalKind,
+  createdAt: number,
+): RetentionModel {
+  const elapsedDays =
+    prev.lastRetrievedAt == null
+      ? 0
+      : Math.max(0, (createdAt - prev.lastRetrievedAt) / DAY_MS);
+  const success = kind === "correct";
+
+  if (success) {
+    const base = prev.stabilityDays > 0 ? prev.stabilityDays : 1;
+    const spacingRatio = elapsedDays > 0 ? elapsedDays / base : 0;
+    const spacingGain = clamp(spacingRatio, 0.2, 2.5);
+    const nextDifficulty = clamp(prev.difficulty - 0.07, 0.1, 0.95);
+    return {
+      stabilityDays: clamp(base * (1.15 + spacingGain * 0.28), 0.75, 60),
+      difficulty: nextDifficulty,
+      lastRetrievedAt: createdAt,
+    };
+  }
+
+  const base = prev.stabilityDays > 0 ? prev.stabilityDays : 1;
+  return {
+    stabilityDays: clamp(
+      Math.min(base * 0.55, Math.max(0.75, elapsedDays * 0.35)),
+      0.75,
+      60,
+    ),
+    difficulty: clamp(prev.difficulty + 0.13, 0.1, 0.95),
+    lastRetrievedAt: createdAt,
+  };
+}
+
+function applyManualKnownRetention(
+  prev: RetentionModel,
+  createdAt: number,
+): RetentionModel {
+  return {
+    stabilityDays: Math.max(prev.stabilityDays, 4),
+    difficulty: clamp(prev.difficulty - 0.05, 0.1, 0.95),
+    lastRetrievedAt: createdAt,
+  };
+}
+
+export function foldRetentionModel(events: MasteryEventLike[]): RetentionModel {
+  let model: RetentionModel = {
+    stabilityDays: 0,
+    difficulty: 0.5,
+    lastRetrievedAt: null,
+  };
+  const ordered = [...events].sort((a, b) => a.createdAt - b.createdAt);
+  for (const ev of ordered) {
+    if (ev.source !== "manual") {
+      const context = evidenceContextFromPayload(ev.payloadJson);
+      if (signalCountsAsRetrieval(ev.kind, context)) {
+        model = applyRetentionAttempt(model, ev.kind, ev.createdAt);
+      }
+      continue;
+    }
+
+    const action = parseManualAction(ev.payloadJson);
+    switch (action?.manual_action) {
+      case "create_mastery_item":
+      case "projection_baseline":
+        model = retentionSeedFromSnapshot(action);
+        break;
+      case "mark_known":
+        model = applyManualKnownRetention(model, ev.createdAt);
+        break;
+      case "set_status":
+        if (action.status === "known") {
+          model = applyManualKnownRetention(model, ev.createdAt);
+        }
+        break;
+    }
+  }
+  return model;
 }
 
 // PROJECTOR: deterministically recompute an item's accounting snapshot (counts/status/lastSeenAt and the
@@ -341,6 +471,7 @@ export function foldMasteryAccounting(
           status: action.status ?? state.status,
           lastSeenAt: ev.createdAt,
         };
+        if (action.status === "known") lastRetrievedAt = ev.createdAt;
         break;
       case "mark_known":
         state = {

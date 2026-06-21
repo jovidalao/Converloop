@@ -28,7 +28,7 @@ The v1 learning loop is complete and usable for daily practice. The current prod
 - Evidence records distinguish modality, assistance, elicitation, self-repair, and response latency; heavily assisted success stays auditable without counting as independent mastery.
 - Markdown learner profile for personal facts, interests, long-term preferences, active learning focus, known items, and user-written notes.
 - AI preferences can affect conversation, correction, lessons, and reading help separately.
-- Code selects due review items from weakness and retention signals, then weaves them into conversation and training.
+- Code selects due review items from weakness and an event-derived FSRS-lite stability/difficulty model, then weaves them into conversation and training.
 - Adaptive practice plans choose cued recall, free recall, or cross-context transfer and fade or strengthen hints from the latest evidence.
 - Known items are reused as scaffolds for explanation and transfer, so the system does not only focus on mistakes.
 - Learning data view supports evidence inspection, manual edits, natural-language edit previews, and confirmed writeback.

@@ -6,6 +6,7 @@ import {
   deriveSignals,
   dueReviewScore,
   foldMasteryAccounting,
+  foldRetentionModel,
   type MasteryCounters,
   type MasteryEventLike,
   minSeenForKnown,
@@ -236,7 +237,7 @@ describe("foldMasteryAccounting (event projector)", () => {
     });
   });
 
-  it("a trailing set_status override sticks", () => {
+  it("a trailing non-known set_status override sticks without moving the retrieval anchor", () => {
     const events = [
       sig("error", 1),
       manual("set_status", 2, { status: "struggling" }),
@@ -247,6 +248,17 @@ describe("foldMasteryAccounting (event projector)", () => {
       status: "struggling",
       lastSeenAt: 2,
       lastRetrievedAt: 1, // the error at t=1; set_status at t=2 doesn't advance the retrieval anchor
+    });
+  });
+
+  it("a trailing set_status known override starts a fresh review interval", () => {
+    const events = [manual("set_status", 2, { status: "known" })];
+    expect(foldMasteryAccounting(events)).toEqual({
+      seenCount: 0,
+      errorCount: 0,
+      status: "known",
+      lastSeenAt: 2,
+      lastRetrievedAt: 2,
     });
   });
 
@@ -318,6 +330,12 @@ describe("foldMasteryAccounting (event projector)", () => {
 
 describe("retention", () => {
   const day = 24 * 60 * 60 * 1000;
+  const sig = (
+    kind: SignalKind,
+    createdAt: number,
+    source: MasteryEventLike["source"] = "review",
+    payloadJson: string | null = null,
+  ): MasteryEventLike => ({ kind, createdAt, source, payloadJson });
 
   it("more correct evidence yields higher strength", () => {
     const weak = retentionStrengthDays({
@@ -333,6 +351,102 @@ describe("retention", () => {
       lastSeenAt: 0,
     });
     expect(strong).toBeGreaterThan(weak);
+  });
+
+  it("uses event-derived stability when the scheduler provides it", () => {
+    const countWeakButEventStable = retentionStrengthDays({
+      seenCount: 3,
+      errorCount: 2,
+      status: "struggling",
+      lastSeenAt: 0,
+      stabilityDays: 20,
+    });
+    const countStrongButEventWeak = retentionStrengthDays({
+      seenCount: 8,
+      errorCount: 0,
+      status: "known",
+      lastSeenAt: 0,
+      stabilityDays: 2,
+    });
+    expect(countWeakButEventStable).toBeGreaterThan(countStrongButEventWeak);
+  });
+
+  it("FSRS-lite gives spaced successes more stability than massed successes", () => {
+    const massed = foldRetentionModel([
+      sig("correct", 1_000),
+      sig("correct", 1_000 + day),
+      sig("correct", 1_000 + 2 * day),
+    ]);
+    const spaced = foldRetentionModel([
+      sig("correct", 1_000),
+      sig("correct", 1_000 + 10 * day),
+      sig("correct", 1_000 + 20 * day),
+    ]);
+    expect(spaced.stabilityDays).toBeGreaterThan(massed.stabilityDays);
+  });
+
+  it("FSRS-lite treats assisted correct evidence as exposure, not recall stability", () => {
+    const assisted = sig(
+      "correct",
+      1_000,
+      "review",
+      JSON.stringify({
+        evidence_context: {
+          modality: "writing",
+          assistance: "model",
+          elicitation: "review_task",
+          outcome: "correct",
+        },
+      }),
+    );
+    expect(foldRetentionModel([assisted])).toEqual({
+      stabilityDays: 0,
+      difficulty: 0.5,
+      lastRetrievedAt: null,
+    });
+  });
+
+  it("FSRS-lite reduces stability and raises difficulty after a failed recall", () => {
+    const beforeLapse = foldRetentionModel([
+      sig("correct", 1_000),
+      sig("correct", 1_000 + 10 * day),
+    ]);
+    const afterLapse = foldRetentionModel([
+      sig("correct", 1_000),
+      sig("correct", 1_000 + 10 * day),
+      sig("error", 1_000 + 20 * day),
+    ]);
+    expect(afterLapse.stabilityDays).toBeLessThan(beforeLapse.stabilityDays);
+    expect(afterLapse.difficulty).toBeGreaterThan(beforeLapse.difficulty);
+  });
+
+  it("event-derived difficulty contributes to due priority", () => {
+    const base = {
+      seenCount: 6,
+      errorCount: 1,
+      status: "learning" as const,
+      lastSeenAt: 1_000,
+      lastRetrievedAt: 1_000,
+      stabilityDays: 5,
+    };
+    expect(
+      dueReviewScore({ ...base, difficulty: 0.9 }, 1_000 + 3 * day),
+    ).toBeGreaterThan(
+      dueReviewScore({ ...base, difficulty: 0.2 }, 1_000 + 3 * day),
+    );
+  });
+
+  it("FSRS-lite starts a fresh retention interval for manual known overrides", () => {
+    const model = foldRetentionModel([
+      sig(
+        "correct",
+        5_000,
+        "manual",
+        JSON.stringify({ manual_action: "set_status", status: "known" }),
+      ),
+    ]);
+    expect(model.lastRetrievedAt).toBe(5_000);
+    expect(model.stabilityDays).toBeGreaterThan(0);
   });
 
   it("decays over time", () => {
