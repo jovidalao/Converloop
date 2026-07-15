@@ -659,3 +659,83 @@ export function namedPersonaTranscript(
     })
     .join("\n");
 }
+
+function conversationHasDrill(modifiersJson: string | null): boolean {
+  if (!modifiersJson) return false;
+  try {
+    const value = JSON.parse(modifiersJson) as Record<string, unknown>;
+    return Boolean(
+      value.drill || value.quickfire || value.dictation || value.reviewDrill,
+    );
+  } catch {
+    return false;
+  }
+}
+
+// Backup v1 has no persona tables, and migrations have already run by restore
+// time. Recreate the same Maya bindings/messages that migration 51 creates.
+export async function backfillLegacyPersonaChat(): Promise<void> {
+  const conversations = await db.select().from(conversation);
+  const existingParticipants = await db
+    .select({ conversationId: conversationParticipant.conversationId })
+    .from(conversationParticipant);
+  const bound = new Set(
+    existingParticipants.map((participant) => participant.conversationId),
+  );
+  for (const row of conversations) {
+    if (
+      row.kind !== "practice" ||
+      conversationHasDrill(row.agentModifiersJson) ||
+      bound.has(row.id)
+    ) {
+      continue;
+    }
+    await insertConversationParticipants(row.id, ["maya"], { group: false });
+  }
+
+  const boundAfter = new Set(
+    (
+      await db
+        .select({ conversationId: conversationParticipant.conversationId })
+        .from(conversationParticipant)
+    ).map((participant) => participant.conversationId),
+  );
+  const legacyTurns = await db.select().from(turn);
+  for (const storedTurn of legacyTurns) {
+    if (
+      !storedTurn.conversationId ||
+      !boundAfter.has(storedTurn.conversationId)
+    ) {
+      continue;
+    }
+    await db
+      .insert(chatMessage)
+      .values([
+        {
+          id: `legacy-user-${storedTurn.id}`,
+          conversationId: storedTurn.conversationId,
+          turnId: storedTurn.id,
+          senderType: "user",
+          personaAgentId: null,
+          content: storedTurn.userInput,
+          displayText: storedTurn.displayText,
+          excludeFromContext: storedTurn.excludeFromContext,
+          createdAt: storedTurn.createdAt,
+          sortOrder: storedTurn.createdAt * 10,
+        },
+        {
+          id: `legacy-persona-${storedTurn.id}`,
+          conversationId: storedTurn.conversationId,
+          turnId: storedTurn.id,
+          senderType: "persona",
+          personaAgentId: "maya",
+          content: storedTurn.reply,
+          displayText: null,
+          excludeFromContext: storedTurn.excludeFromContext,
+          createdAt: storedTurn.createdAt,
+          sortOrder: storedTurn.createdAt * 10 + 1,
+        },
+      ])
+      .onConflictDoNothing();
+  }
+}

@@ -1,17 +1,28 @@
 import { invoke } from "@tauri-apps/api/core";
 import { db } from "../db/client";
+import { ensureBuiltInPersonaAgents } from "../db/persona-agents";
+import { backfillLegacyPersonaChat } from "../db/persona-chat";
 import {
   agentJob,
   appState,
+  chatMessage,
   conversation,
+  conversationParticipant,
   learningAgent,
   learningProject,
   masteryEvent,
   masteryItem,
   memoryProposal,
+  personaAgent,
   turn,
   turnAnnotation,
 } from "../db/schema";
+import {
+  deletePersonaMemory,
+  listPersonaMemoryIds,
+  readPersonaMemory,
+  restorePersonaMemory,
+} from "../persona/memory";
 import { readProfileRaw, writeProfile } from "../profile/profile";
 
 // One-file learning-data backup: every SQLite table + the Markdown profile +
@@ -19,7 +30,7 @@ import { readProfileRaw, writeProfile } from "../profile/profile";
 // (API keys, OAuth tokens) are device-bound encrypted and deliberately NOT
 // exported. Import is a full replace — restore semantics, confirmed by the UI.
 
-const BACKUP_VERSION = 1;
+const BACKUP_VERSION = 2;
 const LEGACY_BACKUP_KIND = "lang-agent.backup";
 const BACKUP_KIND = "converloop.backup";
 
@@ -30,6 +41,9 @@ const TABLES = {
   mastery_event: masteryEvent,
   conversation: conversation,
   turn: turn,
+  persona_agent: personaAgent,
+  conversation_participant: conversationParticipant,
+  chat_message: chatMessage,
   learning_agent: learningAgent,
   turn_annotation: turnAnnotation,
   memory_proposal: memoryProposal,
@@ -63,6 +77,7 @@ interface BackupBundle {
   exportedAt: number;
   tables: Record<string, Record<string, unknown>[]>;
   profileMd: string | null;
+  personaMemories?: Record<string, string>;
   settings: Record<string, string>;
 }
 
@@ -131,12 +146,17 @@ export async function buildBackupBundle(): Promise<{
     const value = localStorage.getItem(key);
     if (value !== null) settings[key] = value;
   }
+  const personaMemories: Record<string, string> = {};
+  for (const id of await listPersonaMemoryIds()) {
+    personaMemories[id] = await readPersonaMemory(id);
+  }
   const bundle: BackupBundle = {
     kind: BACKUP_KIND,
     version: BACKUP_VERSION,
     exportedAt: Date.now(),
     tables,
     profileMd: await readProfileRaw(),
+    personaMemories,
     settings,
   };
   return {
@@ -207,9 +227,11 @@ export function parseBackupBundle(raw: string): {
 export async function importBackupBundle(bundle: BackupBundle): Promise<void> {
   for (const [name, table] of Object.entries(TABLES)) {
     const rows = bundle.tables[name as TableName];
-    if (!Array.isArray(rows)) continue; // older bundle without this table — leave current data
     await db.delete(table);
-    const sanitizedRows = withoutRetiredPronunciationData(name, rows);
+    const sanitizedRows = withoutRetiredPronunciationData(
+      name,
+      Array.isArray(rows) ? rows : [],
+    );
     for (let i = 0; i < sanitizedRows.length; i += 50) {
       const chunk = sanitizedRows
         .slice(i, i + 50)
@@ -218,6 +240,17 @@ export async function importBackupBundle(bundle: BackupBundle): Promise<void> {
         // Rows round-trip our own Drizzle shapes; the per-table generic isn't expressible across the union.
         await db.insert(table).values(chunk as never[]);
       }
+    }
+  }
+  await ensureBuiltInPersonaAgents();
+  if (bundle.version < 2) await backfillLegacyPersonaChat();
+
+  for (const id of await listPersonaMemoryIds()) {
+    await deletePersonaMemory(id);
+  }
+  if (bundle.personaMemories && typeof bundle.personaMemories === "object") {
+    for (const [id, content] of Object.entries(bundle.personaMemories)) {
+      if (typeof content === "string") await restorePersonaMemory(id, content);
     }
   }
   if (typeof bundle.profileMd === "string") {

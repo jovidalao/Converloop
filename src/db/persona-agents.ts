@@ -1,4 +1,5 @@
 import { asc, eq, isNull } from "drizzle-orm";
+import { deletePersonaMemory } from "../persona/memory";
 import { getAppState, setAppState } from "./app-state";
 import { db } from "./client";
 import { type PersonaAgent, personaAgent } from "./schema";
@@ -301,6 +302,7 @@ export async function deletePersonaAgent(id: string): Promise<void> {
     .update(personaAgent)
     .set({ enabled: 0, deletedAt: now, updatedAt: now })
     .where(eq(personaAgent.id, id));
+  await deletePersonaMemory(id);
 }
 
 export async function touchPersonaAgent(id: string): Promise<void> {
