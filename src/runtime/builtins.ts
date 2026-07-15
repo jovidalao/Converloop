@@ -171,6 +171,10 @@ const conversationReply: ReplyProducer = {
         customInstructions: getBuiltinAgentOverride("builtin:conversation")
           ?.instructions,
         includeHintTrailer: c.includeHintTrailer,
+        persona: c.persona,
+        namedHistory: c.namedHistory,
+        groupMembers: c.groupMembers,
+        responseRole: c.responseRole,
       },
       onDelta,
       ctx.callbacks.onContext,

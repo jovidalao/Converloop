@@ -1,6 +1,12 @@
 import { summarizeConversation } from "../agents/summarize";
 import { getContextLimit, getProvider, loadConfig } from "../config";
 import { getSummary, setSummary } from "../db/conversations";
+import {
+  getPersonaMessagesAfterTurn,
+  listResolvedConversationParticipants,
+  namedPersonaTranscript,
+  type PersonaChatMessage,
+} from "../db/persona-chat";
 import type { Turn } from "../db/schema";
 import { formatTurns, getTurnsAfterId } from "../db/turns";
 import { logError } from "../lib/log";
@@ -56,6 +62,46 @@ export function pickFoldTurns(turns: Turn[], lowBudget: number): Turn[] {
   return foldCount > 0 ? turns.slice(0, foldCount) : [];
 }
 
+function personaMessageGroups(
+  messages: PersonaChatMessage[],
+): PersonaChatMessage[][] {
+  const groups: PersonaChatMessage[][] = [];
+  const byTurn = new Map<string, PersonaChatMessage[]>();
+  for (const message of messages) {
+    if (!message.turnId) continue;
+    let group = byTurn.get(message.turnId);
+    if (!group) {
+      group = [];
+      byTurn.set(message.turnId, group);
+      groups.push(group);
+    }
+    group.push(message);
+  }
+  return groups;
+}
+
+export function pickFoldPersonaMessages(
+  messages: PersonaChatMessage[],
+  names: Record<string, string>,
+  lowBudget: number,
+): PersonaChatMessage[] {
+  const groups = personaMessageGroups(messages);
+  const minKeep = Math.min(MIN_VERBATIM_TURNS, groups.length);
+  let keptTokens = SUMMARY_RESERVE;
+  let keepCount = 0;
+  for (let index = groups.length - 1; index >= 0; index--) {
+    const cost = estimateTokens(
+      namedPersonaTranscript(groups[index], names, { forContext: true }),
+    );
+    const isWithinMin = keepCount < minKeep;
+    if (!isWithinMin && keptTokens + cost > lowBudget) break;
+    keptTokens += cost;
+    keepCount += 1;
+  }
+  const foldCount = groups.length - keepCount;
+  return foldCount > 0 ? groups.slice(0, foldCount).flat() : [];
+}
+
 async function runJob(
   conversationId: string,
   dynamicContextTokens: number,
@@ -98,6 +144,59 @@ async function runJob(
   await setSummary(conversationId, newSummary, newThroughId);
 }
 
+async function runPersonaJob(
+  conversationId: string,
+  dynamicContextTokens: number,
+): Promise<void> {
+  const provider = await getProvider();
+  if (!provider) return;
+  const config = loadConfig();
+  const reserve = BASE_RESERVE + dynamicContextTokens;
+  const highBudget = getContextLimit(config) * HIGH_WATER - reserve;
+  const lowBudget = getContextLimit(config) * LOW_WATER - reserve;
+  if (lowBudget <= 0) return;
+
+  const [{ summary, throughId }, participants] = await Promise.all([
+    getSummary(conversationId),
+    listResolvedConversationParticipants(conversationId),
+  ]);
+  const names = Object.fromEntries(
+    participants.map((participant) => [
+      participant.personaAgentId,
+      participant.persona.name,
+    ]),
+  );
+  const messages = await getPersonaMessagesAfterTurn(conversationId, throughId);
+  const transcript = namedPersonaTranscript(messages, names, {
+    forContext: true,
+  });
+  if (estimateTokens(summary ?? "") + estimateTokens(transcript) <= highBudget)
+    return;
+
+  const foldMessages = pickFoldPersonaMessages(messages, names, lowBudget);
+  if (foldMessages.length === 0) return;
+  let newSummary: string;
+  try {
+    newSummary = await summarizeConversation(provider, {
+      targetLanguage: config.targetLanguage,
+      priorSummary: summary ?? "",
+      newTurns: namedPersonaTranscript(foldMessages, names, {
+        forContext: true,
+      }),
+      charBudget: SUMMARY_CHAR_BUDGET,
+    });
+  } catch (error) {
+    logError("summary", "Persona summary generation failed", error);
+    return;
+  }
+  if (!newSummary.trim()) return;
+  const throughTurnId = [...foldMessages]
+    .reverse()
+    .find((message) => message.turnId)?.turnId;
+  if (!throughTurnId) return;
+  await setSummary(conversationId, newSummary, throughTurnId);
+}
+
 // Called after each turn is persisted. Runs in the background, single-flight per conversation; never blocks the hot path; never throws.
 // dynamicContextTokens: token estimate for the non-history dynamic block fed to the main agent this turn (profile / review / dataContext /
 // agentPrompt), added on top of BASE_RESERVE to align the compression watermark with the actual load (especially for lesson sessions).
@@ -113,5 +212,21 @@ export async function maybeCompressConversation(
     logError("summary", "Compression job error", e);
   } finally {
     running.delete(conversationId);
+  }
+}
+
+export async function maybeCompressPersonaConversation(
+  conversationId: string,
+  dynamicContextTokens = 0,
+): Promise<void> {
+  const key = `persona:${conversationId}`;
+  if (running.has(key)) return;
+  running.add(key);
+  try {
+    await runPersonaJob(conversationId, dynamicContextTokens);
+  } catch (error) {
+    logError("summary", "Persona compression job error", error);
+  } finally {
+    running.delete(key);
   }
 }

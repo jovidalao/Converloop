@@ -20,6 +20,7 @@ import {
   getReviewDueList,
   getWeakList,
 } from "../db/mastery";
+import { listConversationParticipants } from "../db/persona-chat";
 import { getProficiencySnapshot } from "../db/proficiency";
 import {
   formatTurns,
@@ -55,6 +56,7 @@ import {
   type LearningContext,
   type PracticeContext,
 } from "../runtime";
+import { runPersonaTurn } from "./persona-turn-runner";
 import {
   type CachedInputHints,
   drillLangExtras,
@@ -192,6 +194,20 @@ export async function runTurn(
       offRecord,
       opts.displayText,
     );
+  }
+
+  const modifiers = parseAgentModifiers(
+    conversation?.agentModifiersJson ?? null,
+  );
+  if (
+    !modifiers.drill &&
+    (await listConversationParticipants(conversationId)).length > 0
+  ) {
+    return runPersonaTurn(userInput, conversationId, cb, turnId, {
+      displayText: opts.displayText,
+      signal: opts.signal,
+      redo: opts.redo,
+    });
   }
 
   const provider = await getProvider(
