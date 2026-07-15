@@ -1,13 +1,22 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_AUTO_SPEAK_INTERVAL_SECONDS,
   defaultEdgeVoiceForLanguage,
   EDGE_AUTO_VOICE,
   EDGE_VOICES,
+  loadTtsConfig,
+  MIMO_TTS_BASE_URL,
+  MIMO_TTS_DEFAULTS,
   normalizeAutoSpeakIntervalSeconds,
   resolveEdgeVoice,
+  resolveMimoVoice,
   ttsSupportsLanguage,
 } from "./config";
+
+const makeLocalStorage = (value: string | null) => ({
+  getItem: () => value,
+  setItem: () => undefined,
+});
 
 describe("ttsSupportsLanguage", () => {
   it("MiMo only supports Chinese/English", () => {
@@ -68,6 +77,32 @@ describe("resolveEdgeVoice", () => {
     expect(resolveEdgeVoice("ja-JP-NanamiNeural", "Spanish")).toBe(
       "ja-JP-NanamiNeural",
     );
+  });
+});
+
+describe("resolveMimoVoice", () => {
+  it("turns the local default sentinel into a concrete MiMo voice", () => {
+    expect(resolveMimoVoice("mimo_default")).toBe("Chloe");
+  });
+
+  it("passes an explicit MiMo voice through unchanged", () => {
+    expect(resolveMimoVoice("Milo")).toBe("Milo");
+  });
+});
+
+describe("loadTtsConfig", () => {
+  it("prefills the official MiMo endpoint", () => {
+    expect(MIMO_TTS_DEFAULTS.baseUrl).toBe(MIMO_TTS_BASE_URL);
+    expect(loadTtsConfig().baseUrl).toBe(MIMO_TTS_BASE_URL);
+  });
+
+  it("migrates an empty saved MiMo Base URL to the official endpoint", () => {
+    vi.stubGlobal("localStorage", makeLocalStorage('{"baseUrl":""}'));
+    try {
+      expect(loadTtsConfig().baseUrl).toBe(MIMO_TTS_BASE_URL);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

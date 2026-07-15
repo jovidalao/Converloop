@@ -53,4 +53,24 @@ describe("profileSliceForConversation", () => {
     const slice = profileSliceForConversation(md);
     expect(slice).not.toMatch(/\n{3,}/);
   });
+
+  it("bounds very long profile slices while preserving My notes", () => {
+    const longMd = `${md}
+
+## Recently introduced
+${Array.from({ length: 80 }, (_, i) => `- item ${i}: ${"x".repeat(80)}`).join("\n")}
+
+## My notes
+- Keep this interview goal visible.
+${Array.from({ length: 40 }, (_, i) => `- note ${i}: ${"y".repeat(80)}`).join("\n")}
+`;
+
+    const slice = profileSliceForConversation(longMd, { maxChars: 900 });
+
+    expect(slice.length).toBeLessThanOrEqual(900);
+    expect(slice).toContain("[Profile trimmed for prompt budget]");
+    expect(slice).toContain("## My notes");
+    expect(slice).toContain("Keep this interview goal visible");
+    expect(slice).not.toContain("AI preferences");
+  });
 });

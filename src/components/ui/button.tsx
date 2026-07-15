@@ -19,7 +19,7 @@ const buttonVariants = cva(
           "bg-secondary text-secondary-foreground shadow-minimal-flat hover:bg-accent hover:text-accent-foreground",
         ghost: "text-foreground hover:bg-accent hover:text-foreground",
         link: "text-primary underline-offset-4 hover:underline",
-        // Flat action buttons below chat bubbles (copy / explain / bilingual, etc.).
+        // Flat action buttons below chat bubbles (explain / bilingual, etc.).
         // data-active indicates the toggle is in the expanded/active state.
         action:
           "text-foreground hover:bg-accent data-[active=true]:bg-accent data-[active=true]:text-foreground",

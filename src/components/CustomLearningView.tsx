@@ -28,6 +28,7 @@ import { useConfirm } from "./confirm";
 import { DrillDocumentDialog } from "./DrillDocumentDialog";
 import { DrillIcon } from "./drill-icons";
 import { LearningAgentEditDialog } from "./LearningAgentEditDialog";
+import { lessonDisplay } from "./lesson-display";
 import { type ProviderKind, ProviderStatus } from "./ProviderStatus";
 import { Button } from "./ui/button";
 
@@ -328,87 +329,90 @@ export function CustomLearningView({
           </div>
         ) : (
           <div className="columns-1 gap-3 sm:columns-2 xl:columns-3">
-            {lessons.map((lesson) => (
-              // biome-ignore lint/a11y/useSemanticElements: can't be a <button> — it nests edit/delete action buttons
-              <div
-                key={lesson.id}
-                role="button"
-                tabIndex={0}
-                className="group relative mb-3 flex w-full cursor-pointer break-inside-avoid flex-col rounded-lg border bg-card p-4 text-left transition-colors hover:border-primary/50 hover:bg-accent/40"
-                onClick={() =>
-                  setExpandedLessonId((cur) =>
-                    cur === lesson.id ? null : lesson.id,
-                  )
-                }
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
+            {lessons.map((lesson) => {
+              const display = lessonDisplay(lesson, t);
+              return (
+                // biome-ignore lint/a11y/useSemanticElements: can't be a <button> — it nests edit/delete action buttons
+                <div
+                  key={lesson.id}
+                  role="button"
+                  tabIndex={0}
+                  className="group relative mb-3 flex w-full cursor-pointer break-inside-avoid flex-col rounded-lg border bg-card p-4 text-left transition-colors hover:border-primary/50 hover:bg-accent/40"
+                  onClick={() =>
                     setExpandedLessonId((cur) =>
                       cur === lesson.id ? null : lesson.id,
-                    );
+                    )
                   }
-                }}
-              >
-                <div className="flex items-center gap-2 pr-12">
-                  <BookOpenCheckIcon className="size-4 shrink-0 text-primary" />
-                  <span className="min-w-0 flex-1 truncate font-medium text-foreground">
-                    {lesson.name}
-                  </span>
-                </div>
-                {lesson.description && (
-                  <p className="m-0 mt-1.5 text-ui-body leading-relaxed text-ui-muted">
-                    {lesson.description}
-                  </p>
-                )}
-                {expandedLessonId === lesson.id && (
-                  <div className="mt-3 border-t pt-3">
-                    <p className="m-0 text-ui-caption leading-snug text-ui-muted">
-                      {t("customLearning.previewHint")}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setExpandedLessonId((cur) =>
+                        cur === lesson.id ? null : lesson.id,
+                      );
+                    }
+                  }}
+                >
+                  <div className="flex items-center gap-2 pr-12">
+                    <BookOpenCheckIcon className="size-4 shrink-0 text-primary" />
+                    <span className="min-w-0 flex-1 truncate font-medium text-foreground">
+                      {display.name}
+                    </span>
+                  </div>
+                  {display.description && (
+                    <p className="m-0 mt-1.5 text-ui-body leading-relaxed text-ui-muted">
+                      {display.description}
                     </p>
-                    <Button
-                      type="button"
-                      size="sm"
-                      className="mt-2"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onStartLesson(lesson.id);
-                      }}
-                    >
-                      <BookOpenCheckIcon className="size-3.5" />
-                      {t("customLearning.startLesson")}
-                    </Button>
-                  </div>
-                )}
-                {!lesson.builtIn && (
-                  <div className="absolute top-2.5 right-2.5 flex gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
-                    <button
-                      type="button"
-                      className="rounded-md p-1.5 text-ui-muted hover:bg-accent hover:text-foreground"
-                      title={t("common.edit")}
-                      aria-label={t("common.edit")}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setEditingId(lesson.id);
-                      }}
-                    >
-                      <PencilIcon className="size-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      className="rounded-md p-1.5 text-ui-muted hover:bg-accent hover:text-foreground"
-                      title={t("common.delete")}
-                      aria-label={t("common.delete")}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void removeLesson(lesson);
-                      }}
-                    >
-                      <Trash2Icon className="size-3.5" />
-                    </button>
-                  </div>
-                )}
-              </div>
-            ))}
+                  )}
+                  {expandedLessonId === lesson.id && (
+                    <div className="mt-3 border-t pt-3">
+                      <p className="m-0 text-ui-caption leading-snug text-ui-muted">
+                        {display.intro ?? t("customLearning.previewHint")}
+                      </p>
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="mt-2"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onStartLesson(lesson.id);
+                        }}
+                      >
+                        <BookOpenCheckIcon className="size-3.5" />
+                        {t("customLearning.startLesson")}
+                      </Button>
+                    </div>
+                  )}
+                  {!lesson.builtIn && (
+                    <div className="absolute top-2.5 right-2.5 flex gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+                      <button
+                        type="button"
+                        className="rounded-md p-1.5 text-ui-muted hover:bg-accent hover:text-foreground"
+                        title={t("common.edit")}
+                        aria-label={t("common.edit")}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setEditingId(lesson.id);
+                        }}
+                      >
+                        <PencilIcon className="size-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        className="rounded-md p-1.5 text-ui-muted hover:bg-accent hover:text-foreground"
+                        title={t("common.delete")}
+                        aria-label={t("common.delete")}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void removeLesson(lesson);
+                        }}
+                      >
+                        <Trash2Icon className="size-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
       </div>

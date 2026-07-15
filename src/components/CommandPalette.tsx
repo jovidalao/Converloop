@@ -23,6 +23,7 @@ import { type ConversationMeta, conversationType } from "../db/conversations";
 import type { LearningAgentMeta } from "../db/learning-agents";
 import type { DrillSummary } from "../drills/types";
 import { DrillIcon } from "./drill-icons";
+import { lessonDisplay } from "./lesson-display";
 import { formatRelativeTime } from "./Sidebar";
 
 // Type badge for a past-conversation row, mirroring the sidebar history icons
@@ -137,14 +138,23 @@ export function CommandPalette({
         items: modes,
       });
 
+    // Built-in lesson rows store English seed text; substitute the localized display fields
+    // up front so both search and rendering see the interface-language name.
+    const localizedAgents = learningAgents.map((agent) => {
+      const display = lessonDisplay(agent, t);
+      return agent.name === display.name &&
+        agent.description === display.description
+        ? agent
+        : { ...agent, name: display.name, description: display.description };
+    });
     const agents = (
       q
-        ? learningAgents.filter(
+        ? localizedAgents.filter(
             (a) =>
               a.name.toLowerCase().includes(q) ||
               a.description.toLowerCase().includes(q),
           )
-        : learningAgents
+        : localizedAgents
     ).map((agent): PaletteItem => ({ kind: "start-agent", agent }));
     if (agents.length)
       result.push({ label: t("commandPalette.customLessons"), items: agents });

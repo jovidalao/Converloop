@@ -9,9 +9,13 @@ import {
   type LearningAgentKind,
   type LearningAgentMeta,
   type LearningAgentPackageMeta,
+  listLearningAgentsFromPackage,
   RUNTIME_AGENT_HOOK_VALUES,
 } from "./db/learning-agents";
-import { createLearningProject } from "./db/learning-projects";
+import {
+  createLearningProject,
+  setLearningProjectLessons,
+} from "./db/learning-projects";
 
 const LEGACY_AGENT_PACKAGE_FORMAT = "lang-agent.agent-package";
 const LEGACY_PACKAGE_FORMAT = "lang-agent.package";
@@ -155,6 +159,8 @@ export interface ImportAgentPackageResult {
   runtimeSkillCount: number;
   lessonCount: number;
   courseCount: number;
+  /** Items skipped because the identical item (same package, item id and content) is already installed. */
+  skippedCount: number;
 }
 
 function hookForKind(kind: LearningAgentKind): AgentPackage["agent"]["hook"] {
@@ -163,12 +169,24 @@ function hookForKind(kind: LearningAgentKind): AgentPackage["agent"]["hook"] {
   return null;
 }
 
+/** Clamp a display field to the package schema's length limit so an export always re-imports:
+ *  the create/edit forms don't enforce these limits, and AI-generated descriptions easily exceed
+ *  them — without clamping, exporting such an agent produces a package its own importer rejects. */
+function clip(input: string, max: number): string {
+  const clean = input.trim();
+  if (clean.length <= max) return clean;
+  return `${clean.slice(0, max - 1).trimEnd()}…`;
+}
+
 function slug(input: string): string {
   const clean = input
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
+    .replace(/^-+|-+$/g, "")
+    // Ids embed this slug alongside prefixes/uuids and cap at 160 chars total; keep it short.
+    .slice(0, 64)
+    .replace(/-+$/, "");
   return clean || "package";
 }
 
@@ -303,8 +321,8 @@ export function defaultAgentOutputSchema(
 function itemFromAgent(agent: LearningAgentMeta): SharePackageItem {
   const base = {
     id: agent.packageMeta?.packageItemId ?? slug(agent.name),
-    name: agent.name,
-    description: agent.description,
+    name: clip(agent.name, 80),
+    description: clip(agent.description || agent.name, 240),
     prompt: agent.prompt,
     dataScopes: agent.dataScopes,
     allowedTools: agent.allowedTools,
@@ -328,18 +346,23 @@ function itemFromAgent(agent: LearningAgentMeta): SharePackageItem {
   };
 }
 
-function packageFromAgent(agent: LearningAgentMeta): ShareAgentPackage {
+/** Build the share package for one agent. Exported for round-trip tests; UI code goes through
+ *  exportAgentPackage. The result is re-validated against the import schema so an export can
+ *  never produce a package this app refuses to import back. */
+export function buildAgentSharePackage(
+  agent: LearningAgentMeta,
+): ShareAgentPackage {
   const packageId =
     agent.packageMeta?.packageId ?? `local.${slug(agent.name)}.${agent.id}`;
   const packageVersion = agent.packageMeta?.packageVersion ?? "0.1.0";
-  return {
+  return SharePackageSchema.parse({
     format: PACKAGE_FORMAT,
     version: FORMAT_VERSION,
     package: {
       id: packageId,
       version: packageVersion,
-      name: agent.name,
-      description: agent.description,
+      name: clip(agent.name, 120),
+      description: clip(agent.description || agent.name, 500),
       tags: agent.kind === "lesson" ? ["lesson"] : ["skill", agent.kind],
       targetLanguages: [],
       nativeLanguages: [],
@@ -347,14 +370,14 @@ function packageFromAgent(agent: LearningAgentMeta): ShareAgentPackage {
     },
     compatibility: { schemaVersion: PACKAGE_SCHEMA_VERSION },
     items: [itemFromAgent(agent)],
-  };
+  });
 }
 
 export async function exportAgentPackage(agentId: string): Promise<string> {
   const { getLearningAgent } = await import("./db/learning-agents");
   const agent = await getLearningAgent(agentId);
   if (!agent) throw new Error("Agent not found");
-  return JSON.stringify(packageFromAgent(agent), null, 2);
+  return JSON.stringify(buildAgentSharePackage(agent), null, 2);
 }
 
 function reviewLegacy(raw: string): AgentPackageReview {
@@ -541,6 +564,7 @@ async function importLegacyPackage(
     runtimeSkillCount: 1,
     lessonCount: 0,
     courseCount: 0,
+    skippedCount: 0,
   };
 }
 
@@ -555,10 +579,30 @@ async function importSharePackage(
   let runtimeSkillCount = 0;
   let lessonCount = 0;
   let courseCount = 0;
+  let skippedCount = 0;
   const sourceUrl = opts.sourceUrl ?? parsed.package.homepage ?? null;
+
+  // Re-importing the exact same package text must not silently duplicate agents: a standalone
+  // skill/lesson whose (package id, item id, content hash) triple is already installed is skipped.
+  // Different content under the same ids (a new version, or a re-export after edits) still imports
+  // as a new copy — updating in place could clobber the user's own changes. Course lessons are
+  // exempt: each imported course project owns its lesson rows, so they are always created fresh.
+  const installed = contentHash
+    ? await listLearningAgentsFromPackage(parsed.package.id)
+    : [];
+  const alreadyInstalled = (packageItemId: string) =>
+    installed.some(
+      (agent) =>
+        agent.packageMeta?.packageItemId === packageItemId &&
+        agent.packageMeta?.contentHash === contentHash,
+    );
 
   for (const item of parsed.items) {
     if (item.type === "skill") {
+      if (alreadyInstalled(item.id)) {
+        skippedCount += 1;
+        continue;
+      }
       const id = await createLearningAgent(
         draftFromSkill(item, {
           enabled: opts.enableRuntimeAgents ?? false,
@@ -578,6 +622,10 @@ async function importSharePackage(
     }
 
     if (item.type === "lesson") {
+      if (alreadyInstalled(item.id)) {
+        skippedCount += 1;
+        continue;
+      }
       const id = await createLearningAgent(
         draftFromLesson(item, {
           enabled: opts.enableLessons ?? true,
@@ -611,6 +659,7 @@ async function importSharePackage(
     createdProjectIds.push(projectId);
     courseCount += 1;
 
+    const courseLessonIds: string[] = [];
     for (const lesson of item.lessons) {
       const id = await createLearningAgent(
         draftFromLesson(lesson, {
@@ -626,8 +675,12 @@ async function importSharePackage(
         }),
       );
       createdAgentIds.push(id);
+      courseLessonIds.push(id);
       lessonCount += 1;
     }
+    // Without this link the imported project shows no lesson checklist (progress tracking
+    // works off the project's lesson id list, not off the agents' package metadata).
+    await setLearningProjectLessons(projectId, courseLessonIds);
   }
 
   return {
@@ -636,6 +689,7 @@ async function importSharePackage(
     runtimeSkillCount,
     lessonCount,
     courseCount,
+    skippedCount,
   };
 }
 

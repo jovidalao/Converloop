@@ -16,7 +16,9 @@ import { getLearningAgent } from "../db/learning-agents";
 import {
   getComfortableList,
   getListeningFocusWords,
+  getMasteryKeyHints,
   getReviewDueList,
+  getWeakList,
 } from "../db/mastery";
 import { getProficiencySnapshot } from "../db/proficiency";
 import {
@@ -35,6 +37,7 @@ import { emitAppEvent } from "../lib/app-events";
 import { createHintDeltaGate, splitReplyTrailer } from "../lib/hint-trailer";
 import { logError } from "../lib/log";
 import { rankMasteryItemsForInput } from "../lib/mastery-relevance";
+import { EMPTY_PROFICIENCY_SNAPSHOT } from "../lib/proficiency";
 import { estimateTokens } from "../lib/tokens";
 import { maybeRunMaintainer } from "../profile/maintainer-runner";
 import {
@@ -62,10 +65,12 @@ import {
   resolveDrill,
   type TurnCallbacks,
   type TurnResult,
+  tailTurnsByCountAndChars,
 } from "./shared";
 
 // The tutor only needs enough context to disambiguate the latest utterance; supply this many recent turns. All verbatim turns after the watermark go to the conversation agent.
 const TUTOR_HISTORY_TURNS = 8;
+const TUTOR_HISTORY_CHARS = 3200;
 
 // Off-record slash turn (/btw): answer one standalone question with no chat/lesson history,
 // no review weaving, no correction, and no future context footprint.
@@ -201,41 +206,51 @@ export async function runTurn(
     level: config.level,
   };
 
-  // Shared context (read by both agents), fetched upfront before being fed in. Independent of each other — fetched in parallel to avoid stacking latency and delaying the first token.
+  const shouldGrade = !offRecord && !isPromptMacro;
+  // Reply and tutor context are fetched in parallel, but tutor-only data must not block reply startup.
   // History is scoped to the current conversation (topics do not bleed); weakList / comfortableItems / reviewItems / proficiency come from the global mastery table.
   // Auto-compression: conversation context = rolling summary (older content) + all verbatim turns after the watermark. Falls back to pure verbatim when summary is NULL.
-  const {
-    summaryData,
-    weakListRaw,
-    profileMd,
-    comfortableItemsRaw,
-    reviewItemsRaw,
-    proficiency,
-    keyHints,
-    verbatimTurns,
-  } = await loadTurnContextData(conversationId, config);
+  const summaryPromise = getSummary(conversationId);
+  const profilePromise = readProfile(config);
+  const comfortableItemsPromise = getComfortableList();
+  const reviewItemsPromise = getReviewDueList();
+  const proficiencyPromise = getProficiencySnapshot();
+  const weakListPromise = shouldGrade ? getWeakList() : Promise.resolve([]);
+  const keyHintsPromise = shouldGrade
+    ? getMasteryKeyHints()
+    : Promise.resolve([]);
+  // Session-level modifiers (difficulty/role/next-day from branching); normal conversations get an empty object, which the reply agent naturally ignores.
+  const agentModifiers = parseAgentModifiers(
+    conversation?.agentModifiersJson ?? null,
+  );
+  const summaryData = await summaryPromise;
+  const verbatimTurnsPromise = getTurnsAfterId(
+    conversationId,
+    summaryData.throughId,
+  );
+  // Shared minimal context (needed by BOTH the reply and the tutor): profile + verbatim turns + drill.
+  // Resolving this subset first lets the tutor observer start its quick correction LLM call while the
+  // reply-only loads (comfortable / review / proficiency / listening focus words) keep running in
+  // parallel below — the correction no longer waits for reply-only data it never reads.
+  const drillPromise = resolveDrill(agentModifiers);
+  const [profileMd, verbatimTurns, drill] = await Promise.all([
+    profilePromise,
+    verbatimTurnsPromise,
+    drillPromise,
+  ]);
   const history = formatTurns(verbatimTurns);
   // The conversation agent sees these recent turns as real alternating messages; the string `history` above is still used for mastery-relevance ranking and the tutor.
   const historyTurns = toHistoryTurns(verbatimTurns);
   // The tutor only needs the most recent turns; do not feed all verbatim turns after the watermark into the structured analysis (saves tokens, shortens input).
-  const tutorHistory = formatTurns(verbatimTurns.slice(-TUTOR_HISTORY_TURNS));
+  const tutorHistory = formatTurns(
+    tailTurnsByCountAndChars(
+      verbatimTurns,
+      TUTOR_HISTORY_TURNS,
+      TUTOR_HISTORY_CHARS,
+    ),
+  );
   const previousPartnerReply =
     [...verbatimTurns].reverse().find((turn) => turn.reply.trim())?.reply ?? "";
-  const weakList = rankMasteryItemsForInput(
-    weakListRaw,
-    userInput,
-    tutorHistory,
-  );
-  const reviewItems = rankMasteryItemsForInput(
-    reviewItemsRaw,
-    userInput,
-    history,
-  );
-  const comfortableItems = rankMasteryItemsForInput(
-    comfortableItemsRaw,
-    userInput,
-    history,
-  );
   const profileSlice = profileSliceForConversation(profileMd);
   const conversationPreferences = formatExperiencePreferences(
     profileMd,
@@ -243,13 +258,6 @@ export async function runTurn(
   );
   const tutorPreferences = formatExperiencePreferences(profileMd, "tutor");
   const tutorFlags = correctionPreferenceFlags(profileMd);
-  // Session-level modifiers (difficulty/role/next-day from branching); normal conversations get an empty object, which the reply agent naturally ignores.
-  const agentModifiers = parseAgentModifiers(
-    conversation?.agentModifiersJson ?? null,
-  );
-  // Drill conversations: resolve the drill document (live row preferred, snapshot fallback) and derive
-  // the per-turn behavior from its enums — interaction (say mechanics), grading, mastery, hints, feed.
-  const drill = await resolveDrill(agentModifiers);
   const isSayDrill = drill?.def.interaction === "say-hidden";
   // Say drills with standard-answer grading: the target sentence is the one the prior AI turn presented
   // (the last verbatim reply). Hand it to the tutor so grading is a comparison, not free-form correction.
@@ -260,35 +268,47 @@ export async function runTurn(
         ).sentence || undefined
       : undefined;
   // feed: listening-words — load the listening-weak words so the reply agent can weave them into upcoming sentences.
-  const dictationFocusWords =
+  // Reply-only: kicked off now (drill is known) but awaited below, after the tutor observer has already started.
+  const dictationFocusWordsPromise =
     drill?.def.feed === "listening-words"
-      ? await getListeningFocusWords()
-      : undefined;
+      ? getListeningFocusWords()
+      : Promise.resolve<string[] | undefined>(undefined);
   // In-band input hint: the reply agent appends a private [[HINT]] trailer that becomes
   // the input-box hint (full context, no extra call). Drills opt in via hints: on (all
   // built-ins keep it off); also gated by the user's auto-hints setting.
   const wantsInlineHint =
     (drill ? drill.def.hints === "on" : true) && config.inputHintsAuto;
-  // Drills with snapshotted target items (setup: review-items): the items go to the FRONT of the tutor's weak list,
-  // so it reuses exactly these keys and its "correct" signals land on them (dropUntrackedCorrects keeps corrects only for listed keys).
-  const drillItems = drill?.params.items ?? [];
-  const weakListWithDrill =
-    drillItems.length > 0
-      ? [
-          ...drillItems.map((item) => ({
-            key: item.key,
-            label: item.label,
-            type: item.type,
-            status: "struggling",
-            example: item.example,
-            notes: item.notes,
-          })),
-          ...weakList.filter(
-            (w) => !drillItems.some((item) => item.key === w.key),
-          ),
-        ]
-      : weakList;
-
+  const tutorMemoryContext = Promise.all([
+    weakListPromise,
+    keyHintsPromise,
+  ]).then(([weakListRaw, keyHints]) => {
+    const weakList = rankMasteryItemsForInput(
+      weakListRaw,
+      userInput,
+      tutorHistory,
+    );
+    // Drills with snapshotted target items (setup: review-items): the items go to the FRONT of the tutor's weak list,
+    // so it reuses exactly these keys and its "correct" signals land on them (dropUntrackedCorrects keeps corrects only for listed keys).
+    const drillItems = drill?.params.items ?? [];
+    const weakListWithDrill =
+      drillItems.length > 0
+        ? [
+            ...drillItems.map((item) => ({
+              key: item.key,
+              label: item.label,
+              type: item.type,
+              status: "struggling",
+              example: item.example,
+              notes: item.notes,
+            })),
+            ...weakList.filter(
+              (w) => !drillItems.some((item) => item.key === w.key),
+            ),
+          ]
+        : weakList;
+    return { weakList: weakListWithDrill, keyHints };
+  });
+  void tutorMemoryContext.catch(() => {});
   // Reuse the turnId generated during optimistic rendering on the frontend (if provided): gives the UI bubble and the persisted DB row the same id,
   // so "start from here" (truncate by id) and "regenerate" (locate by id) can target this turn even before a refresh.
   const id = turnId ?? crypto.randomUUID();
@@ -301,6 +321,9 @@ export async function runTurn(
   });
   void turnPersisted.catch(() => {}); // observers also catch; this is a safety net to prevent unhandled rejection
 
+  // Reply-only fields start as placeholders so the tutor observer can be dispatched NOW, before the
+  // reply-only loads finish. The tutor's quick pass reads none of them; it copies what it needs
+  // synchronously before its first await, so overwriting them below (before dispatchReply) is safe.
   const ctx: PracticeContext = {
     kind: "practice",
     provider,
@@ -319,15 +342,16 @@ export async function runTurn(
     historyTurns,
     tutorHistory,
     previousPartnerReply,
-    weakList: weakListWithDrill,
-    keyHints,
-    comfortableItems,
-    reviewItems,
-    proficiency,
+    weakList: [],
+    keyHints: [],
+    tutorMemoryContext,
+    comfortableItems: [],
+    reviewItems: [],
+    proficiency: EMPTY_PROFICIENCY_SNAPSHOT,
     agentModifiers,
     drill,
     dictationStandardAnswer,
-    dictationFocusWords,
+    dictationFocusWords: undefined,
     sayDrillReplayCount: opts.replayCount,
     redoTurn: opts.redo,
     includeHintTrailer: wantsInlineHint,
@@ -335,8 +359,40 @@ export async function runTurn(
     turnPersisted,
   };
 
-  // Reply ∥ observer triggered in parallel. Observers are fire-and-forget; they wait for turnPersisted themselves before running accounting.
-  // Off-record turns are not corrected: do not dispatch observers; instead tell the UI immediately that this turn has no correction (clears the "analyzing" state).
+  // Dispatch the tutor observer NOW so its quick correction LLM call overlaps with the reply-only loads below.
+  // Observers are fire-and-forget; they wait for turnPersisted themselves before running accounting.
+  // Off-record / prompt-macro turns are not graded (the former is a side question, the latter an app directive):
+  // do not dispatch observers; instead tell the UI immediately that this turn has no correction (clears the "analyzing" state).
+  if (offRecord || isPromptMacro) cb.onAnalysis(null);
+  else dispatchObservers(ctx);
+
+  // Reply-only loads: comfortable / review / proficiency / listening focus words. Needed to build the conversation
+  // prompt; awaited here (they were kicked off above) and ranked against this turn's input + history, then written
+  // back onto ctx before the reply producer reads them.
+  const [
+    comfortableItemsRaw,
+    reviewItemsRaw,
+    proficiency,
+    dictationFocusWords,
+  ] = await Promise.all([
+    comfortableItemsPromise,
+    reviewItemsPromise,
+    proficiencyPromise,
+    dictationFocusWordsPromise,
+  ]);
+  ctx.comfortableItems = rankMasteryItemsForInput(
+    comfortableItemsRaw,
+    userInput,
+    history,
+  );
+  ctx.reviewItems = rankMasteryItemsForInput(
+    reviewItemsRaw,
+    userInput,
+    history,
+  );
+  ctx.proficiency = proficiency;
+  ctx.dictationFocusWords = dictationFocusWords;
+
   // The reply is abortable (stop generating): on abort it resolves with the partial streamed so far, which is then persisted normally.
   // The delta gate keeps the private [[HINT]] trailer (and a chunk-split marker) out of the live display.
   const replyPromise = runAbortableStream(
@@ -344,9 +400,6 @@ export async function runTurn(
     createHintDeltaGate(cb.onReplyDelta),
     opts.signal,
   );
-  // Neither off-record nor prompt-macro turns are graded: the former is a side question, the latter an app directive.
-  if (offRecord || isPromptMacro) cb.onAnalysis(null);
-  else dispatchObservers(ctx);
 
   let rawReply: string;
   try {
@@ -397,7 +450,11 @@ export async function runTurn(
   if (!offRecord) {
     void maybeCompressConversation(
       conversationId,
-      estimateNonHistoryTokens(profileSlice, comfortableItems, reviewItems),
+      estimateNonHistoryTokens(
+        profileSlice,
+        ctx.comfortableItems,
+        ctx.reviewItems,
+      ),
     );
   }
 
@@ -455,7 +512,13 @@ export async function retryTurnAnalysis(
       ? verbatimTurns.slice(0, targetIndex)
       : verbatimTurns.filter((turn) => turn.createdAt < target.createdAt);
   const history = formatTurns(contextTurns);
-  const tutorHistory = formatTurns(contextTurns.slice(-TUTOR_HISTORY_TURNS));
+  const tutorHistory = formatTurns(
+    tailTurnsByCountAndChars(
+      contextTurns,
+      TUTOR_HISTORY_TURNS,
+      TUTOR_HISTORY_CHARS,
+    ),
+  );
   const previousPartnerReply =
     [...contextTurns].reverse().find((turn) => turn.reply.trim())?.reply ?? "";
   const weakList = rankMasteryItemsForInput(

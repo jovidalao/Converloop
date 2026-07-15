@@ -172,7 +172,7 @@ interface ChatViewProps {
   onOpenCommandSettings?: () => void;
   /** Opens the settings section for a provider summary item on the new-chat start page (LLM / TTS / STT). */
   onOpenProviderSettings?: (kind: ProviderKind) => void;
-  /** Small-window mode: strip to bare chat — message bubbles + copy + composer; hide explain/speak/corrections/badges/slash menu. */
+  /** Small-window mode: strip to bare chat — message bubbles + composer; hide explain/speak/corrections/badges/slash menu. */
   compact?: boolean;
 }
 
@@ -1393,6 +1393,7 @@ export function ChatView({
       normalizeAutoSpeakIntervalSeconds(ttsCfgAtSend.autoSpeakIntervalSeconds) *
       1000;
     let autoSpeakCancelled = false;
+    let naturalAutoSpeakQueued = false;
     let resolveReplyAutoSpeak: (() => void) | null = null;
     const replyAutoSpeakDone =
       autoSpeakReply && autoSpeakNatural
@@ -1409,6 +1410,8 @@ export function ChatView({
       if (!autoSpeakNatural) return;
       const natural = idiomaticAutoSpeakText(analysis);
       if (!natural) return;
+      if (naturalAutoSpeakQueued) return;
+      naturalAutoSpeakQueued = true;
       void (async () => {
         if (autoSpeakReply) {
           await replyAutoSpeakDone;
@@ -1456,6 +1459,13 @@ export function ChatView({
               analysisDiagnostic: opts?.diagnostic ?? null,
             });
             speakNatural(a);
+          },
+          // Progressive fast-correction partials: show the diff the moment the corrected
+          // sentence is available, before the full quick/memory passes finish. Display-only
+          // (no auto-speak, no error/diagnostic) — the final onAnalysis is still authoritative.
+          onPartialAnalysis: (a) => {
+            if (turnGenRef.current !== turnGen) return;
+            patchTurn(turnId, { analysis: a, analysisPending: false });
           },
         },
         turnId,
@@ -2157,7 +2167,10 @@ export function ChatView({
               <ThinkingIndicator className="self-stretch py-0.5" />
             )}
           {streamingVisible.trim().length >= 2 && (
-            <div className="self-stretch py-0.5 text-ui-secondary">
+            <div
+              className="self-stretch py-0.5 text-ui-secondary"
+              data-selectable-context
+            >
               <Markdown>{streamingVisible}</Markdown>
             </div>
           )}

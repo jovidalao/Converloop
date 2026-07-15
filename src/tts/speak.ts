@@ -6,6 +6,7 @@ import {
   getMimoTtsApiKey,
   loadTtsConfig,
   MissingTtsApiKeyError,
+  resolveMimoVoice,
 } from "./config";
 import { synthesizeEdge } from "./edge";
 import { synthesizeMimo } from "./mimo";
@@ -65,7 +66,7 @@ export async function speakText(
         apiKey,
         baseUrl: cfg.baseUrl,
         model: cfg.model,
-        voice: cfg.voice,
+        voice: resolveMimoVoice(cfg.voice),
         stylePrompt: cfg.stylePrompt,
         text: trimmed,
       });

@@ -240,7 +240,15 @@ export function consumeAnthropicSseLines(
         type?: string;
         message?: { usage?: AnthropicUsage };
         usage?: AnthropicUsage;
-        delta?: { type?: string; text?: string; stop_reason?: string | null };
+        delta?: {
+          type?: string;
+          text?: string;
+          stop_reason?: string | null;
+          // Tool-use structured output streams the tool input as partial JSON fragments;
+          // accumulating them lets `stream` return the same JSON `generate` would, and
+          // lets callers (the fast correction tutor) parse progressive partials.
+          partial_json?: string;
+        };
       };
       if (
         json.type === "content_block_delta" &&
@@ -250,6 +258,15 @@ export function consumeAnthropicSseLines(
         if (text) {
           acc += text;
           onDelta(text);
+        }
+      } else if (
+        json.type === "content_block_delta" &&
+        json.delta?.type === "input_json_delta"
+      ) {
+        const fragment = json.delta.partial_json ?? "";
+        if (fragment) {
+          acc += fragment;
+          onDelta(fragment);
         }
       }
       // message_start carries input_tokens (+ cache buckets); message_delta carries the final output_tokens.

@@ -3,11 +3,11 @@ import { getSecret } from "../keychain";
 import { languageToBcp47 } from "../lib/language";
 
 export const MIMO_TTS_KEY_ACCOUNT = "mimo_tts_api_key";
+export const MIMO_TTS_BASE_URL = "https://api.xiaomimimo.com/v1";
 
 export const MIMO_TTS_DEFAULTS = {
-  // MiMo TTS has no canonical public endpoint; the user supplies their own
-  // OpenAI-compatible gateway in Settings → Text-to-Speech.
-  baseUrl: "",
+  // Official MiMo OpenAI-compatible endpoint.
+  baseUrl: MIMO_TTS_BASE_URL,
   model: "mimo-v2.5-tts",
   voice: "Chloe",
   stylePrompt:
@@ -25,6 +25,10 @@ export const MIMO_VOICES: { id: string; label: string }[] = [
   { id: "Milo", label: "Milo (English · Male)" },
   { id: "Dean", label: "Dean (English · Male)" },
 ];
+
+export function resolveMimoVoice(voice: string): string {
+  return voice === "mimo_default" ? MIMO_TTS_DEFAULTS.voice : voice;
+}
 
 // Free Microsoft Edge "Read Aloud": no API key; synthesis goes through the Rust WebSocket (edge_tts_synthesize).
 // The default voice is the "auto" sentinel — it follows the learning language (see resolveEdgeVoice), so a
@@ -167,7 +171,7 @@ export function normalizeAutoSpeakIntervalSeconds(value: unknown): number {
 }
 
 // Edge is the out-of-the-box default: free and keyless, so autoSpeak works on a
-// fresh install. MiMo needs a key plus a user-supplied gateway URL.
+// fresh install. MiMo needs a key; its official endpoint is prefilled.
 const DEFAULT_TTS_CONFIG: TtsConfig = {
   ttsProvider: "edge",
   baseUrl: MIMO_TTS_DEFAULTS.baseUrl,
@@ -193,6 +197,7 @@ export function loadTtsConfig(): TtsConfig {
     // Migrate the former hardcoded default to the "auto" sentinel so existing installs start following the
     // learning language. English still resolves to Emma, so this only changes behavior for other targets.
     if (cfg.edgeVoice === EDGE_FALLBACK_VOICE) cfg.edgeVoice = EDGE_AUTO_VOICE;
+    if (!cfg.baseUrl.trim()) cfg.baseUrl = MIMO_TTS_DEFAULTS.baseUrl;
     cfg.autoSpeakIntervalSeconds = normalizeAutoSpeakIntervalSeconds(
       cfg.autoSpeakIntervalSeconds,
     );

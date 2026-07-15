@@ -278,7 +278,7 @@ export function InlineCorrection({
   // Developer diagnostic for a degraded correction (failure chain, raw output
   // previews). Rendered behind a collapsed toggle — never as the error line.
   diagnostic?: string | null;
-  // Other actions rendered earlier on the same row (copy / play), to the left of
+  // Other actions rendered earlier on the same row (play, redo, edit), to the left of
   // the toggle buttons.
   leading?: ReactNode;
   activePanelId: string | null;
@@ -325,7 +325,9 @@ export function InlineCorrection({
     !natural &&
     !showProse &&
     !error;
-  const showRetry = !!onRetry && !pending && !analysis && !showProse;
+  const showDiagnosticRetry = !!onRetry && !pending && !!diagnostic?.trim();
+  const showRetry =
+    !!onRetry && !pending && !analysis && !showProse && !showDiagnosticRetry;
   const showUnavailableRetry = showRetry && showFallback && !analysis;
 
   return (
@@ -351,7 +353,20 @@ export function InlineCorrection({
             {analysis?.highlight?.trim() || t("corrections.correct")}
           </span>
         )}
-        {showUnavailableRetry ? (
+        {showDiagnosticRetry ? (
+          <Button
+            type="button"
+            variant="action"
+            size="action"
+            className="gap-1 px-1.5 py-1 text-ui-caption"
+            title={t("corrections.retry")}
+            aria-label={t("corrections.retry")}
+            onClick={onRetry}
+          >
+            <RefreshCwIcon className="size-3.5" />
+            <span>{t("corrections.retry")}</span>
+          </Button>
+        ) : showUnavailableRetry ? (
           <Button
             type="button"
             variant="action"

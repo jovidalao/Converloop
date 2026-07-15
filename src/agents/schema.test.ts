@@ -8,6 +8,7 @@ import {
   MasteryUpdate,
   TutorAnalysis,
   tutorJsonSchema,
+  tutorMemoryJsonSchema,
 } from "./schema";
 
 // Simulated LLM structured output for a real erroneous sentence:
@@ -122,5 +123,19 @@ describe("tutorJsonSchema", () => {
     expect((schema as any).properties).toHaveProperty("issues");
     expect((schema as any).properties).not.toHaveProperty("expression_gap");
     expect((schema as any).required).not.toContain("expression_gap");
+  });
+});
+
+describe("tutorMemoryJsonSchema", () => {
+  it("keeps the background memory pass schema small and key-focused", () => {
+    const { name, schema } = tutorMemoryJsonSchema(false);
+    expect(name).toBe("TutorMemoryKeying");
+    const props = (schema as any).properties;
+    expect(props).toHaveProperty("issue_keys");
+    expect(props).toHaveProperty("mastery_updates");
+    expect(props).not.toHaveProperty("corrected");
+    expect(props).not.toHaveProperty("natural");
+    expect(props).not.toHaveProperty("issues");
+    expect(props).not.toHaveProperty("expression_gap");
   });
 });

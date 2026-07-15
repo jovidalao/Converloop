@@ -1,6 +1,7 @@
 import type { Issue, TutorAnalysis } from "../agents/schema";
 import type { ReviewItem } from "../db/mastery";
 import { isIsolatedDrillKey } from "../db/mastery";
+import { isTemporaryTutorKey } from "../db/mastery-logic";
 import type { ChatTurn } from "../db/turns";
 
 // The coach panel shows one adaptive "focus" — the single most useful thing about
@@ -66,6 +67,7 @@ export interface CoachFocusResult {
 function topIssue(issues: Issue[]): Issue | null {
   let best: Issue | null = null;
   for (const issue of issues) {
+    if (isTemporaryTutorKey(issue.mastery_key)) continue;
     if (!best || SEVERITY_RANK[issue.severity] > SEVERITY_RANK[best.severity]) {
       best = issue;
     }
@@ -106,7 +108,13 @@ function recurringFocus(graded: ChatTurn[]): CoachFocus | null {
     const seenInTurn = new Set<string>();
     for (const issue of turn.analysis?.issues ?? []) {
       const key = issue.mastery_key;
-      if (!key || isIsolatedDrillKey(key) || seenInTurn.has(key)) continue;
+      if (
+        !key ||
+        isIsolatedDrillKey(key) ||
+        isTemporaryTutorKey(key) ||
+        seenInTurn.has(key)
+      )
+        continue;
       seenInTurn.add(key);
       const prev = counts.get(key);
       if (prev) {
@@ -155,7 +163,11 @@ function pickFocus(graded: ChatTurn[]): CoachFocus {
   // 1. A fresh expression gap (the learner literally couldn't say something) is
   // the most urgent thing to resolve.
   const gap = a.expression_gap;
-  if (gap?.original.trim() && gap.target_expression.trim()) {
+  if (
+    gap?.original.trim() &&
+    gap.target_expression.trim() &&
+    !isTemporaryTutorKey(gap.mastery_key)
+  ) {
     return {
       kind: "gap",
       turnId: latest.id,

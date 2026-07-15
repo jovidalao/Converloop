@@ -99,6 +99,12 @@ export function tailTurnsByChars<
   return turns.slice(start);
 }
 
+export function tailTurnsByCountAndChars<
+  T extends { userInput: string; reply: string },
+>(turns: T[], maxTurns: number, charBudget: number): T[] {
+  return tailTurnsByChars(turns, charBudget).slice(-maxTurns);
+}
+
 // Shared per-turn data fetching for runTurn and startDerivedConversation: summary + global mastery table + profile,
 // fetched once in parallel (all independent, avoids stacking latency). Per-caller rankMasteryItemsForInput
 // (whose query/context differs between hot path and derived opening) is handled by each caller.

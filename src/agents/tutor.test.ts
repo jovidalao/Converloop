@@ -4,7 +4,12 @@ import type {
   GenerateOptions,
   ModelProvider,
 } from "../providers/types";
-import { analyze, type TutorContext } from "./tutor";
+import {
+  analyze,
+  analyzeMemory,
+  quickAnalyze,
+  type TutorContext,
+} from "./tutor";
 
 const ctx: TutorContext = {
   nativeLanguage: "Chinese",
@@ -31,13 +36,18 @@ function stubProvider(
   generate: (opts: GenerateOptions, call: number) => string,
 ): ModelProvider {
   let calls = 0;
+  const g = async (opts: GenerateOptions) => {
+    calls += 1;
+    return generate(opts, calls);
+  };
   return {
-    async generate(opts) {
-      calls += 1;
-      return generate(opts, calls);
-    },
-    async stream() {
-      throw new Error("not used");
+    generate: g,
+    // quickAnalyze now streams; tests that don't care about progressive partials just need
+    // stream to deliver the same full text generate would, as a single delta.
+    async stream(opts, onDelta) {
+      const text = await g(opts);
+      if (text) onDelta(text);
+      return text;
     },
   };
 }
@@ -64,6 +74,170 @@ const validAnalysis = JSON.stringify({
 });
 
 describe("analyze", () => {
+  it("fast correction uses a compact schema without mastery bookkeeping", async () => {
+    const calls: GenerateOptions[] = [];
+    const provider = stubProvider((opts) => {
+      calls.push(opts);
+      return JSON.stringify({
+        is_correct: false,
+        corrected: "I went home yesterday.",
+        natural: "I went home yesterday.",
+        issues: [
+          {
+            category: "grammar",
+            span_original: "go",
+            span_corrected: "went",
+            explanation: "这里说的是昨天发生的事，要用过去式 went。",
+            severity: "moderate",
+          },
+        ],
+        highlight: null,
+      });
+    });
+
+    const result = await quickAnalyze(provider, ctx);
+
+    expect(result.analysis?.corrected).toBe("I went home yesterday.");
+    expect(result.analysis?.issues[0].mastery_key).toMatch(/^quick:/);
+    expect(result.analysis?.mastery_updates).toEqual([]);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].meta?.label).toBe("tutor_fast");
+    expect(calls[0].maxTokens).toBe(1200);
+    const props = (calls[0].jsonSchema?.schema as any).properties;
+    expect(props).not.toHaveProperty("mastery_updates");
+    expect(props).not.toHaveProperty("expression_gap");
+  });
+
+  it("streams progressive partials as the fast-correction JSON arrives", async () => {
+    const full = JSON.stringify({
+      is_correct: false,
+      corrected: "I went home yesterday.",
+      natural: "I went home yesterday.",
+      issues: [
+        {
+          category: "grammar",
+          span_original: "go",
+          span_corrected: "went",
+          explanation: "这里说的是昨天发生的事，要用过去式 went。",
+          severity: "moderate",
+        },
+      ],
+      highlight: null,
+    });
+    // Split so `corrected` completes in chunk 1 but `issues` only closes in chunk 2.
+    const splitAt = full.indexOf('"issues"');
+    const chunk1 = full.slice(0, splitAt);
+    const chunk2 = full.slice(splitAt);
+    const streamingProvider: ModelProvider = {
+      async generate() {
+        return full;
+      },
+      async stream(_opts, onDelta) {
+        onDelta(chunk1);
+        onDelta(chunk2);
+        return full;
+      },
+    };
+
+    const partials: string[] = [];
+    const result = await quickAnalyze(streamingProvider, ctx, (a) =>
+      partials.push(a.corrected),
+    );
+
+    expect(result.analysis?.corrected).toBe("I went home yesterday.");
+    // A partial carrying the corrected sentence arrived before the stream finished.
+    expect(partials.length).toBeGreaterThanOrEqual(1);
+    expect(partials[0]).toBe("I went home yesterday.");
+  });
+
+  it("does not emit a partial before the corrected sentence is complete", async () => {
+    const streamingProvider: ModelProvider = {
+      async generate() {
+        return JSON.stringify({
+          is_correct: true,
+          corrected: "ok",
+          natural: "ok",
+          issues: [],
+          highlight: null,
+        });
+      },
+      async stream(_opts, onDelta) {
+        // Only the opening brace + an incomplete key so far — no complete `corrected` yet.
+        onDelta('{"is_correct":tru');
+        return JSON.stringify({
+          is_correct: true,
+          corrected: "ok",
+          natural: "ok",
+          issues: [],
+          highlight: null,
+        });
+      },
+    };
+
+    let partialCalls = 0;
+    await quickAnalyze(streamingProvider, ctx, () => {
+      partialCalls += 1;
+    });
+    expect(partialCalls).toBe(0);
+  });
+
+  it("background memory keying reuses the fast correction instead of redoing visible feedback", async () => {
+    const quickProvider = stubProvider(() =>
+      JSON.stringify({
+        is_correct: false,
+        corrected: "I went home yesterday.",
+        natural: "I went home yesterday.",
+        issues: [
+          {
+            category: "grammar",
+            span_original: "go",
+            span_corrected: "went",
+            explanation: "这里说的是昨天发生的事，要用过去式 went。",
+            severity: "moderate",
+          },
+        ],
+        highlight: null,
+      }),
+    );
+    const quick = await quickAnalyze(quickProvider, ctx);
+    expect(quick.analysis?.issues[0].mastery_key).toMatch(/^quick:/);
+
+    const calls: GenerateOptions[] = [];
+    const memoryProvider = stubProvider((opts) => {
+      calls.push(opts);
+      return JSON.stringify({
+        issue_keys: [
+          {
+            issue_index: 0,
+            mastery_key: "grammar:past_tense",
+            mastery_label: "Simple past tense",
+            mastery_type: "grammar",
+          },
+        ],
+        mastery_updates: [],
+      });
+    });
+
+    const result = await analyzeMemory(memoryProvider, ctx, quick.analysis!);
+
+    expect(result.analysis?.corrected).toBe("I went home yesterday.");
+    expect(result.analysis?.natural).toBe("I went home yesterday.");
+    expect(result.analysis?.issues[0]).toMatchObject({
+      span_original: "go",
+      span_corrected: "went",
+      mastery_key: "grammar:past_tense",
+      mastery_label: "Simple past tense",
+      mastery_type: "grammar",
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].meta?.label).toBe("tutor_memory");
+    const props = (calls[0].jsonSchema?.schema as any).properties;
+    expect(props).toHaveProperty("issue_keys");
+    expect(props).toHaveProperty("mastery_updates");
+    expect(props).not.toHaveProperty("corrected");
+    expect(props).not.toHaveProperty("natural");
+  });
+
   it("passes the previous partner reply as explicit context for natural rewrites", async () => {
     let firstCall: GenerateOptions | undefined;
     const provider = stubProvider((opts) => {
@@ -254,9 +428,38 @@ describe("analyze", () => {
 
     expect(result.analysis?.corrected).toBe("I went home yesterday.");
     expect(calls).toHaveLength(2);
-    expect(calls[0].maxTokens).toBe(4096);
-    expect(calls[1].maxTokens).toBe(8192);
+    expect(calls[0].maxTokens).toBe(32768);
+    expect(calls[1].maxTokens).toBe(65536);
     expect(calls[1].jsonSchema?.name).toBe("TutorAnalysis");
+  });
+
+  it("retries with a larger token budget when visible JSON is truncated", async () => {
+    const length: FinishReason = {
+      kind: "length",
+      raw: "length",
+      provider: "openai",
+    };
+    const calls: GenerateOptions[] = [];
+    const provider: ModelProvider = {
+      async generate(opts) {
+        calls.push(opts);
+        if (calls.length === 1) {
+          opts.onFinish?.(length);
+          return '{"is_correct":false,"corrected":"I went';
+        }
+        return validAnalysis;
+      },
+      async stream() {
+        throw new Error("not used");
+      },
+    };
+
+    const result = await analyze(provider, ctx);
+
+    expect(result.analysis?.corrected).toBe("I went home yesterday.");
+    expect(calls).toHaveLength(2);
+    expect(calls[0].maxTokens).toBe(32768);
+    expect(calls[1].maxTokens).toBe(65536);
   });
 
   it("surfaces the provider finish reason in the failure diagnostic", async () => {

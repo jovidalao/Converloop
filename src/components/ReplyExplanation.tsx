@@ -19,7 +19,7 @@ import { Spinner } from "./ui/spinner";
 // to what the user has mastered. Generated content stays inside the component
 // (transient, not persisted), while expanded/collapsed state is coordinated by
 // ChatView so only one chat panel is open at a time. `actions`: other actions
-// rendered earlier on the same row (copy / pronounce).
+// rendered earlier on the same row (pronounce, regenerate, transformers).
 export function ReplyExplanation({
   panelId,
   activePanelId,
@@ -118,7 +118,7 @@ export function ReplyExplanation({
 
   const expanded = open && (explanation || error);
   // When "Reply explanation" is removed (hidden), only the explain button is
-  // hidden; copy / read-aloud / bilingual and other actions stay as usual.
+  // hidden; read-aloud / bilingual and other actions stay as usual.
   const explainHidden =
     isAgentHidden("builtin:transformer:explain") || hideExplain;
   const explainTitle = shortcutLabel

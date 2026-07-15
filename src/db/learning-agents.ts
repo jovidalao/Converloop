@@ -1,4 +1,4 @@
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull } from "drizzle-orm";
 import { db } from "./client";
 import { type LearningAgent, learningAgent } from "./schema";
 
@@ -354,6 +354,19 @@ Prioritize practical phrasing over abstract grammar terms. If there are no expre
   },
 ];
 
+/** Seed display fields of each built-in lesson, keyed by id. The UI localizes a built-in row's
+ *  name/description only while the field still matches its seed (i.e. the user never renamed it),
+ *  so a user edit always wins over the translation. */
+export const BUILTIN_LESSON_SEED_DISPLAY: Record<
+  string,
+  { name: string; description: string }
+> = Object.fromEntries(
+  BUILT_INS.map((item) => [
+    item.id,
+    { name: item.name, description: item.description },
+  ]),
+);
+
 function parseScopes(json: string): LearningDataScope[] {
   try {
     const raw = JSON.parse(json) as unknown;
@@ -681,6 +694,20 @@ export async function listRuntimeLearningAgents(): Promise<
         a.kind === "action" ||
         a.kind === "reply_transformer",
     );
+}
+
+/** All agents previously installed from the given package (any kind), for import-time
+ *  duplicate detection. */
+export async function listLearningAgentsFromPackage(
+  packageId: string,
+): Promise<LearningAgentMeta[]> {
+  const rows = await db
+    .select()
+    .from(learningAgent)
+    .where(isNotNull(learningAgent.packageMetaJson));
+  return rows
+    .map(hydrate)
+    .filter((agent) => agent.packageMeta?.packageId === packageId);
 }
 
 export async function setLearningAgentEnabled(

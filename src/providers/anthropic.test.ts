@@ -263,4 +263,23 @@ describe("anthropic stream usage", () => {
     );
     expect(r.usage).toBeUndefined();
   });
+
+  it("accumulates tool-use input_json_delta fragments so structured streaming works", () => {
+    const lines = [
+      'data: {"type":"content_block_start","content_block":{"type":"tool_use","name":"TutorAnalysis"}}',
+      'data: {"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":"{\\"is_correct\\":false,\\"corre"}}',
+      'data: {"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":"cted\\":\\"I went home.\\"}"}}',
+      'data: {"type":"content_block_stop"}',
+    ];
+    const out: string[] = [];
+    const r = consumeAnthropicSseLines(lines, (d) => out.push(d));
+    const assembled = out.join("");
+    // The two partial_json fragments concatenate into a complete JSON object string,
+    // matching what extractAnthropicContent would return for a non-streamed tool_use.
+    expect(JSON.parse(assembled)).toEqual({
+      is_correct: false,
+      corrected: "I went home.",
+    });
+    expect(r.text).toBe(assembled);
+  });
 });

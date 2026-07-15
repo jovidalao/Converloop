@@ -99,6 +99,10 @@ export interface ConversationCallbacks {
       diagnostic?: string;
     },
   ) => void;
+  /** Progressive fast-correction partials streamed before the complete quick analysis is ready.
+   *  Display-only: updates the user bubble's diff early. Never recorded into mastery (the final
+   *  onAnalysis after the memory pass is the source of truth for bookkeeping). Optional. */
+  onPartialAnalysis?: (analysis: TutorAnalysis) => void;
 }
 
 // Shared context for both conversation kinds. All DB queries are resolved in the orchestrator and passed in; agents only read, never query.
@@ -134,6 +138,12 @@ export interface PracticeContext extends BaseContext {
   previousPartnerReply?: string;
   weakList: WeakItem[];
   keyHints: MasteryKeyHint[];
+  /** Full Tutor bookkeeping context. The visible fast correction can run before
+   *  this resolves; the background memory pass awaits it for stable keys. */
+  tutorMemoryContext?: Promise<{
+    weakList: WeakItem[];
+    keyHints: MasteryKeyHint[];
+  }>;
   comfortableItems: ComfortableItem[];
   reviewItems: ReviewItem[];
   proficiency: ProficiencySnapshot;

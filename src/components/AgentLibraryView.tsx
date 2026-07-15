@@ -967,11 +967,14 @@ export function AgentLibraryView({
         enableLessons: true,
       });
       refreshList();
+      const summary = t("agentLibrary.importedPackage", {
+        skills: String(result.runtimeSkillCount),
+        lessons: String(result.lessonCount),
+      });
       setMessage(
-        t("agentLibrary.importedPackage", {
-          skills: String(result.runtimeSkillCount),
-          lessons: String(result.lessonCount),
-        }),
+        result.skippedCount > 0
+          ? `${summary} ${t("agentLibrary.importedPackageSkipped", { n: result.skippedCount })}`
+          : summary,
       );
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));

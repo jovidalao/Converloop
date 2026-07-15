@@ -1,9 +1,10 @@
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   CheckCircle2Icon,
   GraduationCapIcon,
   RotateCcwIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { type MouseEvent, useState } from "react";
 import { type Locale, UI_LOCALES, useTranslation } from "@/i18n";
 import {
   type AppConfig,
@@ -49,6 +50,7 @@ import { Switch } from "./ui/switch";
 
 const CUSTOM_MODEL_VALUE = "__custom_model__";
 const LLM_TEST_TIMEOUT_MS = 20_000;
+const CUSTOM_BASE_URL_PROVIDER: ProviderType = "openai";
 
 function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
@@ -89,6 +91,13 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [customModel, setCustomModel] = useState(false);
+
+  function startWindowDrag(e: MouseEvent<HTMLElement>) {
+    if (e.button !== 0) return;
+    if (e.detail > 1) return;
+    if (!("__TAURI_INTERNALS__" in window)) return;
+    void getCurrentWindow().startDragging();
+  }
 
   function update<K extends "nativeLanguage" | "targetLanguage" | "level">(
     key: K,
@@ -226,6 +235,7 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
   const preset = PROVIDER_PRESETS[providerType];
   const oauth = isOAuthProvider(providerType);
   const entry = cfg.providers[providerType];
+  const canEditBaseUrl = providerType === CUSTOM_BASE_URL_PROVIDER;
   const modelOptions = oauth
     ? preset.models
     : providerModels(providerType, entry);
@@ -237,289 +247,317 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
 
   return (
     <div
-      className="fixed inset-0 z-[200] flex items-center justify-center overflow-y-auto bg-background py-10"
+      className="fixed inset-0 z-[200] overflow-y-auto bg-background"
       data-app-portal-root
     >
-      <div className="flex w-full max-w-2xl flex-col gap-6 px-8">
-        <div className="flex flex-col items-center gap-2 text-center">
-          <span className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
-            <GraduationCapIcon className="size-5" />
-          </span>
-          <h1 className="m-0 text-ui-title font-semibold tracking-tight">
-            {t("onboarding.title")}
-          </h1>
-          <p className="m-0 max-w-sm text-ui-body leading-relaxed text-ui-muted">
-            {step === 1
-              ? t("onboarding.subtitleLanguages")
-              : t("onboarding.subtitleProvider")}
-          </p>
-        </div>
-
-        {step === 1 ? (
-          <div>
-            <Row label={t("settings.general.interfaceLanguage")}>
-              <Select
-                value={locale}
-                onValueChange={(v) => setLocale(v as Locale)}
-              >
-                <SelectTrigger variant="ghost" className="min-w-48 justify-end">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {UI_LOCALES.map((opt) => (
-                    <SelectItem key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Row>
-            <Row label={t("settings.general.nativeLanguage")}>
-              <Select
-                value={cfg.nativeLanguage}
-                onValueChange={(v) => update("nativeLanguage", v)}
-              >
-                <SelectTrigger variant="ghost" className="min-w-48 justify-end">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {NATIVE_LANGUAGES.map((l) => (
-                    <SelectItem key={l.value} value={l.value}>
-                      {biLabel(l.label, locale)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Row>
-            <Row label={t("settings.general.targetLanguage")}>
-              <Select
-                value={cfg.targetLanguage}
-                onValueChange={(v) => update("targetLanguage", v)}
-              >
-                <SelectTrigger variant="ghost" className="min-w-48 justify-end">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {TARGET_LANGUAGES.map((l) => (
-                    <SelectItem key={l.value} value={l.value}>
-                      {biLabel(l.label, locale)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Row>
-            <Row label={t("settings.general.level")}>
-              <Select
-                value={cfg.level}
-                onValueChange={(v) => update("level", v)}
-              >
-                <SelectTrigger variant="ghost" className="min-w-48 justify-end">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {LEVELS.map((l) => (
-                    <SelectItem key={l.value} value={l.value}>
-                      {biLabel(l.label, locale)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Row>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: onboarding keeps a frameless-window drag strip while the main chrome is covered. */}
+      <div
+        className="fixed inset-x-0 top-0 h-10"
+        data-tauri-drag-region
+        onMouseDown={startWindowDrag}
+      />
+      <div className="flex min-h-full justify-center px-8 py-14">
+        <div className="my-auto flex w-full max-w-2xl flex-col gap-6">
+          <div className="flex flex-col items-center gap-2 text-center">
+            <span className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
+              <GraduationCapIcon className="size-5" />
+            </span>
+            <h1 className="m-0 text-ui-title font-semibold tracking-tight">
+              {t("onboarding.title")}
+            </h1>
+            <p className="m-0 max-w-sm text-ui-body leading-relaxed text-ui-muted">
+              {step === 1
+                ? t("onboarding.subtitleLanguages")
+                : t("onboarding.subtitleProvider")}
+            </p>
           </div>
-        ) : (
-          <div className="flex flex-col gap-4">
-            <FormField label={t("onboarding.provider")}>
-              <Select
-                value={providerType}
-                onValueChange={(v) => pickProvider(v as ProviderType)}
-              >
-                <SelectTrigger className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {PROVIDER_TYPES.map((type) => (
-                    <SelectItem key={type} value={type}>
-                      {PROVIDER_PRESETS[type].label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </FormField>
 
-            {!oauth && (
-              <FormField label={t(`settings.baseUrl.${providerType}`)}>
-                <Input
-                  value={entry.baseUrl}
-                  onChange={(e) => updateProvider({ baseUrl: e.target.value })}
-                  placeholder={preset.baseUrl}
-                />
+          {step === 1 ? (
+            <div>
+              <Row label={t("settings.general.interfaceLanguage")}>
+                <Select
+                  value={locale}
+                  onValueChange={(v) => setLocale(v as Locale)}
+                >
+                  <SelectTrigger
+                    variant="ghost"
+                    className="min-w-48 justify-end"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {UI_LOCALES.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Row>
+              <Row label={t("settings.general.nativeLanguage")}>
+                <Select
+                  value={cfg.nativeLanguage}
+                  onValueChange={(v) => update("nativeLanguage", v)}
+                >
+                  <SelectTrigger
+                    variant="ghost"
+                    className="min-w-48 justify-end"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {NATIVE_LANGUAGES.map((l) => (
+                      <SelectItem key={l.value} value={l.value}>
+                        {biLabel(l.label, locale)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Row>
+              <Row label={t("settings.general.targetLanguage")}>
+                <Select
+                  value={cfg.targetLanguage}
+                  onValueChange={(v) => update("targetLanguage", v)}
+                >
+                  <SelectTrigger
+                    variant="ghost"
+                    className="min-w-48 justify-end"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {TARGET_LANGUAGES.map((l) => (
+                      <SelectItem key={l.value} value={l.value}>
+                        {biLabel(l.label, locale)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Row>
+              <Row label={t("settings.general.level")}>
+                <Select
+                  value={cfg.level}
+                  onValueChange={(v) => update("level", v)}
+                >
+                  <SelectTrigger
+                    variant="ghost"
+                    className="min-w-48 justify-end"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {LEVELS.map((l) => (
+                      <SelectItem key={l.value} value={l.value}>
+                        {biLabel(l.label, locale)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Row>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-4">
+              <FormField label={t("onboarding.provider")}>
+                <Select
+                  value={providerType}
+                  onValueChange={(v) => pickProvider(v as ProviderType)}
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {PROVIDER_TYPES.map((type) => (
+                      <SelectItem key={type} value={type}>
+                        {PROVIDER_PRESETS[type].label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </FormField>
-            )}
 
-            <FormField label={t("settings.llm.model")}>
-              <Select value={modelValue} onValueChange={selectModel}>
-                <SelectTrigger className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {modelOptions.map((model) => (
-                    <SelectItem key={model.model} value={model.model}>
-                      {providerModelLabel(providerType, model.model)}
-                    </SelectItem>
-                  ))}
-                  {!oauth && (
-                    <SelectItem value={CUSTOM_MODEL_VALUE}>
-                      {t("settings.llm.customModelOption", {
-                        label: preset.shortLabel,
-                      })}
-                    </SelectItem>
-                  )}
-                </SelectContent>
-              </Select>
-            </FormField>
-
-            {!oauth && (customModel || !selectedModel) ? (
-              <FormField label={t("settings.llm.customModelId")}>
-                <Input
-                  value={entry.model}
-                  onChange={(e) => {
-                    setCustomModel(true);
-                    updateProvider({ model: e.target.value });
-                  }}
-                  placeholder={preset.model}
-                />
-              </FormField>
-            ) : (
-              selectedModel && (
-                <p className="-mt-2 m-0 break-all text-ui-caption text-ui-muted">
-                  {t("settings.llm.modelId", { id: selectedModel.model })}
-                </p>
-              )
-            )}
-
-            {providerAllowsContextOverride(providerType) && (
-              <FormField label={t("settings.llm.contextWindow")}>
-                <Input
-                  type="number"
-                  value={entry.contextTokens ?? ""}
-                  onChange={(e) => {
-                    const n = Number(e.target.value);
-                    updateProvider({
-                      contextTokens:
-                        e.target.value.trim() && n > 0 ? n : undefined,
-                    });
-                  }}
-                  placeholder={t("settings.llm.contextAuto", {
-                    n: inferContextLimit(entry.model).toLocaleString(),
-                  })}
-                />
-              </FormField>
-            )}
-
-            {isOpenAIWireProvider(providerType) && (
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-4 border-b border-border/70 py-3">
-                  <span className="text-ui-body">
-                    {t("settings.llm.jsonObjectFallback")}
-                  </span>
-                  <Switch
-                    checked={effectiveJsonObjectFallback(providerType, entry)}
-                    onCheckedChange={(v) =>
-                      updateProvider({ jsonObjectFallback: v })
+              {canEditBaseUrl && (
+                <FormField label={t(`settings.baseUrl.${providerType}`)}>
+                  <Input
+                    value={entry.baseUrl}
+                    onChange={(e) =>
+                      updateProvider({ baseUrl: e.target.value })
                     }
-                    className="shrink-0"
+                    placeholder={preset.baseUrl}
                   />
+                </FormField>
+              )}
+
+              <FormField label={t("settings.llm.model")}>
+                <Select value={modelValue} onValueChange={selectModel}>
+                  <SelectTrigger className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {modelOptions.map((model) => (
+                      <SelectItem key={model.model} value={model.model}>
+                        {providerModelLabel(providerType, model.model)}
+                      </SelectItem>
+                    ))}
+                    {!oauth && (
+                      <SelectItem value={CUSTOM_MODEL_VALUE}>
+                        {t("settings.llm.customModelOption", {
+                          label: preset.shortLabel,
+                        })}
+                      </SelectItem>
+                    )}
+                  </SelectContent>
+                </Select>
+              </FormField>
+
+              {!oauth && (customModel || !selectedModel) ? (
+                <FormField label={t("settings.llm.customModelId")}>
+                  <Input
+                    value={entry.model}
+                    onChange={(e) => {
+                      setCustomModel(true);
+                      updateProvider({ model: e.target.value });
+                    }}
+                    placeholder={preset.model}
+                  />
+                </FormField>
+              ) : (
+                selectedModel && (
+                  <p className="-mt-2 m-0 break-all text-ui-caption text-ui-muted">
+                    {t("settings.llm.modelId", { id: selectedModel.model })}
+                  </p>
+                )
+              )}
+
+              {providerAllowsContextOverride(providerType) && (
+                <FormField label={t("settings.llm.contextWindow")}>
+                  <Input
+                    type="number"
+                    value={entry.contextTokens ?? ""}
+                    onChange={(e) => {
+                      const n = Number(e.target.value);
+                      updateProvider({
+                        contextTokens:
+                          e.target.value.trim() && n > 0 ? n : undefined,
+                      });
+                    }}
+                    placeholder={t("settings.llm.contextAuto", {
+                      n: inferContextLimit(entry.model).toLocaleString(),
+                    })}
+                  />
+                </FormField>
+              )}
+
+              {isOpenAIWireProvider(providerType) && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-4 border-b border-border/70 py-3">
+                    <span className="text-ui-body">
+                      {t("settings.llm.jsonObjectFallback")}
+                    </span>
+                    <Switch
+                      checked={effectiveJsonObjectFallback(providerType, entry)}
+                      onCheckedChange={(v) =>
+                        updateProvider({ jsonObjectFallback: v })
+                      }
+                      className="shrink-0"
+                    />
+                  </div>
+                  <p className="m-0 text-ui-caption leading-snug text-ui-muted">
+                    {t("settings.llm.jsonObjectFallbackHint")}
+                  </p>
                 </div>
-                <p className="m-0 text-ui-caption leading-snug text-ui-muted">
-                  {t("settings.llm.jsonObjectFallbackHint")}
-                </p>
-              </div>
-            )}
+              )}
 
-            {oauth ? (
-              <div className="flex flex-col gap-2">
-                <p className="m-0 text-ui-caption leading-snug text-ui-muted">
-                  {t("settings.llm.subscriptionWarning")}
+              {oauth ? (
+                <div className="flex flex-col gap-2">
+                  <p className="m-0 text-ui-caption leading-snug text-ui-muted">
+                    {t("settings.llm.subscriptionWarning")}
+                  </p>
+                  <Button
+                    onClick={() => void oauthLogin()}
+                    disabled={busy !== null}
+                  >
+                    {busy === "login" ? (
+                      <Spinner />
+                    ) : (
+                      t("settings.llm.loginWithBrowser")
+                    )}
+                  </Button>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  <Input
+                    type="password"
+                    value={keyInput}
+                    onChange={(e) => {
+                      setKeyInput(e.target.value);
+                      setVerified(false);
+                    }}
+                    placeholder={t("onboarding.keyPlaceholder", {
+                      provider: preset.shortLabel,
+                    })}
+                  />
+                  <p className="m-0 text-ui-caption leading-snug text-ui-muted">
+                    {t("settings.llm.keyStorageNote")}
+                  </p>
+                  <Button
+                    onClick={() => void saveAndTest()}
+                    disabled={busy !== null || (!keyInput.trim() && !verified)}
+                  >
+                    {busy === "test" ? (
+                      <Spinner />
+                    ) : (
+                      t("onboarding.saveAndTest")
+                    )}
+                  </Button>
+                </div>
+              )}
+              <Button
+                type="button"
+                variant="ghost"
+                className="w-fit self-end"
+                onClick={resetProvider}
+              >
+                <RotateCcwIcon className="size-4" />
+                {t("settings.llm.restorePreset")}
+              </Button>
+              {status && (
+                <p className="m-0 flex items-center gap-1.5 text-ui-body text-success">
+                  <CheckCircle2Icon className="size-4 shrink-0" />
+                  <span className="min-w-0 break-words">{status}</span>
                 </p>
-                <Button
-                  onClick={() => void oauthLogin()}
-                  disabled={busy !== null}
-                >
-                  {busy === "login" ? (
-                    <Spinner />
-                  ) : (
-                    t("settings.llm.loginWithBrowser")
-                  )}
-                </Button>
-              </div>
-            ) : (
-              <div className="flex flex-col gap-2">
-                <Input
-                  type="password"
-                  value={keyInput}
-                  onChange={(e) => {
-                    setKeyInput(e.target.value);
-                    setVerified(false);
-                  }}
-                  placeholder={t("onboarding.keyPlaceholder", {
-                    provider: preset.shortLabel,
-                  })}
-                />
-                <p className="m-0 text-ui-caption leading-snug text-ui-muted">
-                  {t("settings.llm.keyStorageNote")}
+              )}
+              {error && (
+                <p className="m-0 break-words text-ui-body text-destructive">
+                  {error}
                 </p>
-                <Button
-                  onClick={() => void saveAndTest()}
-                  disabled={busy !== null || (!keyInput.trim() && !verified)}
-                >
-                  {busy === "test" ? <Spinner /> : t("onboarding.saveAndTest")}
-                </Button>
-              </div>
-            )}
-            <Button
+              )}
+            </div>
+          )}
+
+          <div className="flex items-center justify-between gap-2">
+            <button
               type="button"
-              variant="ghost"
-              className="w-fit self-end"
-              onClick={resetProvider}
+              className="text-ui-caption text-ui-muted transition-colors hover:text-foreground"
+              onClick={onDone}
             >
-              <RotateCcwIcon className="size-4" />
-              {t("settings.llm.restorePreset")}
-            </Button>
-            {status && (
-              <p className="m-0 flex items-center gap-1.5 text-ui-body text-success">
-                <CheckCircle2Icon className="size-4 shrink-0" />
-                <span className="min-w-0 break-words">{status}</span>
-              </p>
-            )}
-            {error && (
-              <p className="m-0 break-words text-ui-body text-destructive">
-                {error}
-              </p>
-            )}
-          </div>
-        )}
-
-        <div className="flex items-center justify-between gap-2">
-          <button
-            type="button"
-            className="text-ui-caption text-ui-muted transition-colors hover:text-foreground"
-            onClick={onDone}
-          >
-            {t("onboarding.skip")}
-          </button>
-          <div className="flex items-center gap-2">
-            {step === 2 && (
-              <Button variant="ghost" onClick={() => setStep(1)}>
-                {t("common.back")}
-              </Button>
-            )}
-            {step === 1 ? (
-              <Button onClick={() => setStep(2)}>{t("onboarding.next")}</Button>
-            ) : (
-              <Button onClick={onDone} disabled={!verified}>
-                {t("onboarding.finish")}
-              </Button>
-            )}
+              {t("onboarding.skip")}
+            </button>
+            <div className="flex items-center gap-2">
+              {step === 2 && (
+                <Button variant="ghost" onClick={() => setStep(1)}>
+                  {t("common.back")}
+                </Button>
+              )}
+              {step === 1 ? (
+                <Button onClick={() => setStep(2)}>
+                  {t("onboarding.next")}
+                </Button>
+              ) : (
+                <Button onClick={onDone} disabled={!verified}>
+                  {t("onboarding.finish")}
+                </Button>
+              )}
+            </div>
           </div>
         </div>
       </div>

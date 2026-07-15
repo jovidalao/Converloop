@@ -38,6 +38,7 @@ import { KeyboardShortcutsDialog } from "./components/KeyboardShortcutsDialog";
 import { LearningAgentsView } from "./components/LearningAgentsView";
 import { ListeningView } from "./components/ListeningView";
 import { LogsView } from "./components/LogsView";
+import { lessonDisplay } from "./components/lesson-display";
 import { MasteryView } from "./components/MasteryView";
 import { OnboardingWizard } from "./components/OnboardingWizard";
 import { ProfileView } from "./components/ProfileView";
@@ -86,6 +87,11 @@ import {
   matchesActionShortcut,
   useKeybindings,
 } from "./lib/app-actions";
+import {
+  COACH_PANEL_MAX_WIDTH,
+  COACH_PANEL_MIN_WIDTH,
+  resolveCoachPanelLayout,
+} from "./lib/coach-layout";
 import { isWindows } from "./lib/platform";
 import { withViewTransition } from "./lib/view-transition";
 import { flushMaintainerSoon } from "./profile/maintainer-runner";
@@ -99,8 +105,8 @@ import {
 
 const SIDEBAR_MIN = 200;
 const SIDEBAR_MAX = 420;
-const COACH_MIN = 300;
-const COACH_MAX = 560;
+const COACH_MIN = COACH_PANEL_MIN_WIDTH;
+const COACH_MAX = COACH_PANEL_MAX_WIDTH;
 
 // Small-window mode: the compact OS window size, plus the relaxed min size it
 // needs (the configured 720×520 min would otherwise clamp the shrink). Restored
@@ -237,6 +243,7 @@ function App() {
   const [smallWindow, setSmallWindow] = useState(
     () => localStorage.getItem("smallWindow") === "true",
   );
+  const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
   const prevWindowSizeRef = useRef<PhysicalSize | null>(null);
   const [coachTurns, setCoachTurns] = useState<ChatTurn[]>([]);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -268,6 +275,70 @@ function App() {
   useEffect(() => {
     localStorage.setItem("coachOpen", String(coachOpen));
   }, [coachOpen]);
+
+  useEffect(() => {
+    let frame = 0;
+    function onResize() {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        setViewportWidth(window.innerWidth);
+      });
+    }
+    window.addEventListener("resize", onResize);
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      window.removeEventListener("resize", onResize);
+    };
+  }, []);
+
+  const activeConversation = activeId
+    ? conversations.find((c) => c.id === activeId)
+    : undefined;
+  const draftActive = view === "chat" && activeId === draftId;
+  // Small-window mode always shows the chat, regardless of the underlying view,
+  // so the draft check can't rely on view === "chat".
+  const chatIsDraft = smallWindow ? activeId === draftId : draftActive;
+  const activeDraftLearningAgent =
+    chatIsDraft && draftKind === "learning_agent" && draftLearningAgentId
+      ? (learningAgents.find((a) => a.id === draftLearningAgentId) ?? null)
+      : null;
+  const currentChatKind =
+    activeConversation?.kind ??
+    (chatIsDraft && draftKind === "learning_agent"
+      ? "learning_agent"
+      : "practice");
+  // The coach panel only appears in regular practice conversations (lessons
+  // give feedback inline, without structured correction). It's hidden entirely
+  // in small-window mode.
+  const coachEligible = view === "chat" && currentChatKind === "practice";
+  const coachLayout = resolveCoachPanelLayout({
+    viewportWidth,
+    sidebarCollapsed: collapsed,
+    sidebarWidth,
+    coachOpen,
+    coachWidth,
+    coachEligible,
+    smallWindow,
+  });
+  const coachVisible = coachLayout.visible;
+  const sidebarCollapsedForLayout = coachLayout.sidebarCollapsed;
+  const coachWidthForLayout = coachLayout.coachWidth;
+  const coachToggleShortcut = actionShortcutLabel("toggle-coach-panel");
+
+  useEffect(() => {
+    if (!coachLayout.visible) return;
+    if (coachLayout.sidebarCollapsed && !collapsed) setCollapsed(true);
+    if (coachLayout.coachWidth !== coachWidth) {
+      setCoachWidth(coachLayout.coachWidth);
+    }
+  }, [
+    coachLayout.visible,
+    coachLayout.sidebarCollapsed,
+    coachLayout.coachWidth,
+    collapsed,
+    coachWidth,
+  ]);
 
   // Small-window mode shrinks the real OS window to a compact chat panel and
   // restores the previous size on exit. The configured min size (720×520) must
@@ -686,7 +757,9 @@ function App() {
 
   async function materializeLearningAgentDraft(id: string, agentId: string) {
     const agent = learningAgents.find((a) => a.id === agentId);
-    const title = agent?.name ?? t("app.customLearningFallback");
+    const title = agent
+      ? lessonDisplay(agent, t).name
+      : t("app.customLearningFallback");
     await createConversation(title, id, {
       kind: "learning_agent",
       learningAgentId: agentId,
@@ -764,7 +837,7 @@ function App() {
   function startCoachResize(e: ReactPointerEvent) {
     e.preventDefault();
     const startX = e.clientX;
-    const startWidth = coachWidth;
+    const startWidth = coachWidthForLayout;
     let frame = 0;
     let nextWidth = startWidth;
 
@@ -807,26 +880,6 @@ function App() {
       </div>
     );
 
-  const activeConversation = conversations.find((c) => c.id === activeId);
-  const draftActive = view === "chat" && activeId === draftId;
-  // Small-window mode always shows the chat, regardless of the underlying view,
-  // so the draft check can't rely on view === "chat".
-  const chatIsDraft = smallWindow ? activeId === draftId : draftActive;
-  const activeDraftLearningAgent =
-    chatIsDraft && draftKind === "learning_agent" && draftLearningAgentId
-      ? (learningAgents.find((a) => a.id === draftLearningAgentId) ?? null)
-      : null;
-  const currentChatKind =
-    activeConversation?.kind ??
-    (chatIsDraft && draftKind === "learning_agent"
-      ? "learning_agent"
-      : "practice");
-  // The coach panel only appears in regular practice conversations (lessons
-  // give feedback inline, without structured correction). It's hidden entirely
-  // in small-window mode.
-  const coachEligible = view === "chat" && currentChatKind === "practice";
-  const coachVisible = coachEligible && coachOpen && !smallWindow;
-  const coachToggleShortcut = actionShortcutLabel("toggle-coach-panel");
   const settingsMode = isSettingsView(view);
   const TOPBAR_TITLES: Partial<Record<MainView, string>> = {
     profile: t("viewTitles.profile"),
@@ -848,7 +901,9 @@ function App() {
     view === "chat"
       ? draftActive
         ? draftKind === "learning_agent"
-          ? (activeDraftLearningAgent?.name ?? t("app.customLearningFallback"))
+          ? ((activeDraftLearningAgent
+              ? lessonDisplay(activeDraftLearningAgent, t).name
+              : null) ?? t("app.customLearningFallback"))
           : draftKind === "drill"
             ? (draftDrill?.name ?? t("app.newChat"))
             : t("app.newChat")
@@ -900,7 +955,7 @@ function App() {
         }
       />
     ) : view === "about" ? (
-      <AboutView />
+      <AboutView onOpenOnboarding={() => setOnboardingOpen(true)} />
     ) : view === "agents" ? (
       <AgentLibraryView onOpenView={(v) => navigateTo({ view: v, activeId })} />
     ) : view === "settings-logs" ? (
@@ -925,7 +980,7 @@ function App() {
   return (
     <div
       className="codex-shell"
-      data-sidebar-collapsed={collapsed}
+      data-sidebar-collapsed={sidebarCollapsedForLayout}
       data-coach-open={coachVisible}
       data-compact={smallWindow}
       data-sidebar-resizing={resizingSidebar}
@@ -933,7 +988,7 @@ function App() {
       style={
         {
           "--sidebar-width": `${sidebarWidth}px`,
-          "--coach-width": `${coachWidth}px`,
+          "--coach-width": `${coachWidthForLayout}px`,
         } as CSSProperties
       }
     >
@@ -955,12 +1010,16 @@ function App() {
                     className="codex-chrome-button"
                     onClick={toggleSidebar}
                     aria-label={
-                      collapsed
+                      sidebarCollapsedForLayout
                         ? t("app.expandSidebar")
                         : t("app.collapseSidebar")
                     }
                   >
-                    {collapsed ? <PanelRightIcon /> : <PanelLeftIcon />}
+                    {sidebarCollapsedForLayout ? (
+                      <PanelRightIcon />
+                    ) : (
+                      <PanelLeftIcon />
+                    )}
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent
@@ -969,7 +1028,7 @@ function App() {
                   className="flex items-center gap-2"
                 >
                   <span>
-                    {collapsed
+                    {sidebarCollapsedForLayout
                       ? t("app.expandSidebar")
                       : t("app.collapseSidebar")}
                   </span>
@@ -1040,7 +1099,7 @@ function App() {
           <TooltipProvider delayDuration={300}>
             {!smallWindow && (
               <>
-                {collapsed && (
+                {sidebarCollapsedForLayout && (
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <Button

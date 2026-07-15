@@ -7,6 +7,7 @@ import {
   normalizeKey,
   retentionScore,
   retentionStrengthDays,
+  TEMPORARY_TUTOR_KEY_PREFIX,
 } from "./mastery-logic";
 
 describe("normalizeKey", () => {
@@ -178,6 +179,44 @@ describe("deriveSignals", () => {
         mastery_update: expect.objectContaining({ key: "vocab:apple" }),
       },
     });
+  });
+
+  it("temporary fast-correction keys never become mastery signals", () => {
+    const quickOnly: TutorAnalysis = {
+      ...analysis,
+      issues: [
+        {
+          ...analysis.issues[0],
+          mastery_key: `${TEMPORARY_TUTOR_KEY_PREFIX}grammar_1`,
+        },
+      ],
+      mastery_updates: [
+        {
+          key: `${TEMPORARY_TUTOR_KEY_PREFIX}introduced_1`,
+          label: "temporary",
+          type: "grammar",
+          signal: "introduced",
+        },
+      ],
+      expression_gap: {
+        mastery_key: `${TEMPORARY_TUTOR_KEY_PREFIX}gap`,
+        mastery_label: "temporary gap",
+        original: "怎么说",
+        target_expression: "How do I say it?",
+        explanation: "...",
+        key_items: [
+          {
+            text: "How do I say",
+            gloss: "怎么说",
+            mastery_key: `${TEMPORARY_TUTOR_KEY_PREFIX}gap_item`,
+            mastery_label: "temporary item",
+            mastery_type: "grammar",
+          },
+        ],
+      },
+    };
+
+    expect(deriveSignals(quickOnly)).toEqual([]);
   });
 
   it("same key in both issues and mastery_updates → error takes priority, no duplicate", () => {

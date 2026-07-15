@@ -286,7 +286,7 @@ function LessonMasteryButton({
   );
 }
 
-// One AI reply: bubble (original / bilingual toggle) + action row (copy / speak / explain / bilingual).
+// One AI reply: bubble (original / bilingual toggle) + action row (speak / explain / bilingual).
 // Bilingual view is generated on demand and replaces the original; clicking again restores it.
 // Generated bilingual/explanation content is local; expanded state is coordinated by ChatView.
 // Key invariant: TTS always reads the original (target-language) text; SpeakButton always receives the raw text.
@@ -486,19 +486,6 @@ export const PartnerReply = memo(function PartnerReply({
 
   const showBilingual = open && !!view;
   const showBilingualError = open && !!error;
-  const isLatestReply = !!(
-    registerLatestBilingualToggle ||
-    registerLatestSpeakTrigger ||
-    registerLatestExplanationToggle ||
-    registerLatestReadingGuideToggle ||
-    onRegenerate
-  );
-  const latestCopyShortcut = isLatestReply
-    ? actionShortcutLabel("copy-latest-reply")
-    : "";
-  const latestCopyAriaKeyShortcuts = isLatestReply
-    ? actionAriaKeyshortcuts("copy-latest-reply")
-    : undefined;
   const latestExplanationShortcut = registerLatestExplanationToggle
     ? actionShortcutLabel("toggle-latest-explanation")
     : "";
@@ -602,11 +589,6 @@ export const PartnerReply = memo(function PartnerReply({
         onLayoutChange={onLayoutChange}
         actions={
           <>
-            <CopyButton
-              text={text}
-              shortcutLabel={latestCopyShortcut || undefined}
-              ariaKeyShortcuts={latestCopyAriaKeyShortcuts}
-            />
             <SpeakButton
               text={text}
               registerTrigger={
@@ -715,7 +697,7 @@ export function hasLearningFeedback(turn: ChatTurn): boolean {
   );
 }
 
-// User message actions: copy + speak. TTS prefers the "more natural" rewrite;
+// User message actions. TTS prefers the "more natural" rewrite;
 // falls back to the corrected sentence. Rendered as the leading slot in the
 // correction action row, to the left of the toggle. Native/mixed turns
 // (expression_gap) have no target-language sentence to read, so speak is hidden.
@@ -747,7 +729,6 @@ function UserMessageActions({
   const canSpeak = !!analysis && !analysis.expression_gap;
   return (
     <>
-      <CopyButton text={corrected} />
       {canSpeak && <SpeakButton text={speakTarget} />}
       {onRedo && hasLearningFeedback(turn) && (
         <Button
@@ -879,7 +860,6 @@ export const UserTurn = memo(function UserTurn({
           <span className="text-ui-caption text-ui-subtle">
             {t("chat.btwLabel")}
           </span>
-          <CopyButton text={turn.userText} />
         </div>
       </div>
     );
@@ -896,7 +876,6 @@ export const UserTurn = memo(function UserTurn({
           {turn.displayText}
         </div>
         <div className="-mr-1 flex items-center gap-0.5">
-          <CopyButton text={turn.displayText} />
           <EditFromHereButton onClick={onEditFrom} disabled={editDisabled} />
         </div>
       </div>
@@ -912,7 +891,6 @@ export const UserTurn = memo(function UserTurn({
           {turn.userText}
         </div>
         <div className="-mr-1 flex items-center gap-0.5">
-          <CopyButton text={turn.userText} />
           <LessonMasteryButton
             conversationId={conversationId}
             turnId={turn.id}

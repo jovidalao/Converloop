@@ -1,4 +1,8 @@
-import { normalizeKey } from "../db/mastery-logic";
+import {
+  isTemporaryTutorKey,
+  normalizeKey,
+  TEMPORARY_TUTOR_KEY_PREFIX,
+} from "../db/mastery-logic";
 import { logDebug, logError } from "../lib/log";
 import { recordTutorOutcome } from "../lib/tutor-stats";
 import type {
@@ -9,11 +13,23 @@ import type {
 } from "../providers/types";
 import { appendUserInstructions } from "./custom-instructions";
 import {
+  extractJsonText,
   formatZodError,
   normalizeTutorPayload,
   parseLLMJson,
 } from "./parse-llm-json";
-import { type Issue, TutorAnalysis, tutorJsonSchema } from "./schema";
+import {
+  type Issue,
+  QuickTutorCorrection,
+  QuickTutorCorrectionCore,
+  quickTutorJsonSchema,
+  TutorAnalysis,
+  TutorMemoryKeying,
+  TutorMemoryKeyingCore,
+  type TutorMemoryKeying as TutorMemoryKeyingValue,
+  tutorJsonSchema,
+  tutorMemoryJsonSchema,
+} from "./schema";
 
 // Rows from the SQLite weak-items table fed to the tutor (provided by mastery queries).
 export interface WeakItem {
@@ -304,6 +320,756 @@ ${ctx.previousPartnerReply?.trim() || "(none)"}
 
 === USER MESSAGE TO ANALYZE ===
 ${ctx.userInput}`;
+}
+
+function quickTutorRulesPrompt(ctx: TutorContext, includeGap: boolean): string {
+  if (ctx.standardAnswer) {
+    return `You are a fast dictation correction tutor for a ${ctx.nativeLanguage} speaker learning ${ctx.targetLanguage} at ${ctx.level} level.
+
+The learner typed what they heard. Compare ONLY against the exact standard answer.
+
+Return compact JSON only.
+Rules:
+- corrected = the standard answer verbatim.
+- natural = the standard answer verbatim.
+- issues[] lists only meaningful differences between the transcription and the standard answer.
+- Explain briefly in ${ctx.nativeLanguage}.
+- Do not output mastery keys, memory signals, scores, or extra fields.`;
+  }
+
+  return `You are a fast correction tutor for a ${ctx.nativeLanguage} speaker learning ${ctx.targetLanguage} at ${ctx.level} level.
+
+Analyze only the latest user message. A different background pass handles long-term learning memory.
+
+Rules:
+- Correct real language problems only; do not rewrite acceptable choices.
+- corrected = the corrected version of the user's message.
+- natural = a more idiomatic version that fits the partner's latest message. It may equal corrected.
+- issues[] uses the smallest wrong span, its fix, and a brief explanation in ${ctx.nativeLanguage}.
+- If fully correct: is_correct=true, issues=[].
+- highlight: only for a fully correct sentence with one genuinely notable phrase; otherwise null.
+${
+  includeGap
+    ? `- If the learner falls back to ${ctx.nativeLanguage} or asks how to say something, fill expression_gap with the target expression, reusable template when useful, explanation, key_items, and usage_note.`
+    : "- Do not output expression_gap for this target-language sentence."
+}
+- Do not output mastery keys, memory signals, counts, scores, or hidden settings.`;
+}
+
+function quickSystemMessages(
+  ctx: TutorContext,
+  includeGap: boolean,
+): ChatMessage[] {
+  return [
+    { role: "system", content: quickTutorRulesPrompt(ctx, includeGap) },
+    {
+      role: "system",
+      content: `=== LEARNER EXPERIENCE PREFERENCES ===
+${ctx.experiencePreferences || "(none)"}`,
+    },
+  ];
+}
+
+function masteryTypeForQuickIssue(
+  category: Issue["category"],
+): Issue["mastery_type"] {
+  if (category === "grammar") return "grammar";
+  if (category === "collocation") return "collocation";
+  if (category === "word_choice") return "vocab";
+  return "error_pattern";
+}
+
+function temporaryTutorKey(suffix: string): string {
+  return normalizeKey(`${TEMPORARY_TUTOR_KEY_PREFIX}${suffix}`);
+}
+
+function normalizeQuickHighlight(
+  value: string | null | undefined,
+): string | null {
+  const text = value?.trim();
+  if (!text) return null;
+  if (/^(none|null|n\/a|无|沒有|没有)$/i.test(text)) return null;
+  return text;
+}
+
+function quickCorrectionToAnalysis(
+  value: QuickTutorCorrection | QuickTutorCorrectionCore,
+  ctx: TutorContext,
+  includeGap: boolean,
+): TutorAnalysis {
+  const issues: Issue[] = value.issues.map((issue, index) => ({
+    ...issue,
+    mastery_key: temporaryTutorKey(`${issue.category}_${index + 1}`),
+    mastery_label: issue.category.replace(/_/g, " "),
+    mastery_type: masteryTypeForQuickIssue(issue.category),
+  }));
+  const rawGap =
+    includeGap && "expression_gap" in value ? value.expression_gap : null;
+  const expression_gap = rawGap
+    ? {
+        ...rawGap,
+        original: rawGap.original || ctx.userInput,
+        mastery_key: temporaryTutorKey("expression_gap"),
+        mastery_label: "expression gap",
+        key_items: rawGap.key_items.map((item, index) => ({
+          ...item,
+          mastery_key: temporaryTutorKey(`gap_item_${index + 1}`),
+          mastery_label: item.text,
+          mastery_type: "vocab" as const,
+        })),
+      }
+    : null;
+  return finalizeTutorAnalysis(
+    applyCorrectionPreferences(
+      {
+        is_correct: value.is_correct,
+        corrected: value.corrected,
+        natural: value.natural,
+        issues,
+        mastery_updates: [],
+        highlight: normalizeQuickHighlight(value.highlight),
+        expression_gap,
+      },
+      ctx,
+    ),
+    ctx,
+  );
+}
+
+function parseQuickTutorRaw(
+  raw: string,
+  ctx: TutorContext,
+  includeGap: boolean,
+): TutorParseResult {
+  const parsedJson = parseLLMJson(raw);
+  if (!parsedJson.ok) {
+    return {
+      analysis: null,
+      error: { kind: parsedJson.kind, message: parsedJson.error },
+    };
+  }
+  const schema = includeGap ? QuickTutorCorrection : QuickTutorCorrectionCore;
+  const validated = schema.safeParse(parsedJson.value);
+  if (!validated.success) {
+    return {
+      analysis: null,
+      error: {
+        kind: "schema",
+        message: `Quick correction validation failed: ${formatZodError(validated.error)}`,
+      },
+    };
+  }
+  return {
+    analysis: quickCorrectionToAnalysis(validated.data, ctx, includeGap),
+  };
+}
+
+// Scan one JSON value starting at `start`, returning the index just past its end
+// (string after closing quote; object/array after the matching close brace/bracket;
+// bare token after its last alnum/dot/+-/e char). Returns -1 when the value is
+// incomplete (truncated mid-string or with unbalanced containers) — the caller then
+// treats that field as not-yet-available, so progressive partials stay conservative.
+function scanJsonValue(text: string, start: number): number {
+  const n = text.length;
+  let i = start;
+  while (
+    i < n &&
+    (text[i] === " " ||
+      text[i] === "\t" ||
+      text[i] === "\n" ||
+      text[i] === "\r")
+  )
+    i++;
+  if (i >= n) return -1;
+  const ch = text[i];
+  if (ch === '"') {
+    i++;
+    while (i < n) {
+      if (text[i] === "\\") {
+        i += 2;
+        continue;
+      }
+      if (text[i] === '"') return i + 1;
+      i++;
+    }
+    return -1; // unterminated string
+  }
+  if (ch === "{" || ch === "[") {
+    let depth = 0;
+    let inStr = false;
+    let esc = false;
+    while (i < n) {
+      const c = text[i];
+      if (inStr) {
+        if (esc) esc = false;
+        else if (c === "\\") esc = true;
+        else if (c === '"') inStr = false;
+        i++;
+        continue;
+      }
+      if (c === '"') {
+        inStr = true;
+        i++;
+        continue;
+      }
+      if (c === "{" || c === "[") {
+        depth++;
+        i++;
+        continue;
+      }
+      if (c === "}" || c === "]") {
+        depth--;
+        i++;
+        if (depth === 0) return i;
+        continue;
+      }
+      i++;
+    }
+    return -1; // unbalanced
+  }
+  // boolean / null / number: read the bare token run.
+  const tokenStart = i;
+  while (i < n && /[A-Za-z0-9.\-+]/.test(text[i])) i++;
+  return i > tokenStart ? i : -1;
+}
+
+// Walk the root object and collect every top-level key whose value is already complete,
+// mapping key → raw value substring (JSON-parseable). Incomplete values are omitted, so a
+// partial buffer never yields a half-parsed field — progressive emissions are always coherent.
+function collectCompleteTopLevelFields(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const n = text.length;
+  let i = 0;
+  while (i < n && text[i] !== "{") i++;
+  if (i >= n) return out;
+  i++; // enter root object
+  while (i < n) {
+    while (i < n && /[\s,]/.test(text[i])) i++;
+    if (i >= n || text[i] === "}") break;
+    if (text[i] !== '"') break; // not a key — malformed/garbage; stop
+    // Read the key string.
+    let j = i + 1;
+    while (j < n) {
+      if (text[j] === "\\") {
+        j += 2;
+        continue;
+      }
+      if (text[j] === '"') break;
+      j++;
+    }
+    if (j >= n) break; // key truncated
+    let key = "";
+    try {
+      key = JSON.parse(text.slice(i, j + 1)) as string;
+    } catch {
+      break;
+    }
+    i = j + 1;
+    while (i < n && /\s/.test(text[i])) i++;
+    if (i >= n || text[i] !== ":") break;
+    i++;
+    const valueStart = i;
+    const valueEnd = scanJsonValue(text, valueStart);
+    if (valueEnd === -1) break; // value incomplete — stop (later fields can't be complete yet)
+    try {
+      out[key] = JSON.stringify(JSON.parse(text.slice(valueStart, valueEnd)));
+    } catch {
+      break;
+    }
+    i = valueEnd;
+  }
+  return out;
+}
+
+// Best-effort progressive parse of an in-flight quick-correction JSON buffer. Returns a
+// displayable TutorAnalysis as soon as the `corrected` sentence is fully present, refining
+// to include `issues` once that array is complete. Returns null until then (no partial emit),
+// so the caller simply waits for more deltas. The strict `parseQuickTutorRaw` remains the
+// source of truth once the stream finishes; this only drives early display.
+function parsePartialQuickTutorRaw(
+  raw: string,
+  ctx: TutorContext,
+  includeGap: boolean,
+): TutorAnalysis | null {
+  const strict = parseQuickTutorRaw(raw, ctx, includeGap);
+  if (strict.analysis) return strict.analysis;
+  const text = extractJsonText(raw);
+  if (!text.startsWith("{")) return null;
+  const fields = collectCompleteTopLevelFields(text);
+  const correctedRaw = fields.corrected;
+  if (correctedRaw === undefined) return null; // need at least the corrected sentence
+  let corrected = "";
+  try {
+    corrected = JSON.parse(correctedRaw) as string;
+  } catch {
+    return null;
+  }
+  if (!corrected) return null;
+  let natural = corrected;
+  if (fields.natural !== undefined) {
+    try {
+      natural = (JSON.parse(fields.natural) as string) || corrected;
+    } catch {
+      // keep natural = corrected
+    }
+  }
+  let isCorrect = issuesCompleteFallback(fields);
+  if (fields.is_correct !== undefined) {
+    try {
+      isCorrect = JSON.parse(fields.is_correct) === true;
+    } catch {
+      // keep fallback
+    }
+  }
+  let highlight: string | null = null;
+  if (fields.highlight !== undefined) {
+    try {
+      const h = JSON.parse(fields.highlight);
+      highlight = typeof h === "string" ? h : null;
+    } catch {
+      // keep null
+    }
+  }
+  let issues: unknown[] = [];
+  if (fields.issues !== undefined) {
+    try {
+      const arr = JSON.parse(fields.issues);
+      if (Array.isArray(arr)) issues = arr;
+    } catch {
+      // keep []
+    }
+  }
+  const partial: Record<string, unknown> = {
+    is_correct: isCorrect,
+    corrected,
+    natural,
+    issues,
+    highlight,
+  };
+  if (includeGap) partial.expression_gap = null;
+  const schema = includeGap ? QuickTutorCorrection : QuickTutorCorrectionCore;
+  const validated = schema.safeParse(partial);
+  if (!validated.success) return null;
+  return quickCorrectionToAnalysis(validated.data, ctx, includeGap);
+}
+
+function issuesCompleteFallback(fields: Record<string, string>): boolean {
+  // Before is_correct arrives, infer from whether the issues array is complete and empty.
+  if (fields.is_correct !== undefined) return true;
+  if (fields.issues === undefined) return true; // unknown → don't claim errors
+  try {
+    return (JSON.parse(fields.issues) as unknown[]).length === 0;
+  } catch {
+    return true;
+  }
+}
+
+async function requestQuickTutorRaw(
+  provider: ModelProvider,
+  messages: ChatMessage[],
+  includeGap: boolean,
+  ctx: TutorContext,
+  onPartial?: (analysis: TutorAnalysis) => void,
+): Promise<TutorRawResult> {
+  let finish: FinishReason | undefined;
+  let acc = "";
+  let lastSignature = "";
+  const onDelta = (delta: string) => {
+    if (!onPartial) return;
+    acc += delta;
+    const partial = parsePartialQuickTutorRaw(acc, ctx, includeGap);
+    if (!partial) return;
+    // Dedupe: only emit when something visible changed (corrected/natural/issues count/highlight),
+    // so we don't re-render the bubble on every token.
+    const signature = `${partial.is_correct}|${partial.corrected}|${partial.natural}|${partial.issues.length}|${partial.highlight ?? ""}`;
+    if (signature === lastSignature) return;
+    lastSignature = signature;
+    onPartial(partial);
+  };
+  const raw = await provider.stream(
+    {
+      messages,
+      temperature: 0,
+      maxTokens: includeGap ? 2048 : 1200,
+      jsonSchema: quickTutorJsonSchema(includeGap),
+      meta: { label: "tutor_fast" },
+      onFinish: (reason) => {
+        finish = reason;
+      },
+    },
+    onDelta,
+  );
+  return { raw, finish };
+}
+
+export async function quickAnalyze(
+  provider: ModelProvider,
+  ctx: TutorContext,
+  onPartial?: (analysis: TutorAnalysis) => void,
+): Promise<AnalyzeResult> {
+  const includeGap = !ctx.standardAnswer && likelyContainsNativeFallback(ctx);
+  const messages: ChatMessage[] = [
+    ...quickSystemMessages(ctx, includeGap),
+    { role: "user", content: userPrompt(ctx) },
+  ];
+  try {
+    const result = await requestQuickTutorRaw(
+      provider,
+      messages,
+      includeGap,
+      ctx,
+      onPartial,
+    );
+    const parsed = parseQuickTutorRaw(result.raw, ctx, includeGap);
+    if (parsed.analysis) return parsed;
+    logDebug(
+      "tutor",
+      `Fast correction parse failed: ${parsed.error.kind}: ${parsed.error.message}`,
+    );
+    return {
+      analysis: null,
+      diagnostic: `Fast correction failed: ${parsed.error.kind}: ${parsed.error.message}`,
+    };
+  } catch (e) {
+    logDebug(
+      "tutor",
+      `Fast correction request failed: ${e instanceof Error ? e.message : String(e)}`,
+    );
+    return {
+      analysis: null,
+      diagnostic: `Fast correction request failed: ${
+        e instanceof Error ? e.message : String(e)
+      }`,
+    };
+  }
+}
+
+function memoryRulesPrompt(ctx: TutorContext, includeGap: boolean): string {
+  const dictationRules = ctx.standardAnswer
+    ? `\nDICTATION MODE
+- The learner typed what they heard. The visible issues already mark the differences from the standard answer.
+- For each visible issue, assign a stable key of the form "listening:<word>" where <word> is the single most content-bearing ${ctx.targetLanguage} word that was missed or misheard, lowercased.
+- Use mastery_type="vocab" for dictation issue keys.
+- Do not emit mastery_updates for dictation; code derives correct listening evidence from the standard answer.`
+    : "";
+  return `You are the background memory-keying tutor for a language-learning app.
+
+The visible correction has already been generated and may already be shown to the learner.
+Your job is ONLY to attach stable mastery keys and discrete memory observations.
+Do not rewrite, re-correct, translate, or improve the visible correction text.
+${dictationRules}
+
+RULES
+- Return compact JSON only.
+- issue_keys: one entry for each visible issue that should become long-term error evidence.
+  Use issue_index from the visible issue list, starting at 0.
+- Reuse exact keys from KNOWN WEAK POINTS or RECENT MASTERY KEY HINTS whenever they describe the same underlying problem.
+- If no existing key applies, create a stable lowercase key with a useful prefix such as grammar:, vocab:, collocation:, spelling:, punctuation:, naturalness:, register:, or error_pattern:.
+- mastery_updates: look only at the latest user message. Emit "correct" only for already tracked keys shown below. Emit "introduced" only for new language introduced by the visible correction itself.
+- Never output counts, scores, provider settings, hidden settings, or prose explanations outside JSON.${
+    includeGap
+      ? `
+- expression_gap: the visible correction contains an expression gap. Assign a stable gap: key for the situation, plus stable keys for each visible key_item by item_index.`
+      : `
+- Do not output expression_gap for this turn.`
+  }
+
+OUTPUT CONTRACT
+- Return exactly one JSON object.
+- Always include issue_keys and mastery_updates.
+- Do not include corrected, natural, issues, highlight, explanations, or the user's message as top-level fields.`;
+}
+
+function memorySystemMessages(
+  ctx: TutorContext,
+  includeGap: boolean,
+): ChatMessage[] {
+  const dataBlock = `=== KNOWN WEAK POINTS (reuse these mastery_key values) ===
+${formatWeakList(ctx.weakList)}
+
+=== RECENT MASTERY KEY HINTS (reuse instead of making duplicates) ===
+${formatKeyHints(ctx.keyHints)}`;
+  return [
+    { role: "system", content: memoryRulesPrompt(ctx, includeGap) },
+    {
+      role: "system",
+      content: appendUserInstructions(dataBlock, ctx.customInstructions),
+    },
+  ];
+}
+
+function formatVisibleCorrectionForMemory(analysis: TutorAnalysis): string {
+  const issueLines =
+    analysis.issues.length === 0
+      ? "(none)"
+      : analysis.issues
+          .map(
+            (issue, index) =>
+              `${index}. [${issue.category}/${issue.severity}] "${oneLine(
+                issue.span_original,
+                120,
+              )}" -> "${oneLine(issue.span_corrected, 120)}"; ${oneLine(
+                issue.explanation,
+                180,
+              )}`,
+          )
+          .join("\n");
+  const gap = analysis.expression_gap;
+  const gapBlock = gap
+    ? `\n\nExpression gap:
+- original: ${oneLine(gap.original, 220)}
+- target_expression: ${oneLine(gap.target_expression, 220)}
+- key_items:
+${
+  gap.key_items.length === 0
+    ? "  (none)"
+    : gap.key_items
+        .map(
+          (item, index) =>
+            `  ${index}. ${oneLine(item.text, 80)} = ${oneLine(
+              item.gloss,
+              120,
+            )}`,
+        )
+        .join("\n")
+}`
+    : "";
+  return `is_correct: ${analysis.is_correct}
+corrected: ${oneLine(analysis.corrected, 260)}
+natural: ${oneLine(analysis.natural, 260)}
+highlight: ${analysis.highlight ? oneLine(analysis.highlight, 180) : "(none)"}
+
+Visible issues:
+${issueLines}${gapBlock}`;
+}
+
+function memoryUserPrompt(ctx: TutorContext, visible: TutorAnalysis): string {
+  const source = ctx.standardAnswer
+    ? `=== STANDARD ANSWER ===
+${ctx.standardAnswer}
+
+=== LEARNER TRANSCRIPTION ===
+${ctx.userInput}`
+    : `=== RECENT CONVERSATION ===
+${ctx.history || "(none)"}
+
+=== PARTNER'S LATEST MESSAGE ===
+${ctx.previousPartnerReply?.trim() || "(none)"}
+
+=== USER MESSAGE ===
+${ctx.userInput}`;
+  return `=== LANGUAGES ===
+Native: ${ctx.nativeLanguage}
+Target: ${ctx.targetLanguage}
+Level: ${ctx.level}
+
+${source}
+
+=== VISIBLE CORRECTION TO KEY ===
+${formatVisibleCorrectionForMemory(visible)}`;
+}
+
+function parseMemoryTutorRaw(
+  raw: string,
+  includeGap: boolean,
+):
+  | { value: TutorMemoryKeyingValue; error?: never }
+  | {
+      value: null;
+      error: TutorParseFailure;
+    } {
+  const parsedJson = parseLLMJson(raw);
+  if (!parsedJson.ok) {
+    return {
+      value: null,
+      error: { kind: parsedJson.kind, message: parsedJson.error },
+    };
+  }
+  const schema = includeGap ? TutorMemoryKeying : TutorMemoryKeyingCore;
+  const validated = schema.safeParse(parsedJson.value);
+  if (!validated.success) {
+    return {
+      value: null,
+      error: {
+        kind: "schema",
+        message: `Memory keying validation failed: ${formatZodError(validated.error)}`,
+      },
+    };
+  }
+  return {
+    value: includeGap
+      ? (validated.data as TutorMemoryKeyingValue)
+      : { ...validated.data, expression_gap: null },
+  };
+}
+
+function requestMemoryTutorRaw(
+  provider: ModelProvider,
+  messages: ChatMessage[],
+  includeGap: boolean,
+): Promise<string> {
+  return provider.generate({
+    messages,
+    temperature: 0,
+    maxTokens: 3072,
+    jsonSchema: tutorMemoryJsonSchema(includeGap),
+    meta: { label: "tutor_memory" },
+  });
+}
+
+function hasMemoryKeyingWork(
+  visible: TutorAnalysis,
+  ctx: TutorContext,
+): boolean {
+  if (visible.issues.length > 0 || visible.expression_gap) return true;
+  return ctx.weakList.length > 0 || (ctx.keyHints?.length ?? 0) > 0;
+}
+
+function indexedByIssue(
+  value: TutorMemoryKeyingValue,
+): Map<number, TutorMemoryKeyingValue["issue_keys"][number]> {
+  const out = new Map<number, TutorMemoryKeyingValue["issue_keys"][number]>();
+  for (const item of value.issue_keys) {
+    const key = normalizeKey(item.mastery_key);
+    if (!key || out.has(item.issue_index)) continue;
+    out.set(item.issue_index, { ...item, mastery_key: key });
+  }
+  return out;
+}
+
+function indexedByGapItem(
+  value: TutorMemoryKeyingValue["expression_gap"],
+): Map<
+  number,
+  NonNullable<TutorMemoryKeyingValue["expression_gap"]>["key_items"][number]
+> {
+  const out = new Map<
+    number,
+    NonNullable<TutorMemoryKeyingValue["expression_gap"]>["key_items"][number]
+  >();
+  if (!value) return out;
+  for (const item of value.key_items ?? []) {
+    const key = normalizeKey(item.mastery_key);
+    if (!key || out.has(item.item_index)) continue;
+    out.set(item.item_index, { ...item, mastery_key: key });
+  }
+  return out;
+}
+
+function applyMemoryKeying(
+  visible: TutorAnalysis,
+  keying: TutorMemoryKeyingValue,
+  ctx: TutorContext,
+): TutorAnalysis {
+  const issueKeys = indexedByIssue(keying);
+  const issues = visible.issues.map((issue, index) => {
+    const keyed = issueKeys.get(index);
+    return keyed
+      ? {
+          ...issue,
+          mastery_key: keyed.mastery_key,
+          mastery_label: keyed.mastery_label,
+          mastery_type: keyed.mastery_type,
+        }
+      : issue;
+  });
+
+  let expression_gap = visible.expression_gap;
+  if (expression_gap && keying.expression_gap) {
+    const gapItemKeys = indexedByGapItem(keying.expression_gap);
+    expression_gap = {
+      ...expression_gap,
+      mastery_key: normalizeKey(keying.expression_gap.mastery_key),
+      mastery_label: keying.expression_gap.mastery_label,
+      key_items: expression_gap.key_items.map((item, index) => {
+        const keyed = gapItemKeys.get(index);
+        return keyed
+          ? {
+              ...item,
+              mastery_key: keyed.mastery_key,
+              mastery_label: keyed.mastery_label,
+              mastery_type: keyed.mastery_type,
+            }
+          : item;
+      }),
+    };
+  }
+
+  const mastery_updates = keying.mastery_updates
+    .map((update) => ({ ...update, key: normalizeKey(update.key) }))
+    .filter((update) => update.key && !isTemporaryTutorKey(update.key));
+
+  return finalizeTutorAnalysis(
+    {
+      ...visible,
+      issues,
+      mastery_updates,
+      expression_gap,
+    },
+    ctx,
+  );
+}
+
+function temporaryMemoryKeys(analysis: TutorAnalysis): string[] {
+  const keys: string[] = [];
+  for (const [index, issue] of analysis.issues.entries()) {
+    if (isTemporaryTutorKey(issue.mastery_key)) {
+      keys.push(`issues[${index}].mastery_key`);
+    }
+  }
+  const gap = analysis.expression_gap;
+  if (gap) {
+    if (isTemporaryTutorKey(gap.mastery_key)) {
+      keys.push("expression_gap.mastery_key");
+    }
+    for (const [index, item] of gap.key_items.entries()) {
+      if (isTemporaryTutorKey(item.mastery_key)) {
+        keys.push(`expression_gap.key_items[${index}].mastery_key`);
+      }
+    }
+  }
+  return keys;
+}
+
+export async function analyzeMemory(
+  provider: ModelProvider,
+  ctx: TutorContext,
+  visible: TutorAnalysis,
+): Promise<AnalyzeResult> {
+  if (!hasMemoryKeyingWork(visible, ctx)) {
+    return { analysis: finalizeTutorAnalysis(visible, ctx) };
+  }
+  const includeGap = !!visible.expression_gap;
+  const messages: ChatMessage[] = [
+    ...memorySystemMessages(ctx, includeGap),
+    { role: "user", content: memoryUserPrompt(ctx, visible) },
+  ];
+  try {
+    const raw = await requestMemoryTutorRaw(provider, messages, includeGap);
+    const parsed = parseMemoryTutorRaw(raw, includeGap);
+    if (!parsed.value) {
+      return {
+        analysis: null,
+        diagnostic: `Memory keying failed: ${parsed.error.kind}: ${parsed.error.message}`,
+      };
+    }
+    const analysis = applyMemoryKeying(visible, parsed.value, ctx);
+    const missing = temporaryMemoryKeys(analysis);
+    if (missing.length > 0) {
+      return {
+        analysis: null,
+        diagnostic: `Memory keying incomplete: ${missing.join(", ")}`,
+      };
+    }
+    return { analysis };
+  } catch (e) {
+    return {
+      analysis: null,
+      diagnostic: `Memory keying request failed: ${
+        e instanceof Error ? e.message : String(e)
+      }`,
+    };
+  }
 }
 
 // Fallback: does not rely on JSON schema; fixed plain-text format for direct UI rendering.
@@ -598,10 +1364,10 @@ function parseTutorRaw(raw: string, ctx: TutorContext): TutorParseResult {
   };
 }
 
-const TUTOR_MAX_OUTPUT_TOKENS = 4096;
-// Reasoning models can spend the whole budget thinking before emitting any answer (finish_reason length +
-// empty text). Retry once with a larger cap so the JSON still fits after the reasoning.
-const TUTOR_RETRY_MAX_OUTPUT_TOKENS = 8192;
+const TUTOR_MAX_OUTPUT_TOKENS = 32768;
+// Reasoning models can spend the whole budget thinking before emitting any answer, and regular
+// models can still cut a verbose TutorAnalysis mid-JSON. Retry once with a larger cap.
+const TUTOR_RETRY_MAX_OUTPUT_TOKENS = 65536;
 
 interface TutorRawResult {
   raw: string;
@@ -609,8 +1375,9 @@ interface TutorRawResult {
   finish?: FinishReason;
 }
 
-// Single generate call that captures the provider finish reason and, when the model truncated on reasoning
-// (finish_reason length) without producing text, retries once with a larger token budget.
+// Single generate call that captures the provider finish reason and, when the model hits the
+// output cap, retries once with a larger token budget. A length finish can leave either empty
+// content (reasoning consumed the budget) or partial JSON (visible answer was cut mid-object).
 async function generateTutorRaw(
   provider: ModelProvider,
   opts: Omit<GenerateOptions, "onFinish" | "maxTokens">,
@@ -627,10 +1394,10 @@ async function generateTutorRaw(
     });
   };
   let raw = await run(TUTOR_MAX_OUTPUT_TOKENS);
-  if (!raw.trim() && finish?.kind === "length") {
+  if (finish?.kind === "length") {
     logDebug(
       "tutor",
-      "Tutor output truncated on reasoning (finish_reason length) with empty text; retrying with a larger token budget",
+      "Tutor output hit the token limit (finish_reason length); retrying with a larger token budget",
     );
     raw = await run(TUTOR_RETRY_MAX_OUTPUT_TOKENS);
   }

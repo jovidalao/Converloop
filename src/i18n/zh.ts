@@ -35,6 +35,8 @@ export const zh: Messages = {
     sttNoProvider: "尚未选择语音转写 provider。请到设置 → 语音输入选择一个。",
     sttNoKey: "尚未配置语音转写 key。请到设置 → 语音输入填写。",
     ttsNoKey: "请先到设置 → 朗读里配置 MiMo API key。",
+    ttsNoBaseUrl: "请先到设置 → 朗读里配置 MiMo Base URL。",
+    ttsBadBaseUrl: "MiMo Base URL 必须以 http:// 或 https:// 开头。",
     requestAuth: "Provider 鉴权失败。请检查 API key 或重新登录。",
     requestQuota: "Provider 因配额或限流拒绝了请求。",
     requestTimeout: "Provider 请求超时。请稍后重试。",
@@ -278,6 +280,7 @@ export const zh: Messages = {
       "已创建专项课。它已加入「训练中心」,可直接开始或在那里编辑。",
     exported: "已导出到下方「导入/导出」里的包文本框。",
     imported: "包已导入: {lessons} 个专项课、{skills} 个技能。",
+    importedSkipped: "另有 {n} 个完全相同的条目已安装过,已跳过。",
   },
   sidebar: {
     justNow: "刚刚",
@@ -292,7 +295,7 @@ export const zh: Messages = {
     reviewDrill: "弱项闪练",
     reviewDrillTooltip: "主动检索训练:定向出题,逼你亲口用出到期复习的弱项",
     customLearning: "训练中心",
-    customLearningTooltip: "开始内置训练或浏览专项课",
+    customLearningTooltip: "开始训练模式或浏览专项课",
     listening: "听力回放",
     listeningTooltip: "把过往对话里的句子按顺序循环播放,磨耳朵练听力",
     dictationReview: "听写回放",
@@ -427,19 +430,33 @@ export const zh: Messages = {
       "训练定义将被删除;已有会话会按创建时的快照继续工作。",
     title: "训练中心",
     description:
-      "从内置训练开始,或挑一门专项课先预览再进入。这里的练习都会围绕你的学习数据开一段训练会话。",
+      "从训练模式开始,或挑一门专项课。这里的练习都会围绕你的学习数据开一段训练会话 —— 内置模式可以复制成自己的版本微调,也可以用 AI 生成全新玩法。",
     manage: "创建 / 管理",
-    drillsLabel: "内置训练",
-    reviewDrillTitle: "弱项闪练",
-    reviewDrillDesc: "把当前最值得复习的条目变成短任务,快速练一轮产出。",
-    dictationTitle: "听写",
-    dictationDesc: "听自适应句子,把听到的内容原样打出来。",
-    quickfireTitle: "情景演练",
-    quickfireDesc: "在具体情境里应对任务,顺手拉起到期复习项。",
+    drillsLabel: "训练模式",
     lessonsLabel: "专项课",
     empty: "还没有专项课。点上方按钮创建一个。",
     previewHint: "开始新专项课会话前，先确认这门课是否符合当前目标。",
     startLesson: "开始专项课",
+  },
+  builtinLessons: {
+    dailyReview: {
+      name: "每日复习",
+      description: "先给你一份今日练习报告,再带你逐个复习最值得回顾的点。",
+      intro:
+        "开场先汇报你今天练了什么:做得好的地方、被纠正的问题、最值得复习的 3 个点,然后把每个点变成简短的针对性操练。",
+    },
+    grammarDrill: {
+      name: "语法巩固",
+      description: "逐条讲解你最近的语法错误,然后针对性操练直到掌握。",
+      intro:
+        "先诊断你最近的语法错误并按底层规律归类,再逐个击破 —— 讲解、举例、让你亲手造句,巩固之后才进入下一个。",
+    },
+    expressionGap: {
+      name: "表达补缺",
+      description: "把退回母语或中外夹杂的表达时刻,变成可复用的目标语句型。",
+      intro:
+        "回顾你想说却卡壳、退回母语的时刻,教你自然的目标语说法和可套用的句型,再让你结合自己的生活造一个新句子。",
+    },
   },
   listening: {
     title: "听力回放",
@@ -1140,6 +1157,7 @@ export const zh: Messages = {
     importEnabled: "导入后启用",
     importDisabled: "默认关闭导入",
     importedPackage: "包已导入：{skills} 个技能，{lessons} 个专项课。",
+    importedPackageSkipped: "另有 {n} 个完全相同的条目已安装过,已跳过。",
     outputPreviewObserver:
       "输出 → 教练面板中的一条笔记（memory_proposals 需你确认后才写入）",
     outputPreviewAction: "输出 → 新对话情境，自动开启一段新对话",
@@ -1269,11 +1287,11 @@ export const zh: Messages = {
       },
       tutor: {
         label: "导师讲解",
-        body: "导师 agent 标出原句里的错误片段,给出修正,并结合上下文解释。",
+        body: "批改边生成边落在原句的错误片段上:改正、更地道的说法,以及结合上下文的解释。",
       },
       memory: {
         label: "记忆更新",
-        body: "代码把带证据的信号写入本地,再把到期内容带回之后的练习。",
+        body: "后台把每条信号挂到稳定的知识点上,代码留下证据写入本地,再把到期内容带回之后的练习。",
       },
     },
     principlesTitle: "为什么这样设计",

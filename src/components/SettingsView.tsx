@@ -115,6 +115,7 @@ import {
   MIMO_VOICES,
   normalizeAutoSpeakIntervalSeconds,
   resolveEdgeVoice,
+  resolveMimoVoice,
   saveTtsConfig,
   type TtsConfig,
   type TtsProvider,
@@ -2001,7 +2002,7 @@ export function SettingsView({
           apiKey,
           baseUrl: ttsCfg.baseUrl,
           model: ttsCfg.model,
-          voice: ttsCfg.voice,
+          voice: resolveMimoVoice(ttsCfg.voice),
           stylePrompt: ttsCfg.stylePrompt,
           text: "Hello, this is a test.",
         });

@@ -67,6 +67,8 @@
   --foreground-80: color-mix(in oklch, var(--foreground) 80%, var(--background));
   --foreground-90: color-mix(in oklch, var(--foreground) 90%, var(--background));
   --foreground-95: color-mix(in oklch, var(--foreground) 95%, var(--background));
+  --selection-bg: color-mix(in oklab, var(--brand) 22%, var(--background));
+  --selection-fg: var(--foreground);
 
   /* === shadcn-compat (derived from the 6 base colors) === */
   --primary: var(--brand);
@@ -171,6 +173,8 @@
   --foreground-80: color-mix(in oklch, var(--foreground) 80%, var(--background));
   --foreground-90: color-mix(in oklch, var(--foreground) 90%, var(--background));
   --foreground-95: color-mix(in oklch, var(--foreground) 95%, var(--background));
+  --selection-bg: color-mix(in oklab, var(--brand) 68%, var(--background));
+  --selection-fg: var(--brand-foreground);
 
   /* === shadcn-compat === */
   --primary: var(--brand);
@@ -576,8 +580,8 @@
     accent-color: var(--primary);
   }
   ::selection {
-    background: var(--foreground-20);
-    color: var(--foreground);
+    background: var(--selection-bg);
+    color: var(--selection-fg);
   }
   *:focus-visible {
     outline: 1px solid var(--ring);
@@ -712,6 +716,16 @@
 [data-tauri-drag-region] select,
 [data-tauri-drag-region] a,
 [data-tauri-drag-region] [data-no-window-drag] {
+  app-region: no-drag;
+  -webkit-app-region: no-drag;
+}
+
+/* Message text must stay selectable even inside custom chrome / drag-aware
+   surfaces. The annotation island also uses this marker to decide which
+   selections are valid for learning actions. */
+[data-selectable-context] {
+  user-select: text;
+  -webkit-user-select: text;
   app-region: no-drag;
   -webkit-app-region: no-drag;
 }

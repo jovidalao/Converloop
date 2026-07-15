@@ -54,6 +54,12 @@ export function normalizeKey(key: string): string {
     .replace(/^_|_$/g, "");
 }
 
+export const TEMPORARY_TUTOR_KEY_PREFIX = "quick:";
+
+export function isTemporaryTutorKey(key: string): boolean {
+  return normalizeKey(key).startsWith(TEMPORARY_TUTOR_KEY_PREFIX);
+}
+
 export function statusFromCounts(
   seenCount: number,
   errorCount: number,
@@ -141,6 +147,7 @@ export function deriveSignals(analysis: TutorAnalysis): Signal[] {
   const claimed = new Set<string>();
   for (const issue of analysis.issues) {
     const key = normalizeKey(issue.mastery_key);
+    if (isTemporaryTutorKey(key)) continue;
     signals.push({
       key,
       label: issue.mastery_label,
@@ -153,6 +160,7 @@ export function deriveSignals(analysis: TutorAnalysis): Signal[] {
   }
   for (const update of analysis.mastery_updates) {
     const key = normalizeKey(update.key);
+    if (isTemporaryTutorKey(key)) continue;
     if (claimed.has(key)) continue; // error takes priority; duplicate updates are also deduplicated
     signals.push({
       key,
@@ -168,7 +176,7 @@ export function deriveSignals(analysis: TutorAnalysis): Signal[] {
   const gap = analysis.expression_gap;
   if (gap) {
     const gapKey = normalizeKey(gap.mastery_key);
-    if (!claimed.has(gapKey)) {
+    if (!isTemporaryTutorKey(gapKey) && !claimed.has(gapKey)) {
       signals.push({
         key: gapKey,
         label: gap.mastery_label,
@@ -182,6 +190,7 @@ export function deriveSignals(analysis: TutorAnalysis): Signal[] {
     }
     for (const item of gap.key_items) {
       const key = normalizeKey(item.mastery_key);
+      if (isTemporaryTutorKey(key)) continue;
       if (claimed.has(key)) continue;
       signals.push({
         key,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { extractDrillDocument } from "../agents/drill-builder";
 import { buildDrillAuthoringSpec } from "./authoring-spec";
+import { BUILTIN_DRILL_SEEDS } from "./builtins";
 import { localizeDrill, parseDrillDocument } from "./format";
 
 const VALID_DOC = `---
@@ -152,6 +153,24 @@ Start now.
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.warnings.join(" ")).toContain("{{setup}}");
+    }
+  });
+});
+
+describe("built-in drill seeds", () => {
+  // The built-ins double as the format examples users duplicate and export, so they must parse
+  // cleanly (no warnings) and carry a complete introduction in English and Chinese.
+  it("parse without warnings and ship complete localized introductions", () => {
+    for (const seed of BUILTIN_DRILL_SEEDS) {
+      const parsed = parseDrillDocument(seed.sourceMd);
+      expect(parsed.ok, seed.id).toBe(true);
+      if (!parsed.ok) continue;
+      expect(parsed.warnings, seed.id).toEqual([]);
+      expect(parsed.def.intro, seed.id).toBeTruthy();
+      const zh = localizeDrill(parsed.def, "zh-CN");
+      expect(zh.name, seed.id).not.toBe(parsed.def.name);
+      expect(zh.description, seed.id).not.toBe(parsed.def.description);
+      expect(zh.intro, seed.id).not.toBe(parsed.def.intro);
     }
   });
 });

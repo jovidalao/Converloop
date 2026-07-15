@@ -88,6 +88,87 @@ export const TutorAnalysis = TutorAnalysisCore.extend({
 });
 export type TutorAnalysis = z.infer<typeof TutorAnalysis>;
 
+// Fast visible correction: no mastery keys, no memory updates. This is the
+// latency-sensitive UI pass; the full TutorAnalysis still runs in the background
+// for stable mastery bookkeeping.
+export const QuickIssue = z.object({
+  category: IssueCategory,
+  span_original: z.string(),
+  span_corrected: z.string(),
+  explanation: z.string(),
+  severity: z.enum(["minor", "moderate", "major"]),
+});
+export type QuickIssue = z.infer<typeof QuickIssue>;
+
+export const QuickGapKeyItem = z.object({
+  text: z.string(),
+  gloss: z.string(),
+});
+export type QuickGapKeyItem = z.infer<typeof QuickGapKeyItem>;
+
+export const QuickExpressionGap = z.object({
+  original: z.string(),
+  target_expression: z.string(),
+  template: z.string().optional(),
+  explanation: z.string(),
+  key_items: z.array(QuickGapKeyItem).optional().default([]),
+  usage_note: z.string().optional(),
+});
+export type QuickExpressionGap = z.infer<typeof QuickExpressionGap>;
+
+export const QuickTutorCorrectionCore = z.object({
+  is_correct: z.boolean(),
+  corrected: z.string(),
+  natural: z.string(),
+  issues: z.array(QuickIssue),
+  highlight: z.string().nullable().optional(),
+});
+export type QuickTutorCorrectionCore = z.infer<typeof QuickTutorCorrectionCore>;
+
+export const QuickTutorCorrection = QuickTutorCorrectionCore.extend({
+  expression_gap: QuickExpressionGap.nullable(),
+});
+export type QuickTutorCorrection = z.infer<typeof QuickTutorCorrection>;
+
+// Background memory keying: the fast correction already produced the visible
+// corrected/natural/issue text. This pass only attaches stable mastery keys and
+// emits discrete memory observations, so it stays much smaller than TutorAnalysis.
+export const MemoryIssueKey = z.object({
+  issue_index: z.number().int().min(0),
+  mastery_key: z.string(),
+  mastery_label: z.string(),
+  mastery_type: MasteryType,
+});
+export type MemoryIssueKey = z.infer<typeof MemoryIssueKey>;
+
+export const MemoryGapKeyItem = z.object({
+  item_index: z.number().int().min(0),
+  mastery_key: z.string(),
+  mastery_label: z.string(),
+  mastery_type: GapKeyItemType,
+});
+export type MemoryGapKeyItem = z.infer<typeof MemoryGapKeyItem>;
+
+export const MemoryExpressionGapKeying = z.object({
+  mastery_key: z.string(),
+  mastery_label: z.string(),
+  key_items: z.array(MemoryGapKeyItem).optional().default([]),
+});
+export type MemoryExpressionGapKeying = z.infer<
+  typeof MemoryExpressionGapKeying
+>;
+
+export const TutorMemoryKeyingCore = z.object({
+  issue_keys: z.array(MemoryIssueKey).default([]),
+  mastery_updates: z.array(MasteryUpdate).default([]),
+});
+export type TutorMemoryKeyingCore = z.infer<typeof TutorMemoryKeyingCore>;
+
+export const TutorMemoryKeying = TutorMemoryKeyingCore.extend({
+  expression_gap: MemoryExpressionGapKeying.nullable(),
+});
+export type TutorMemoryKeying = z.infer<typeof TutorMemoryKeying>;
+
 // JSON schema for provider structured output: inline refs, strip $schema, so OpenAI-compatible
 // endpoints can consume it directly. includeGap=false sends the shallow core schema for turns that
 // cannot have an expression gap; parsing still validates against the full TutorAnalysis (a missing
@@ -99,5 +180,25 @@ export function tutorJsonSchema(includeGap = true): {
   return toJsonSchema(
     "TutorAnalysis",
     includeGap ? TutorAnalysis : TutorAnalysisCore,
+  );
+}
+
+export function quickTutorJsonSchema(includeGap = true): {
+  name: string;
+  schema: Record<string, unknown>;
+} {
+  return toJsonSchema(
+    "QuickTutorCorrection",
+    includeGap ? QuickTutorCorrection : QuickTutorCorrectionCore,
+  );
+}
+
+export function tutorMemoryJsonSchema(includeGap = true): {
+  name: string;
+  schema: Record<string, unknown>;
+} {
+  return toJsonSchema(
+    "TutorMemoryKeying",
+    includeGap ? TutorMemoryKeying : TutorMemoryKeyingCore,
   );
 }

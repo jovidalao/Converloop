@@ -1,5 +1,23 @@
 import { invoke } from "@tauri-apps/api/core";
+import { staticT } from "../i18n";
 import { base64ToArrayBuffer } from "./audio";
+
+export function buildMimoChatCompletionsUrl(baseUrl: string): string {
+  const trimmed = baseUrl.trim();
+  if (!trimmed) throw new Error(staticT("errors.ttsNoBaseUrl"));
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error(staticT("errors.ttsBadBaseUrl"));
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error(staticT("errors.ttsBadBaseUrl"));
+  }
+
+  return `${trimmed.replace(/\/+$/, "")}/chat/completions`;
+}
 
 export async function synthesizeMimo(opts: {
   apiKey: string;
@@ -9,7 +27,7 @@ export async function synthesizeMimo(opts: {
   stylePrompt: string;
   text: string;
 }): Promise<ArrayBuffer> {
-  const url = `${opts.baseUrl.replace(/\/+$/, "")}/chat/completions`;
+  const url = buildMimoChatCompletionsUrl(opts.baseUrl);
   const body = {
     model: opts.model,
     messages: [

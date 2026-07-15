@@ -6,7 +6,7 @@ import {
   RefreshCwIcon,
   SparklesIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { version } from "../../package.json";
 import { useTranslation } from "../i18n";
 import { DESIGN_DOC_URL, GITHUB_URL, WEBSITE_URL } from "../lib/links";
@@ -19,11 +19,37 @@ type UpdateStatus =
   | { kind: "available"; version: string; releaseUrl: string }
   | { kind: "error" };
 
-export function AboutView() {
+type AboutViewProps = {
+  onOpenOnboarding?: () => void;
+};
+
+const ONBOARDING_LOGO_CLICK_TARGET = 5;
+const ONBOARDING_LOGO_CLICK_WINDOW_MS = 1500;
+
+export function AboutView({ onOpenOnboarding }: AboutViewProps) {
   const { t } = useTranslation();
+  const logoClickRef = useRef({ count: 0, startedAt: 0 });
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus>({
     kind: "idle",
   });
+
+  function handleLogoClick() {
+    if (!onOpenOnboarding) return;
+
+    const now = performance.now();
+    const streak = logoClickRef.current;
+    if (now - streak.startedAt > ONBOARDING_LOGO_CLICK_WINDOW_MS) {
+      streak.count = 0;
+      streak.startedAt = now;
+    }
+
+    streak.count += 1;
+    if (streak.count >= ONBOARDING_LOGO_CLICK_TARGET) {
+      streak.count = 0;
+      streak.startedAt = now;
+      onOpenOnboarding();
+    }
+  }
 
   async function handleCheckForUpdate() {
     setUpdateStatus({ kind: "checking" });
@@ -115,14 +141,19 @@ export function AboutView() {
     <div className="h-full overflow-y-auto">
       <div className="w-full max-w-3xl px-6 pt-12 pb-12">
         <header className="flex flex-col gap-5 sm:flex-row sm:items-start">
-          <span className="inline-flex size-20 shrink-0 items-center justify-center rounded-2xl bg-primary/10 p-2 shadow-sm ring-1 ring-border">
+          <button
+            type="button"
+            onClick={handleLogoClick}
+            className="inline-flex size-20 shrink-0 items-center justify-center rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            aria-label="Converloop"
+          >
             <img
               src="/icon.svg"
               alt=""
-              className="size-16"
+              className="size-20"
               aria-hidden="true"
             />
-          </span>
+          </button>
           <div className="min-w-0">
             <p className="m-0 text-ui-caption font-medium text-primary">
               {t("about.eyebrow")}

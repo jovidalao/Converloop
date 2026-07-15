@@ -44,6 +44,7 @@ The v1 learning loop is complete and usable for daily practice. The current prod
 ### Conversation And Correction
 
 - Streaming target-language conversation replies, with the tutor agent running in parallel so correction does not block the first token.
+- Two-stage correction: a fast pass streams the visible correction progressively as it is generated, while a background pass attaches stable mastery keys and memory updates without delaying the feedback.
 - Coach Panel for turn feedback, learning signals remembered by the system, due review items, and custom observer notes.
 - Structured correction: full corrected sentence, more natural alternative, error span, native-language explanation, severity, and traceable mastery key.
 - Expression gaps: native-language or mixed-language input opens a "how to say this" teaching panel instead of a normal red/green diff.
@@ -86,7 +87,7 @@ The v1 learning loop is complete and usable for daily practice. The current prod
 
 - LLM providers: OpenAI-compatible endpoints, Anthropic, Gemini, plus Claude / ChatGPT subscription OAuth login paths.
 - STT: Soniox real-time streaming, OpenAI-compatible batch transcription, local Parakeet, and local Qwen3-ASR.
-- TTS: free Edge Read Aloud and MiMo TTS, with auto-speak, manual speak, rate/pitch/voice settings, and audio caching.
+- TTS: free Edge Read Aloud (keyless, works out of the box) and MiMo TTS (official endpoint prefilled, bring your own key), with auto-speak, manual speak, rate/pitch/voice settings, and audio caching.
 - Bilingual reading, on-demand explanation, and selection translation/analysis are all registered as auditable capabilities.
 - Listening page can turn past conversation lines into playable listening material.
 
@@ -97,6 +98,7 @@ The v1 learning loop is complete and usable for daily practice. The current prod
 - One-click readable JSON backup and restore for conversations, learning data, profile, and non-secret settings.
 - Settings mirror restores key provider, voice, theme, and shortcut settings if WebView data is cleared.
 - English and Chinese UI, command palette, editable shortcuts, themes, and accent settings.
+- In-app update check on the About page.
 - macOS and Windows builds are validated in CI.
 
 ## Tech Stack

@@ -18,24 +18,6 @@ Converloop 是一个本地优先的 AI 语言学习桌面端,面向希望练习�
 
 你用目标语言说或写一句话后,Converloop 会先返回自然的流式回复,同时并行生成结构化反馈。系统在本地记录错误、正确使用、表达缺口和复习证据,再把这些学习状态带回后续对话、专项课、听力练习和训练任务。
 
-## 截图
-
-真实产品截图准备好后放到 `docs/screenshots/`。README 已经预留了主叙事对应的图片位：
-
-<!--
-<p align="center">
-  <img alt="Converloop 对话与行内纠错" src="docs/screenshots/conversation.png" width="880">
-</p>
-
-<p align="center">
-  <img alt="Converloop Coach Panel 与学习记忆" src="docs/screenshots/coach-panel.png" width="880">
-</p>
-
-<p align="center">
-  <img alt="Converloop 训练中心" src="docs/screenshots/practice-center.png" width="880">
-</p>
--->
-
 ## 为什么是 Converloop
 
 - **对话优先。** 应用先回应你想表达的意思,再开始教学,所以练习仍然像聊天。
@@ -62,6 +44,7 @@ v1 核心链路已完成并可日常使用。当前重点是桌面端、本地�
 ### 对话与批改
 
 - 目标语言流式对话回复,批改 agent 并行运行,不阻塞首 token。
+- 两段式批改:快速批改边生成边渐进展示可见纠错,后台再补稳定 mastery key 和记忆更新,不拖慢反馈。
 - Coach Panel 展示本轮反馈、系统记下的学习信号、到期复习项和自定义观察结果。
 - 结构化批改:完整改正版、更地道说法、错误 span、母语解释、严重程度和可追踪 mastery key。
 - 表达缺口:母语 / 混说输入会进入“这句话怎么说”的教学面板,而不是普通红绿 diff。
@@ -104,7 +87,7 @@ v1 核心链路已完成并可日常使用。当前重点是桌面端、本地�
 
 - LLM provider:OpenAI 兼容端点、Anthropic、Gemini,以及 Claude / ChatGPT 订阅 OAuth 登录路径。
 - STT:Soniox 实时流式、OpenAI 兼容批量转写、本地 Parakeet、本地 Qwen3-ASR。
-- TTS:免费 Edge Read Aloud 和 MiMo TTS,支持自动朗读、手动朗读、语速 / 音高 / voice 配置和缓存。
+- TTS:免费 Edge Read Aloud(无需密钥,开箱即用)和 MiMo TTS(内置官方端点,自带 key),支持自动朗读、手动朗读、语速 / 音高 / voice 配置和缓存。
 - 双语阅读、按需讲解、划词翻译 / 解析都作为可审计能力接入。
 - “磨耳朵”听力页可把过往对话句子变成可播放听力材料。
 
@@ -115,6 +98,7 @@ v1 核心链路已完成并可日常使用。当前重点是桌面端、本地�
 - 一键导出 / 导入可读 JSON 备份:会话、学习数据、档案和非密设置。
 - 设置镜像可在 WebView 数据丢失后恢复 provider、语音、主题、快捷键等关键配置。
 - 支持中英文界面、命令面板、快捷键编辑、主题 / accent 配置。
+- About 页支持应用内更新检查。
 - macOS 和 Windows 都在 CI 中编译验证。
 
 ## 技术栈

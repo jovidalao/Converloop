@@ -7,7 +7,8 @@ import { converse } from "../agents/conversation";
 import { appendUserInstructions } from "../agents/custom-instructions";
 import { runLearningAgent } from "../agents/learning";
 import { generateLearningAgentDraft } from "../agents/learning-agent-builder";
-import { analyze } from "../agents/tutor";
+import type { TutorAnalysis } from "../agents/schema";
+import { analyze, analyzeMemory, quickAnalyze } from "../agents/tutor";
 import { getProvider, loadConfig } from "../config";
 import {
   type AgentModifiers,
@@ -238,23 +239,110 @@ const tutorObserver: Observer = {
       ctx.callbacks.onAnalysis(null);
       return;
     }
-    const { analysis, proseFeedback, diagnostic, error } = await analyze(
+    const baseTutorContext = {
+      ...ctx.langs,
+      experiencePreferences: ctx.tutorPreferences,
+      ignoreCapitalizationIssues: ctx.tutorFlags.ignoreCapitalizationIssues,
+      ignorePunctuationIssues: ctx.tutorFlags.ignorePunctuationIssues,
+      weakList: ctx.weakList,
+      keyHints: ctx.keyHints,
+      history: ctx.tutorHistory,
+      previousPartnerReply: ctx.previousPartnerReply,
+      userInput: ctx.userInput,
+      standardAnswer: ctx.dictationStandardAnswer,
+      customInstructions:
+        getBuiltinAgentOverride("builtin:tutor")?.instructions,
+    };
+
+    const quick = await quickAnalyze(
       ctx.provider,
-      {
-        ...ctx.langs,
-        experiencePreferences: ctx.tutorPreferences,
-        ignoreCapitalizationIssues: ctx.tutorFlags.ignoreCapitalizationIssues,
-        ignorePunctuationIssues: ctx.tutorFlags.ignorePunctuationIssues,
-        weakList: ctx.weakList,
-        keyHints: ctx.keyHints,
-        history: ctx.tutorHistory,
-        previousPartnerReply: ctx.previousPartnerReply,
-        userInput: ctx.userInput,
-        standardAnswer: ctx.dictationStandardAnswer,
-        customInstructions:
-          getBuiltinAgentOverride("builtin:tutor")?.instructions,
-      },
+      baseTutorContext,
+      ctx.callbacks.onPartialAnalysis,
     );
+    const quickAnalysis = quick.analysis;
+    if (quickAnalysis) ctx.callbacks.onAnalysis(quickAnalysis);
+
+    let memoryContext = {
+      weakList: ctx.weakList,
+      keyHints: ctx.keyHints,
+    };
+    try {
+      memoryContext = ctx.tutorMemoryContext
+        ? await ctx.tutorMemoryContext
+        : memoryContext;
+    } catch (e) {
+      logError("turn", "Correction context load failed", e);
+      if (!quickAnalysis) {
+        ctx.callbacks.onAnalysis(null, {
+          error: `Correction context failed: ${
+            e instanceof Error ? e.message : String(e)
+          }`,
+          diagnostic: quick.diagnostic,
+        });
+      }
+      return;
+    }
+
+    let analysis: TutorAnalysis | null = null;
+    let proseFeedback: string | undefined;
+    let diagnostic: string | undefined;
+    let error: string | undefined;
+    const fullTutorContext = {
+      ...baseTutorContext,
+      weakList: memoryContext.weakList,
+      keyHints: memoryContext.keyHints,
+    };
+
+    if (quickAnalysis) {
+      const memory = await analyzeMemory(
+        ctx.provider,
+        fullTutorContext,
+        quickAnalysis,
+      );
+      if (memory.analysis) {
+        analysis = memory.analysis;
+        diagnostic = [quick.diagnostic, memory.diagnostic]
+          .filter(Boolean)
+          .join("\n\n");
+      } else {
+        // Memory keying failed but the visible correction already shipped. Keep the quick analysis
+        // instead of re-running the slow full `analyze` pass (which would redo the whole correction
+        // just to recover stable keys). The quick analysis carries temporary `quick:` mastery keys,
+        // which deriveSignals skips — so no mastery bookkeeping is recorded this turn. That is the
+        // intended graceful degradation ("mastery not updated this turn"), not a wrong write.
+        analysis = quickAnalysis;
+        diagnostic = [quick.diagnostic, memory.diagnostic]
+          .filter(Boolean)
+          .join("\n\n");
+      }
+    } else {
+      // Quick correction itself failed: fall back to the full structured pass (which can also recover
+      // via JSON repair + plain-text prose). This is the only path that still re-analyzes from scratch.
+      const full = await analyze(ctx.provider, fullTutorContext);
+      analysis = full.analysis;
+      proseFeedback = full.proseFeedback;
+      diagnostic = [quick.diagnostic, full.diagnostic]
+        .filter(Boolean)
+        .join("\n\n");
+      error = full.error;
+    }
+
+    if (analysis) {
+      ctx.callbacks.onAnalysis(analysis, {
+        diagnostic: diagnostic || undefined,
+      });
+    } else if (proseFeedback && !quickAnalysis) {
+      ctx.callbacks.onAnalysis(null, {
+        proseFeedback,
+        error,
+        diagnostic: diagnostic || undefined,
+      });
+    } else if (error && !quickAnalysis) {
+      ctx.callbacks.onAnalysis(null, {
+        error,
+        diagnostic: diagnostic || undefined,
+      });
+    }
 
     // Wait for the current turn row to be persisted before writing back; if persistence fails (reply errored) abandon bookkeeping, same as before migration.
     let turnId: string;
@@ -265,7 +353,6 @@ const tutorObserver: Observer = {
     }
 
     if (analysis) {
-      ctx.callbacks.onAnalysis(analysis);
       try {
         // Mastery routing follows the drill's mastery enum (code bookkeeping; the LLM never touches counts):
         //   production → normal ledger;  review → same ledger tagged source="review" (targeted retrieval);
@@ -293,6 +380,7 @@ const tutorObserver: Observer = {
         logError("turn", "Correction bookkeeping failed", e);
         ctx.callbacks.onAnalysis(analysis, {
           error: `Correction shown but save failed: ${msg}`,
+          diagnostic,
         });
       }
     } else if (proseFeedback) {
@@ -301,9 +389,6 @@ const tutorObserver: Observer = {
       } catch (e) {
         logError("turn", "Plain-text correction save failed", e);
       }
-      ctx.callbacks.onAnalysis(null, { proseFeedback, error, diagnostic });
-    } else if (error) {
-      ctx.callbacks.onAnalysis(null, { error, diagnostic });
     }
   },
 };

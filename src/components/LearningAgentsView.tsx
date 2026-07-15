@@ -203,11 +203,14 @@ export function LearningAgentsView({
       });
       await refreshLocalItems();
       await onRefresh();
+      const summary = t("learningAgents.imported", {
+        lessons: result.lessonCount,
+        skills: result.runtimeSkillCount,
+      });
       setMessage(
-        t("learningAgents.imported", {
-          lessons: result.lessonCount,
-          skills: result.runtimeSkillCount,
-        }),
+        result.skippedCount > 0
+          ? `${summary} ${t("learningAgents.importedSkipped", { n: result.skippedCount })}`
+          : summary,
       );
     } catch (e) {
       reportError(e);

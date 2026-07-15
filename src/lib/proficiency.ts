@@ -59,6 +59,24 @@ const COMPREHENSION_HINT: Record<ComprehensionStrain, string> = {
   high: "They often ask for help understanding replies, so favor simpler phrasing and shorter replies for now.",
 };
 
+// "No evidence yet" snapshot used as a placeholder when a context object must be constructed before the
+// real proficiency has loaded (the reply agent overwrites it before running; observers never read it).
+export const EMPTY_PROFICIENCY_SNAPSHOT: ProficiencySnapshot = {
+  hasEvidence: false,
+  productionBand: "developing",
+  comprehensionStrain: "low",
+  calibrationHint: "",
+  metrics: {
+    sampleTurns: 0,
+    avgInputWords: 0,
+    errorsPer100Words: 0,
+    gapRate: 0,
+    assistRate: 0,
+    knownCount: 0,
+    strugglingCount: 0,
+  },
+};
+
 export function computeProficiency(m: ProficiencyMetrics): ProficiencySnapshot {
   if (m.sampleTurns < MIN_SAMPLE) {
     return {

@@ -41,6 +41,9 @@ export const en = {
       "No speech-to-text key configured. Add one in Settings → Voice input.",
     ttsNoKey:
       "Please configure the MiMo API key in Settings → Read aloud first.",
+    ttsNoBaseUrl:
+      "Please configure the MiMo Base URL in Settings → Read aloud first.",
+    ttsBadBaseUrl: "MiMo Base URL must start with http:// or https://.",
     requestAuth:
       "Provider authentication failed. Check the API key or sign in again.",
     requestQuota:
@@ -294,6 +297,8 @@ export const en = {
       "Lesson created. It's been added to Practice Center — start it directly or edit it there.",
     exported: 'Exported to the package text box under "Import / export" below.',
     imported: "Package imported: {lessons} lessons, {skills} skills.",
+    importedSkipped:
+      "{n} identical item(s) were already installed and were skipped.",
   },
   sidebar: {
     justNow: "just now",
@@ -312,7 +317,7 @@ export const en = {
     reviewDrillTooltip:
       "Active retrieval: micro-tasks that make you produce your due-for-review items",
     customLearning: "Practice Center",
-    customLearningTooltip: "Start built-in drills or browse focused lessons",
+    customLearningTooltip: "Start a training mode or browse focused lessons",
     listening: "Listening replay",
     listeningTooltip:
       "Play the lines from your past conversations in order, on repeat — for ear training",
@@ -451,22 +456,38 @@ export const en = {
       "The drill template will be deleted. Existing sessions keep working from their snapshot.",
     title: "Practice Center",
     description:
-      "Start a built-in drill or pick a focused lesson to preview it before starting. Everything here opens a practice session built around your learning data.",
+      "Start a training mode or pick a focused lesson. Everything here opens a practice session built around your learning data — duplicate a built-in mode to tweak it, or invent your own with AI.",
     manage: "Create / manage",
-    drillsLabel: "Built-in drills",
-    reviewDrillTitle: "Weak-spot drill",
-    reviewDrillDesc:
-      "Review the items most worth practicing right now through quick production tasks.",
-    dictationTitle: "Dictation",
-    dictationDesc:
-      "Listen to adaptive sentences and type exactly what you hear.",
-    quickfireTitle: "Scenario drills",
-    quickfireDesc:
-      "Practice responding inside concrete situations that pull in review items.",
+    drillsLabel: "Training modes",
     lessonsLabel: "Focused lessons",
     empty: "No lessons yet. Create one from the button above.",
     previewHint: "Review this lesson before starting a new session.",
     startLesson: "Start lesson",
+  },
+  // Display texts for the built-in lessons seeded in db/learning-agents.ts. Applied only while a
+  // row still matches its seed wording, so a user rename always wins (see lesson-display.ts).
+  builtinLessons: {
+    dailyReview: {
+      name: "Daily review",
+      description:
+        "Opens with a today's practice report, then guides you through the top points to revisit.",
+      intro:
+        "Starts with a report of what you practised today — strengths, corrections, and the three points most worth revisiting — then turns each point into a short guided drill.",
+    },
+    grammarDrill: {
+      name: "Grammar drill",
+      description:
+        "Explains each recent grammar mistake one by one, then drills them until they stick.",
+      intro:
+        "Diagnoses your recent grammar slips, grouped by underlying pattern, then drills them one at a time — explanation, examples, then sentences of your own — before moving to the next.",
+    },
+    expressionGap: {
+      name: "Expression gap training",
+      description:
+        "Turns native-language or mixed-language fallback moments into reusable target-language patterns.",
+      intro:
+        "Revisits the moments you fell back to your native language, teaches the natural target-language phrasing as a reusable pattern, and has you produce a new sentence of your own with it.",
+    },
   },
   listening: {
     title: "Listening replay",
@@ -1201,6 +1222,8 @@ export const en = {
     importDisabled: "Imported disabled by default",
     importedPackage:
       "Package imported: {skills} skill(s), {lessons} lesson(s).",
+    importedPackageSkipped:
+      "{n} identical item(s) were already installed and were skipped.",
     outputPreviewObserver:
       "Output → a note in the coach panel (memory_proposals require your confirmation before writing)",
     outputPreviewAction:
@@ -1335,11 +1358,11 @@ export const en = {
       },
       tutor: {
         label: "Tutor explains",
-        body: "The tutor agent marks the exact span, gives a fix, and explains the point in context.",
+        body: "The correction streams onto your exact span as it is generated: the fix, a natural rewrite, and an explanation in context.",
       },
       memory: {
         label: "Memory updates",
-        body: "Code records evidence-backed signals locally and brings due items back later.",
+        body: "In the background each signal is tied to a stable knowledge point, and code records the evidence locally and brings due items back later.",
       },
     },
     principlesTitle: "Why it is built this way",
