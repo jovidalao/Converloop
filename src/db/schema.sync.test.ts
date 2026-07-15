@@ -16,6 +16,7 @@ import {
   masteryEvent,
   masteryItem,
   memoryProposal,
+  personaAgent,
   turn,
   turnAnnotation,
 } from "./schema";
@@ -29,6 +30,7 @@ const TABLES: [string, Table][] = [
   ["mastery_item", masteryItem],
   ["mastery_event", masteryEvent],
   ["conversation", conversation],
+  ["persona_agent", personaAgent],
   ["learning_agent", learningAgent],
   ["turn_annotation", turnAnnotation],
   ["memory_proposal", memoryProposal],

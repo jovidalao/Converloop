@@ -284,6 +284,29 @@ CREATE TABLE IF NOT EXISTS memory_proposal (
 const ADD_TURN_EXCLUDE_FROM_CONTEXT: &str =
     "ALTER TABLE turn ADD COLUMN exclude_from_context INTEGER NOT NULL DEFAULT 0;";
 
+// Long-lived conversation personas. They are deliberately separate from
+// learning_agent, whose rows represent capabilities, lessons, and drills.
+const CREATE_PERSONA_AGENT: &str = "\
+CREATE TABLE IF NOT EXISTS persona_agent (
+    id                TEXT PRIMARY KEY NOT NULL,
+    name              TEXT NOT NULL,
+    icon              TEXT NOT NULL,
+    description       TEXT NOT NULL,
+    prompt            TEXT NOT NULL,
+    accent            TEXT NOT NULL DEFAULT '',
+    register          TEXT NOT NULL DEFAULT 'casual',
+    conversation_pace TEXT NOT NULL DEFAULT 'balanced',
+    edge_voice        TEXT,
+    mimo_voice        TEXT,
+    speech_rate       INTEGER NOT NULL DEFAULT 0,
+    enabled           INTEGER NOT NULL DEFAULT 1,
+    built_in          INTEGER NOT NULL DEFAULT 0,
+    deleted_at        INTEGER,
+    created_at        INTEGER NOT NULL,
+    updated_at        INTEGER NOT NULL,
+    last_used_at      INTEGER
+);";
+
 /// Apply native vibrancy to the whole window using the Sidebar material. The
 /// window is transparent, while the frontend only lets the sidebar/titlebar/coach
 /// chrome show through; the main chat remains opaque for text readability. That
@@ -572,6 +595,12 @@ pub fn run() {
             version: 46,
             description: "delete_retired_read_aloud_drills",
             sql: DELETE_RETIRED_READ_ALOUD_DRILLS,
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 47,
+            description: "create_persona_agent",
+            sql: CREATE_PERSONA_AGENT,
             kind: MigrationKind::Up,
         },
     ];
