@@ -78,6 +78,11 @@ import {
   type LearningAgentMeta,
   listLearningAgents,
 } from "./db/learning-agents";
+import {
+  ensureBuiltInPersonaAgents,
+  resolveDefaultPersonaAgent,
+} from "./db/persona-agents";
+import { createPersonaConversation } from "./db/persona-chat";
 import type { ChatTurn } from "./db/turns";
 import { drillSummary, ensureBuiltInDrills, listDrills } from "./drills/store";
 import type { DrillParams, DrillSummary } from "./drills/types";
@@ -234,6 +239,9 @@ function App() {
   const [draftDrill, setDraftDrill] = useState<DrillSummary | null>(null);
   const [draftLearningAgentId, setDraftLearningAgentId] = useState<
     string | null
+  >(null);
+  const [draftInitialPersonaIds, setDraftInitialPersonaIds] = useState<
+    string[] | null
   >(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [view, setView] = useState<MainView>("chat");
@@ -506,8 +514,22 @@ function App() {
     setDraftKind("chat");
     setDraftDrill(null);
     setDraftLearningAgentId(null);
+    setDraftInitialPersonaIds(null);
     navigateTo({ view: "chat", activeId: id });
   }, [navigateTo]);
+
+  const openPersonaDraftConversation = useCallback(
+    (personaId: string) => {
+      const id = crypto.randomUUID();
+      setDraftId(id);
+      setDraftKind("chat");
+      setDraftDrill(null);
+      setDraftLearningAgentId(null);
+      setDraftInitialPersonaIds([personaId]);
+      navigateTo({ view: "chat", activeId: id });
+    },
+    [navigateTo],
+  );
 
   // Drill: enter a fresh start page like a new chat — no conversation row is created until the learner
   // commits the start-page params (chip / typed theme / Start), which materializes it via materializeDrillDraft.
@@ -518,6 +540,7 @@ function App() {
       setDraftKind("drill");
       setDraftDrill(drill);
       setDraftLearningAgentId(null);
+      setDraftInitialPersonaIds(null);
       navigateTo({ view: "chat", activeId: id });
     },
     [navigateTo],
@@ -532,6 +555,7 @@ function App() {
       setDraftKind("learning_agent");
       setDraftDrill(null);
       setDraftLearningAgentId(agentId);
+      setDraftInitialPersonaIds(null);
       navigateTo({ view: "chat", activeId: id });
     },
     [navigateTo],
@@ -687,6 +711,7 @@ function App() {
     void (async () => {
       await ensureBuiltInLearningAgents();
       await ensureBuiltInDrills();
+      await ensureBuiltInPersonaAgents();
       await refreshLearningAgents();
       await refreshDrills();
       const id = await ensureActiveConversation();
@@ -718,8 +743,20 @@ function App() {
     navigateTo({ view: "chat", activeId: id });
   }
 
-  async function materializeDraftConversation(id: string) {
-    await createConversation(undefined, id);
+  async function materializeDraftConversation(
+    id: string,
+    personaIds: string[],
+    groupTitle?: string,
+  ) {
+    const ids = personaIds.length
+      ? personaIds
+      : [(await resolveDefaultPersonaAgent()).id];
+    await createPersonaConversation({
+      id,
+      personaIds: ids,
+      group: ids.length > 1,
+      title: groupTitle,
+    });
     setActiveConversationId(id);
     setDraftId((current) => (current === id ? crypto.randomUUID() : current));
   }
@@ -748,8 +785,21 @@ function App() {
 
   // Materialize a new-chat draft seeded with a chosen topic into a real practice conversation (titled from the topic).
   // Called by ChatView before the AI kickoff, so the conversation row exists when the AI opens the chat on that topic.
-  async function materializeTopicDraft(id: string, topic: string) {
-    await createConversation(titleFromInput(topic), id);
+  async function materializeTopicDraft(
+    id: string,
+    topic: string,
+    personaIds: string[],
+    groupTitle?: string,
+  ) {
+    const ids = personaIds.length
+      ? personaIds
+      : [(await resolveDefaultPersonaAgent()).id];
+    await createPersonaConversation({
+      id,
+      personaIds: ids,
+      group: ids.length > 1,
+      title: groupTitle?.trim() || titleFromInput(topic),
+    });
     setActiveConversationId(id);
     setDraftId((current) => (current === id ? crypto.randomUUID() : current));
     setDraftKind("chat");
@@ -1277,6 +1327,8 @@ function App() {
             isLearningAgentDraft={chatIsDraft && draftKind === "learning_agent"}
             learningAgentDraft={activeDraftLearningAgent}
             mode={currentChatKind}
+            conversationTitle={activeConversation?.title}
+            initialDraftPersonaIds={draftInitialPersonaIds ?? undefined}
             onCreateDraftConversation={materializeDraftConversation}
             onCreateDrillDraft={materializeDrillDraft}
             onCreateTopicDraft={materializeTopicDraft}
@@ -1284,8 +1336,12 @@ function App() {
             onActivity={() => void refresh()}
             onTurnsChange={setCoachTurns}
             onNavigateConversation={selectConversation}
+            onStartNewPersonaConversation={openPersonaDraftConversation}
             onOpenCommandSettings={() =>
               navigateTo({ view: "settings-commands", activeId })
+            }
+            onOpenPersonaSettings={() =>
+              navigateTo({ view: "settings-personas", activeId })
             }
             onOpenProviderSettings={(kind) =>
               navigateTo({ view: `settings-${kind}`, activeId })

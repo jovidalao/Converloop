@@ -42,6 +42,7 @@ import {
 } from "../../orchestrator";
 import { supportsReadingGuide } from "../../reading-guide";
 import { getActions, isAgentEnabled, isAgentHidden } from "../../runtime";
+import type { PersonaSpeechProfile } from "../../tts/persona";
 import { conversationActionDisplay } from "../conversation-action-display";
 import {
   hasCorrectedSentenceChange,
@@ -304,6 +305,7 @@ type PartnerReplyProps = {
   /** When provided, shows the "Regenerate reply" button (only attached to the latest reply). */
   onRegenerate?: () => void;
   regenerating?: boolean;
+  persona?: PersonaSpeechProfile & { id: string; name: string; icon: string };
   registerLatestBilingualToggle?: (
     turnId: string,
     toggle: (() => void) | null,
@@ -343,6 +345,7 @@ export const PartnerReply = memo(function PartnerReply({
   onLayoutChange,
   onRegenerate,
   regenerating = false,
+  persona,
   registerLatestBilingualToggle,
   registerLatestSpeakTrigger,
   registerLatestExplanationToggle,
@@ -524,6 +527,17 @@ export const PartnerReply = memo(function PartnerReply({
 
   return (
     <div className="flex max-w-none flex-col items-start gap-1.5 self-stretch">
+      {persona && (
+        <div className="flex items-center gap-1.5 text-ui-caption font-medium text-ui-muted">
+          <span
+            className="flex size-5 items-center justify-center rounded-full bg-muted text-xs"
+            aria-hidden
+          >
+            {persona.icon}
+          </span>
+          <span>{persona.name}</span>
+        </div>
+      )}
       <div
         className="self-stretch py-0.5 text-foreground"
         data-selectable-context
@@ -591,6 +605,7 @@ export const PartnerReply = memo(function PartnerReply({
           <>
             <SpeakButton
               text={text}
+              speechProfile={persona}
               registerTrigger={
                 registerLatestSpeakTrigger ? registerSpeakTrigger : undefined
               }
@@ -1123,6 +1138,12 @@ function arePartnerReplyPropsEqual(
     prev.conversationId === next.conversationId &&
     prev.turnId === next.turnId &&
     prev.text === next.text &&
+    prev.persona?.id === next.persona?.id &&
+    prev.persona?.name === next.persona?.name &&
+    prev.persona?.icon === next.persona?.icon &&
+    prev.persona?.edgeVoice === next.persona?.edgeVoice &&
+    prev.persona?.mimoVoice === next.persona?.mimoVoice &&
+    prev.persona?.speechRate === next.persona?.speechRate &&
     prev.autoOpen === next.autoOpen &&
     prev.allowedActions === next.allowedActions &&
     prev.regenerating === next.regenerating &&

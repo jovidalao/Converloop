@@ -621,6 +621,17 @@ async function openConversationWithInstruction(
   turnId?: string,
 ): Promise<TurnResult> {
   const conv = await getConversation(conversationId);
+  const openingModifiers = parseAgentModifiers(
+    conv?.agentModifiersJson ?? null,
+  );
+  if (
+    !openingModifiers.drill &&
+    (await listConversationParticipants(conversationId)).length > 0
+  ) {
+    return runPersonaTurn("", conversationId, cb, turnId, {
+      openingInstruction,
+    });
+  }
   const provider = await getProvider(getConversationModelOverride(conv));
   if (!provider) throw new MissingApiKeyError();
 
@@ -664,9 +675,6 @@ async function openConversationWithInstruction(
   );
   const id = turnId ?? crypto.randomUUID();
   const turnPersisted = Promise.resolve(id);
-  const openingModifiers = parseAgentModifiers(
-    conv?.agentModifiersJson ?? null,
-  );
   const drill = await resolveDrill(openingModifiers);
   // feed: listening-words — the kickoff also gets the listening review words, so even the first sentence can re-expose one.
   const dictationFocusWords =

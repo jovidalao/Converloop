@@ -57,6 +57,31 @@ const TUTOR_HISTORY_TURNS = 8;
 const TUTOR_HISTORY_CHARS = 3_200;
 const GROUP_HISTORY_CHARS = 12_000;
 
+interface PersonaTurnInputOptions {
+  displayText?: string;
+  openingInstruction?: string;
+}
+
+export function resolvePersonaTurnInput(
+  userInput: string,
+  opts: PersonaTurnInputOptions,
+): {
+  routeInput: string;
+  learnerInput: string;
+  openingInstruction: string | undefined;
+  shouldGrade: boolean;
+} {
+  const openingInstruction = opts.openingInstruction?.trim() || undefined;
+  const isPromptMacro = opts.displayText !== undefined;
+  return {
+    routeInput: openingInstruction ?? userInput,
+    learnerInput: openingInstruction ? "" : userInput,
+    openingInstruction:
+      openingInstruction ?? (isPromptMacro ? userInput : undefined),
+    shouldGrade: !openingInstruction && !isPromptMacro,
+  };
+}
+
 export async function runPersonaReplyPlan(
   plan: { primaryId: string; secondaryId: string | null },
   deps: {
@@ -98,6 +123,7 @@ export async function runPersonaTurn(
   turnId?: string,
   opts: {
     displayText?: string;
+    openingInstruction?: string;
     signal?: AbortSignal;
     redo?: boolean;
   } = {},
@@ -109,8 +135,9 @@ export async function runPersonaTurn(
   if (!provider) throw new MissingApiKeyError();
 
   const config = loadConfig();
+  const turnInput = resolvePersonaTurnInput(userInput, opts);
   const isPromptMacro = opts.displayText !== undefined;
-  const shouldGrade = !isPromptMacro;
+  const shouldGrade = turnInput.shouldGrade;
   const participantsPromise =
     listResolvedConversationParticipants(conversationId);
   const messagesPromise = getPersonaMessagesForConversation(conversationId);
@@ -146,7 +173,7 @@ export async function runPersonaTurn(
     }
   }
   const route = await routePersonaTurn(provider, {
-    userInput,
+    userInput: turnInput.routeInput,
     members: participants.map((participant) => ({
       id: participant.personaAgentId,
       name: participant.persona.name,
@@ -204,7 +231,12 @@ export async function runPersonaTurn(
     [...contextMessages]
       .reverse()
       .find((message) => message.senderType === "persona")?.content ?? "";
-  const learnerInput = isPromptMacro ? userInput : route.learnerInput;
+  const learnerInput = turnInput.openingInstruction
+    ? turnInput.learnerInput
+    : isPromptMacro
+      ? turnInput.learnerInput
+      : route.learnerInput;
+  const rankingInput = turnInput.openingInstruction ?? learnerInput;
   const profileSlice = profileSliceForConversation(profileMd);
   const conversationPreferences = formatExperiencePreferences(
     profileMd,
@@ -222,17 +254,17 @@ export async function runPersonaTurn(
   ]);
   const comfortableItems = rankMasteryItemsForInput(
     comfortableRaw,
-    learnerInput,
+    rankingInput,
     rankingHistory,
   );
   const reviewItems = rankMasteryItemsForInput(
     reviewRaw,
-    learnerInput,
+    rankingInput,
     rankingHistory,
   );
   const tutorMemoryContext = Promise.all([weakPromise, keyHintsPromise]).then(
     ([weakRaw, keyHints]) => ({
-      weakList: rankMasteryItemsForInput(weakRaw, learnerInput, tutorHistory),
+      weakList: rankMasteryItemsForInput(weakRaw, rankingInput, tutorHistory),
       keyHints,
     }),
   );
@@ -274,7 +306,7 @@ export async function runPersonaTurn(
     conversationId,
     turnId: id,
     userInput: learnerInput,
-    openingInstruction: isPromptMacro ? userInput : undefined,
+    openingInstruction: turnInput.openingInstruction,
     langs: {
       nativeLanguage: config.nativeLanguage,
       targetLanguage: config.targetLanguage,

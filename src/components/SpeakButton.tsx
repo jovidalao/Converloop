@@ -2,6 +2,7 @@ import { Volume2Icon } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { type PersonaSpeechProfile, speakPersonaText } from "../tts/persona";
 import {
   getPlaybackSnapshot,
   playSpeech,
@@ -41,12 +42,14 @@ export function SpeakButton({
   registerTrigger,
   shortcutLabel,
   ariaKeyShortcuts,
+  speechProfile,
 }: {
   text: string;
   variant?: "bar" | "round";
   registerTrigger?: (trigger: (() => void) | null) => void;
   shortcutLabel?: string;
   ariaKeyShortcuts?: string;
+  speechProfile?: PersonaSpeechProfile;
 }) {
   const { t } = useTranslation();
   // Playback state comes from the global player, so this button also lights up
@@ -76,9 +79,14 @@ export function SpeakButton({
     setError(null);
     setLocalLoading(true);
     try {
-      const audio = await speakText(text);
+      if (speechProfile) {
+        await speakPersonaText(speechProfile, text);
+      } else {
+        const audio = await speakText(text);
+        setLocalLoading(false);
+        await playSpeech(audio, text);
+      }
       setLocalLoading(false);
-      await playSpeech(audio, text);
     } catch (e) {
       setLocalLoading(false);
       if (e instanceof MissingTtsApiKeyError) {

@@ -739,3 +739,45 @@ export async function backfillLegacyPersonaChat(): Promise<void> {
       .onConflictDoNothing();
   }
 }
+
+/** Backfill turn rows adopted after migrations (the pre-conversation legacy path). */
+export async function backfillPersonaMessagesForConversation(
+  conversationId: string,
+  personaId = "maya",
+): Promise<void> {
+  const storedTurns = await db
+    .select()
+    .from(turn)
+    .where(eq(turn.conversationId, conversationId));
+  for (const storedTurn of storedTurns) {
+    await db
+      .insert(chatMessage)
+      .values([
+        {
+          id: `legacy-user-${storedTurn.id}`,
+          conversationId,
+          turnId: storedTurn.id,
+          senderType: "user",
+          personaAgentId: null,
+          content: storedTurn.userInput,
+          displayText: storedTurn.displayText,
+          excludeFromContext: storedTurn.excludeFromContext,
+          createdAt: storedTurn.createdAt,
+          sortOrder: storedTurn.createdAt * 10,
+        },
+        {
+          id: `legacy-persona-${storedTurn.id}`,
+          conversationId,
+          turnId: storedTurn.id,
+          senderType: "persona",
+          personaAgentId: personaId,
+          content: storedTurn.reply,
+          displayText: null,
+          excludeFromContext: storedTurn.excludeFromContext,
+          createdAt: storedTurn.createdAt,
+          sortOrder: storedTurn.createdAt * 10 + 1,
+        },
+      ])
+      .onConflictDoNothing();
+  }
+}

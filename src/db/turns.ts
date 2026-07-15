@@ -66,6 +66,12 @@ export interface ChatTurn {
   excludeFromContext?: boolean;
   /** Prompt-macro turn (/topic, /learn, /surprise): verbatim command text to render in the bubble instead of userText. */
   displayText?: string;
+  /** Persona-aware replies for this exchange, in speaking order. */
+  personaMessages?: {
+    id: string;
+    personaAgentId: string;
+    text: string;
+  }[];
 }
 
 export function serializeTurnFeedback(

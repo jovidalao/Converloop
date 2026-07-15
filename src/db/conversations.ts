@@ -10,8 +10,10 @@ import type {
 import { deleteAppState } from "./app-state";
 import { db } from "./client";
 import {
+  backfillPersonaMessagesForConversation,
   copyConversationParticipants,
   deletePersonaMessagesForTurns,
+  insertConversationParticipants,
 } from "./persona-chat";
 import {
   agentJob,
@@ -586,7 +588,9 @@ export async function ensureActiveConversation(): Promise<string | null> {
     }
 
     const id = await createConversation(DEFAULT_CONVERSATION_TITLE);
+    await insertConversationParticipants(id, ["maya"], { group: false });
     const adopted = await adoptOrphanTurns(id);
+    await backfillPersonaMessagesForConversation(id);
     if (adopted > 0) {
       // Legacy history: use the first input as the title and align the time to the last turn.
       const first = await firstOrphanAdoptedUserInput(id);

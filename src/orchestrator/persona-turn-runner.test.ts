@@ -1,5 +1,39 @@
 import { describe, expect, it, vi } from "vitest";
-import { runPersonaReplyPlan } from "./persona-turn-runner";
+import {
+  resolvePersonaTurnInput,
+  runPersonaReplyPlan,
+} from "./persona-turn-runner";
+
+describe("resolvePersonaTurnInput", () => {
+  it("routes a hidden opening without grading or persisting it as learner text", () => {
+    expect(
+      resolvePersonaTurnInput("", {
+        openingInstruction: "Open a conversation about travel.",
+      }),
+    ).toEqual({
+      routeInput: "Open a conversation about travel.",
+      learnerInput: "",
+      openingInstruction: "Open a conversation about travel.",
+      shouldGrade: false,
+    });
+  });
+
+  it("keeps prompt macros ungraded and ordinary replies gradable", () => {
+    expect(
+      resolvePersonaTurnInput("Ask a surprising question", {
+        displayText: "/surprise",
+      }),
+    ).toMatchObject({
+      shouldGrade: false,
+      learnerInput: "Ask a surprising question",
+    });
+    expect(resolvePersonaTurnInput("@Maya I agree", {})).toMatchObject({
+      routeInput: "@Maya I agree",
+      learnerInput: "@Maya I agree",
+      shouldGrade: true,
+    });
+  });
+});
 
 describe("runPersonaReplyPlan", () => {
   it("persists the primary before asking the optional secondary to reply", async () => {
