@@ -52,6 +52,15 @@ v1 核心链路已完成并可日常使用。当前重点是桌面端、本地�
 - 长对话滚动摘要、上下文用量提示、`/btw` 离档问答。
 - 会话动作:从此处分支、重新开始、升降难度、调换角色、第二天继续、变换场景。
 
+### 人物 Agent 与群聊
+
+- 每个普通新对话都可选择长期人物;会话创建后身份固定,旧历史不会被另一人物接管。
+- 内置 Maya、Alex、Lina 可编辑、复制、配置声音,也可创建自定义人物;新对话会预选设置中的默认人物。
+- 可创建 2–4 人群聊,每条回复显示发送者,支持 `@人物`、自动选择主回答者和可选的简短补充观点。
+- 群成员可暂停回复或退出;静音人物仍会看见对话,退出人物不再接收之后的消息。
+- 所有人物共享同一份基于证据的学习者档案和 mastery,但分别拥有可编辑的独立关系记忆。
+- 人物专属 Edge/MiMo 声音与语速会用于聊天、磨耳朵听力和听写复习。
+
 ### 学习记忆与复习
 
 - 本地 SQLite 记录掌握项和证据时间线,error / correct / introduced / gap 都可追溯。
@@ -143,7 +152,7 @@ pnpm tauri dev
 
 ## 架构
 
-核心铁律:conversation agent 读 Markdown,tutor agent 读 SQLite;代码写 SQLite,profile maintainer 写 Markdown。LLM 只观察并提出离散信号,计数、状态迁移、持久化和写入安全都归代码。
+核心铁律:conversation agent 读 Markdown,tutor agent 读 SQLite;代码写 SQLite,profile / 关系记忆 maintainer 写 Markdown。LLM 只观察并提出离散信号,计数、状态迁移、参与者、持久化和写入安全都归代码。人物共享学习记忆,关系记忆和会话身份则按人物隔离。
 
 当前产品形态、核心设计原则和后续开发指导见 [docs/design.md](docs/design.md)。实现细节以代码、类型和测试为准。
 

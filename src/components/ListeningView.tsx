@@ -20,14 +20,17 @@ import {
 import { useTranslation } from "@/i18n";
 import { cn } from "@/lib/utils";
 import type { ConversationMeta } from "../db/conversations";
-import { loadChatHistory } from "../db/turns";
 import {
   EDGE_VOICES,
   loadTtsConfig,
   MIMO_VOICES,
   TTS_CONFIG_CHANGED_EVENT,
 } from "../tts/config";
-import { buildConversationItems, type ListeningItem } from "../tts/listening";
+import {
+  type ListeningItem,
+  resolveListeningItemSpeech,
+} from "../tts/listening";
+import { loadConversationListeningItems } from "../tts/listening-source";
 import {
   pauseSpeech,
   playSpeech,
@@ -255,9 +258,15 @@ function useListeningPlayer(
           setPhase("loading");
           setProgress(0);
           let audio: ArrayBuffer;
+          const speech = resolveListeningItemSpeech(
+            item,
+            loadTtsConfig().ttsProvider,
+            voiceForSide(item.side, settingsRef.current),
+            settingsRef.current.rate,
+          );
           try {
             audio = await speakText(item.text, {
-              voice: voiceForSide(item.side, settingsRef.current),
+              voice: speech.voice,
             });
           } catch (e) {
             if (runId !== runIdRef.current) return;
@@ -272,7 +281,11 @@ function useListeningPlayer(
               list[i + 1] ?? (settingsRef.current.loop ? list[0] : undefined);
             if (next && next.id !== item.id)
               void speakText(next.text, {
-                voice: voiceForSide(next.side, settingsRef.current),
+                voice: resolveListeningItemSpeech(
+                  next,
+                  loadTtsConfig().ttsProvider,
+                  voiceForSide(next.side, settingsRef.current),
+                ).voice,
               }).catch(() => {});
           }
           // If paused between lines/repeats, hold here until resumed (the audio for this line
@@ -282,7 +295,7 @@ function useListeningPlayer(
           setPhase("playing");
           try {
             await playSpeech(audio, item.id, {
-              rate: settingsRef.current.rate,
+              rate: speech.playbackRate,
               onProgress: (f) => {
                 if (runId === runIdRef.current) setProgress(f);
               },
@@ -608,12 +621,12 @@ export function ListeningView({
       if (itemsByConv[id] || loadingRef.current.has(id)) continue;
       loadingRef.current.add(id);
       setLoadingIds(new Set(loadingRef.current));
-      void loadChatHistory(id, 500)
-        .then((turns) => {
-          const conv = conversations.find((c) => c.id === id);
-          const items = conv ? buildConversationItems(conv, turns) : [];
-          setItemsByConv((prev) => ({ ...prev, [id]: items }));
-        })
+      const conv = conversations.find((c) => c.id === id);
+      const loading = conv
+        ? loadConversationListeningItems(conv, 500)
+        : Promise.resolve([]);
+      void loading
+        .then((items) => setItemsByConv((prev) => ({ ...prev, [id]: items })))
         .catch(() => setItemsByConv((prev) => ({ ...prev, [id]: [] })))
         .finally(() => {
           loadingRef.current.delete(id);
@@ -680,8 +693,12 @@ export function ListeningView({
   }
 
   const current = items[player.index];
-  const sideLabel = (side: "user" | "ai") =>
-    side === "user" ? t("listening.sideUser") : t("listening.sideAi");
+  const itemLabel = (item: ListeningItem) =>
+    item.personaName
+      ? `${item.personaIcon ?? ""} ${item.personaName}`.trim()
+      : item.side === "user"
+        ? t("listening.sideUser")
+        : t("listening.sideAi");
   const hasItems = items.length > 0;
 
   // Seek bar. The current line's audio element exists only during the "playing" phase (it survives a
@@ -797,7 +814,7 @@ export function ListeningView({
                       : "bg-accent text-foreground",
                   )}
                 >
-                  {current ? sideLabel(current.side) : ""}
+                  {current ? itemLabel(current) : ""}
                 </span>
                 <span className="truncate">
                   {current
@@ -975,7 +992,7 @@ export function ListeningView({
                             : "bg-accent text-ui-muted",
                         )}
                       >
-                        {sideLabel(it.side)}
+                        {itemLabel(it)}
                       </span>
                       <span
                         className={cn(

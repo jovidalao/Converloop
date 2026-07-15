@@ -56,7 +56,7 @@ import {
   type LearningContext,
   type PracticeContext,
 } from "../runtime";
-import { runPersonaTurn } from "./persona-turn-runner";
+import { regeneratePersonaReply, runPersonaTurn } from "./persona-turn-runner";
 import {
   type CachedInputHints,
   drillLangExtras,
@@ -182,6 +182,19 @@ export async function runTurn(
   const isPromptMacro = opts.displayText !== undefined;
   const conversation = await getConversation(conversationId);
   if (offRecord) {
+    const modifiers = parseAgentModifiers(
+      conversation?.agentModifiersJson ?? null,
+    );
+    if (
+      conversation?.kind !== "learning_agent" &&
+      !modifiers.drill &&
+      (await listConversationParticipants(conversationId)).length > 0
+    ) {
+      return runPersonaTurn(userInput, conversationId, cb, turnId, {
+        signal: opts.signal,
+        offRecord: true,
+      });
+    }
     return runStandaloneSideQuestion(userInput, conversationId, cb, turnId);
   }
   if (conversation?.kind === "learning_agent") {
@@ -891,9 +904,22 @@ export async function regenerateReply(
     onReplyDelta: (delta: string) => void;
     onReplyComplete?: (reply: string) => void;
     onContext?: (promptTokens: number) => void;
+    onPersonaReplyStart?: (personaId: string) => void;
+    onPersonaReplyDelta?: (personaId: string, delta: string) => void;
+    onPersonaReplyComplete?: (personaId: string, reply: string) => void;
   },
 ): Promise<string> {
   const conv = await getConversation(conversationId);
+  const regenModifiers = parseAgentModifiers(conv?.agentModifiersJson ?? null);
+  if (
+    !regenModifiers.drill &&
+    (await listConversationParticipants(conversationId)).length > 0
+  ) {
+    return regeneratePersonaReply(conversationId, turnId, {
+      ...cb,
+      onAnalysis: () => {},
+    });
+  }
   const provider = await getProvider(getConversationModelOverride(conv));
   if (!provider) throw new MissingApiKeyError();
 
@@ -935,7 +961,6 @@ export async function regenerateReply(
     profileMd,
     "conversation",
   );
-  const regenModifiers = parseAgentModifiers(conv?.agentModifiersJson ?? null);
   const regenDrill = await resolveDrill(regenModifiers);
 
   const reply = await converse(

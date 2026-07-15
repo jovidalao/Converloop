@@ -17,11 +17,13 @@ import {
 } from "../db/mastery";
 import {
   appendPersonaMessage,
+  getPersonaExchangeIdentity,
   getPersonaMessagesAfterTurn,
   getPersonaMessagesForConversation,
   listResolvedConversationParticipants,
   namedPersonaTranscript,
   persistPersonaExchange,
+  replacePersonaReplies,
 } from "../db/persona-chat";
 import { getProficiencySnapshot } from "../db/proficiency";
 import { formatTurns, getTurnsAfterId, toHistoryTurns } from "../db/turns";
@@ -60,6 +62,7 @@ const GROUP_HISTORY_CHARS = 12_000;
 interface PersonaTurnInputOptions {
   displayText?: string;
   openingInstruction?: string;
+  offRecord?: boolean;
 }
 
 export function resolvePersonaTurnInput(
@@ -78,7 +81,20 @@ export function resolvePersonaTurnInput(
     learnerInput: openingInstruction ? "" : userInput,
     openingInstruction:
       openingInstruction ?? (isPromptMacro ? userInput : undefined),
-    shouldGrade: !openingInstruction && !isPromptMacro,
+    shouldGrade: !openingInstruction && !isPromptMacro && !opts.offRecord,
+  };
+}
+
+export function fixRegenerationRoute(
+  routed: { primaryId: string; secondaryId: string | null },
+  originalPrimaryId: string,
+): { primaryId: string; secondaryId: string | null } {
+  return {
+    primaryId: originalPrimaryId,
+    secondaryId:
+      routed.primaryId === originalPrimaryId
+        ? routed.secondaryId
+        : routed.primaryId,
   };
 }
 
@@ -126,6 +142,8 @@ export async function runPersonaTurn(
     openingInstruction?: string;
     signal?: AbortSignal;
     redo?: boolean;
+    regeneratePrimaryId?: string;
+    offRecord?: boolean;
   } = {},
 ): Promise<TurnResult> {
   const conversation = await getConversation(conversationId);
@@ -135,12 +153,19 @@ export async function runPersonaTurn(
   if (!provider) throw new MissingApiKeyError();
 
   const config = loadConfig();
+  const id = turnId ?? crypto.randomUUID();
   const turnInput = resolvePersonaTurnInput(userInput, opts);
   const isPromptMacro = opts.displayText !== undefined;
-  const shouldGrade = turnInput.shouldGrade;
+  const shouldGrade = turnInput.shouldGrade && !opts.regeneratePrimaryId;
   const participantsPromise =
     listResolvedConversationParticipants(conversationId);
-  const messagesPromise = getPersonaMessagesForConversation(conversationId);
+  const messagesPromise = getPersonaMessagesForConversation(
+    conversationId,
+  ).then((messages) =>
+    opts.regeneratePrimaryId
+      ? messages.filter((message) => message.turnId !== id)
+      : messages,
+  );
   const summaryPromise = getSummary(conversationId);
   const profilePromise = readProfile(config);
   const comfortablePromise = getComfortableList();
@@ -172,7 +197,7 @@ export async function runPersonaTurn(
       lastSpoke.set(message.personaAgentId, message.sortOrder);
     }
   }
-  const route = await routePersonaTurn(provider, {
+  const routed = await routePersonaTurn(provider, {
     userInput: turnInput.routeInput,
     members: participants.map((participant) => ({
       id: participant.personaAgentId,
@@ -186,6 +211,9 @@ export async function runPersonaTurn(
       GROUP_HISTORY_CHARS,
     ),
   });
+  const route = opts.regeneratePrimaryId
+    ? fixRegenerationRoute(routed, opts.regeneratePrimaryId)
+    : routed;
 
   const participantById = new Map(
     participants.map((participant) => [
@@ -203,8 +231,17 @@ export async function runPersonaTurn(
 
   const [verbatimTurns, contextMessages, primaryMemory, secondaryMemory] =
     await Promise.all([
-      getTurnsAfterId(conversationId, summaryData.throughId),
-      getPersonaMessagesAfterTurn(conversationId, summaryData.throughId),
+      getTurnsAfterId(conversationId, summaryData.throughId).then((turns) =>
+        opts.regeneratePrimaryId
+          ? turns.filter((turn) => turn.id !== id)
+          : turns,
+      ),
+      getPersonaMessagesAfterTurn(conversationId, summaryData.throughId).then(
+        (messages) =>
+          opts.regeneratePrimaryId
+            ? messages.filter((message) => message.turnId !== id)
+            : messages,
+      ),
       readPersonaMemory(primaryParticipant.personaAgentId),
       secondaryParticipant
         ? readPersonaMemory(secondaryParticipant.personaAgentId)
@@ -235,7 +272,7 @@ export async function runPersonaTurn(
     ? turnInput.learnerInput
     : isPromptMacro
       ? turnInput.learnerInput
-      : route.learnerInput;
+      : routed.learnerInput;
   const rankingInput = turnInput.openingInstruction ?? learnerInput;
   const profileSlice = profileSliceForConversation(profileMd);
   const conversationPreferences = formatExperiencePreferences(
@@ -270,7 +307,6 @@ export async function runPersonaTurn(
   );
   void tutorMemoryContext.catch(() => {});
 
-  const id = turnId ?? crypto.randomUUID();
   let resolvePersisted!: (value: string) => void;
   let rejectPersisted!: (reason: unknown) => void;
   const turnPersisted = new Promise<string>((resolve, reject) => {
@@ -278,6 +314,7 @@ export async function runPersonaTurn(
     rejectPersisted = reject;
   });
   void turnPersisted.catch(() => {});
+  if (opts.regeneratePrimaryId) resolvePersisted(id);
 
   const toIdentity = (
     participant: typeof primaryParticipant,
@@ -328,7 +365,7 @@ export async function runPersonaTurn(
     proficiency,
     agentModifiers,
     redoTurn: opts.redo,
-    includeHintTrailer: config.inputHintsAuto,
+    includeHintTrailer: config.inputHintsAuto && !opts.offRecord,
     callbacks: cb,
     turnPersisted,
     persona: toIdentity(primaryParticipant, primaryMemory),
@@ -379,13 +416,23 @@ export async function runPersonaTurn(
       },
       persistPrimary: async (reply) => {
         try {
-          await persistPersonaExchange({
-            conversationId,
-            turnId: id,
-            userText: userInput,
-            displayText: opts.displayText,
-            primary: { personaId: route.primaryId, text: reply },
-          });
+          if (opts.regeneratePrimaryId) {
+            await replacePersonaReplies({
+              conversationId,
+              turnId: id,
+              primaryPersonaId: route.primaryId,
+              reply,
+            });
+          } else {
+            await persistPersonaExchange({
+              conversationId,
+              turnId: id,
+              userText: userInput,
+              displayText: opts.displayText,
+              primary: { personaId: route.primaryId, text: reply },
+              excludeFromContext: opts.offRecord,
+            });
+          }
         } catch (error) {
           rejectPersisted(error);
           throw error;
@@ -432,4 +479,24 @@ export async function runPersonaTurn(
     estimateNonHistoryTokens(profileSlice, comfortableItems, reviewItems),
   );
   return { reply: result.primaryReply, analysis: null };
+}
+
+export async function regeneratePersonaReply(
+  conversationId: string,
+  turnId: string,
+  cb: TurnCallbacks,
+): Promise<string> {
+  const exchange = await getPersonaExchangeIdentity(conversationId, turnId);
+  if (!exchange) throw new Error("Persona exchange not found");
+  const result = await runPersonaTurn(
+    exchange.userText,
+    conversationId,
+    cb,
+    turnId,
+    {
+      displayText: exchange.displayText,
+      regeneratePrimaryId: exchange.primaryPersonaId,
+    },
+  );
+  return result.reply;
 }

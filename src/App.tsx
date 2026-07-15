@@ -82,7 +82,10 @@ import {
   ensureBuiltInPersonaAgents,
   resolveDefaultPersonaAgent,
 } from "./db/persona-agents";
-import { createPersonaConversation } from "./db/persona-chat";
+import {
+  createGroupConversation,
+  createPersonaConversation,
+} from "./db/persona-chat";
 import type { ChatTurn } from "./db/turns";
 import { drillSummary, ensureBuiltInDrills, listDrills } from "./drills/store";
 import type { DrillParams, DrillSummary } from "./drills/types";
@@ -751,12 +754,11 @@ function App() {
     const ids = personaIds.length
       ? personaIds
       : [(await resolveDefaultPersonaAgent()).id];
-    await createPersonaConversation({
-      id,
-      personaIds: ids,
-      group: ids.length > 1,
-      title: groupTitle,
-    });
+    if (ids.length > 1) {
+      await createGroupConversation({ id, personaIds: ids, title: groupTitle });
+    } else {
+      await createPersonaConversation({ id, personaIds: ids, group: false });
+    }
     setActiveConversationId(id);
     setDraftId((current) => (current === id ? crypto.randomUUID() : current));
   }
@@ -794,12 +796,16 @@ function App() {
     const ids = personaIds.length
       ? personaIds
       : [(await resolveDefaultPersonaAgent()).id];
-    await createPersonaConversation({
-      id,
-      personaIds: ids,
-      group: ids.length > 1,
-      title: groupTitle?.trim() || titleFromInput(topic),
-    });
+    if (ids.length > 1) {
+      await createGroupConversation({ id, personaIds: ids, title: groupTitle });
+    } else {
+      await createPersonaConversation({
+        id,
+        personaIds: ids,
+        group: false,
+        title: titleFromInput(topic),
+      });
+    }
     setActiveConversationId(id);
     setDraftId((current) => (current === id ? crypto.randomUUID() : current));
     setDraftKind("chat");

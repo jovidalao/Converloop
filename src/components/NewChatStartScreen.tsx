@@ -40,6 +40,7 @@ export function NewChatStartScreen({
   groupTitle,
   onPersonaSelectionChange,
   onGroupTitleChange,
+  onCreateGroup,
   onOpenPersonaSettings,
 }: {
   /** null = nothing to show yet; [] = none (silently degrade to type-your-own). */
@@ -56,11 +57,14 @@ export function NewChatStartScreen({
   groupTitle: string;
   onPersonaSelectionChange: (ids: string[]) => void;
   onGroupTitleChange: (title: string) => void;
+  onCreateGroup?: (ids: string[], title: string) => Promise<void>;
   onOpenPersonaSettings?: () => void;
 }) {
   const { t } = useTranslation();
   const [groupPicking, setGroupPicking] = useState(false);
   const [groupDraft, setGroupDraft] = useState<string[]>(selectedPersonaIds);
+  const [groupCreating, setGroupCreating] = useState(false);
+  const [groupError, setGroupError] = useState<string | null>(null);
   const available = personas.filter(
     (persona) => persona.enabled === 1 && persona.deletedAt == null,
   );
@@ -160,18 +164,29 @@ export function NewChatStartScreen({
           />
         </div>
         <div className="flex items-center justify-between gap-3 border-t border-border/70 pt-4">
-          <span className="text-ui-caption text-ui-muted">
-            {t("newChat.groupSelected", { n: chosen.length })}
+          <span className="min-w-0 text-ui-caption text-ui-muted">
+            {groupError ?? t("newChat.groupSelected", { n: chosen.length })}
           </span>
           <Button
-            disabled={chosen.length < 2 || chosen.length > 4}
+            disabled={groupCreating || chosen.length < 2 || chosen.length > 4}
             onClick={() => {
+              setGroupCreating(true);
+              setGroupError(null);
               onPersonaSelectionChange(groupDraft);
-              setGroupPicking(false);
+              void (
+                onCreateGroup?.(groupDraft, groupTitle) ?? Promise.resolve()
+              )
+                .then(() => setGroupPicking(false))
+                .catch((error: unknown) =>
+                  setGroupError(
+                    error instanceof Error ? error.message : String(error),
+                  ),
+                )
+                .finally(() => setGroupCreating(false));
             }}
           >
             <UsersRoundIcon className="size-4" />
-            {t("newChat.useGroup")}
+            {groupCreating ? t("common.loading") : t("newChat.useGroup")}
           </Button>
         </div>
       </div>

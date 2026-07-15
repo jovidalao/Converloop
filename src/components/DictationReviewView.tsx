@@ -30,12 +30,13 @@ import {
 import { cn } from "@/lib/utils";
 import { getAppState, setAppState } from "../db/app-state";
 import type { ConversationMeta } from "../db/conversations";
-import { loadChatHistory } from "../db/turns";
+import { loadTtsConfig } from "../tts/config";
 import {
-  buildConversationItems,
   type ListeningItem,
   type ListeningSide,
+  resolveListeningItemSpeech,
 } from "../tts/listening";
+import { loadConversationListeningItems } from "../tts/listening-source";
 import {
   pauseSpeech,
   playSpeech,
@@ -122,9 +123,10 @@ function useDictationAudio() {
   const [error, setError] = useState<string | null>(null);
   const genRef = useRef(0);
   const rateRef = useRef<1 | 0.75>(1);
+  const personaRateRef = useRef(1);
 
-  const play = useCallback(async (text: string) => {
-    if (!text.trim()) return;
+  const play = useCallback(async (item: ListeningItem) => {
+    if (!item.text.trim()) return;
     const gen = ++genRef.current;
     setLoading(true);
     setPlaying(false);
@@ -132,11 +134,18 @@ function useDictationAudio() {
     setError(null);
     try {
       stopSpeech();
-      const audio = await speakText(text);
+      const speech = resolveListeningItemSpeech(
+        item,
+        loadTtsConfig().ttsProvider,
+        "",
+        rateRef.current,
+      );
+      personaRateRef.current = speech.playbackRate / rateRef.current;
+      const audio = await speakText(item.text, { voice: speech.voice });
       if (gen !== genRef.current) return;
       setLoading(false);
       setPlaying(true);
-      await playSpeech(audio, text, { rate: rateRef.current });
+      await playSpeech(audio, item.id, { rate: speech.playbackRate });
       if (gen !== genRef.current) return;
       setPlaying(false);
       setPaused(false);
@@ -164,14 +173,14 @@ function useDictationAudio() {
   }, [paused]);
 
   const toggle = useCallback(
-    (text: string) => {
+    (item: ListeningItem) => {
       if (loading) return;
       if (playing) {
         pause();
       } else if (paused) {
         resume();
       } else {
-        void play(text);
+        void play(item);
       }
     },
     [loading, pause, paused, play, playing, resume],
@@ -189,7 +198,7 @@ function useDictationAudio() {
     setRate((current) => {
       const next = current === 1 ? 0.75 : 1;
       rateRef.current = next;
-      setSpeechRate(next);
+      setSpeechRate(Math.min(2, Math.max(0.5, next * personaRateRef.current)));
       return next;
     });
   }, []);
@@ -488,12 +497,12 @@ export function DictationReviewView({
       if (itemsByConv[id] || loadingRef.current.has(id)) continue;
       loadingRef.current.add(id);
       setLoadingIds(new Set(loadingRef.current));
-      void loadChatHistory(id, 500)
-        .then((turns) => {
-          const conv = conversations.find((c) => c.id === id);
-          const items = conv ? buildConversationItems(conv, turns) : [];
-          setItemsByConv((prev) => ({ ...prev, [id]: items }));
-        })
+      const conv = conversations.find((c) => c.id === id);
+      const loading = conv
+        ? loadConversationListeningItems(conv, 500)
+        : Promise.resolve([]);
+      void loading
+        .then((items) => setItemsByConv((prev) => ({ ...prev, [id]: items })))
         .catch(() => setItemsByConv((prev) => ({ ...prev, [id]: [] })))
         .finally(() => {
           loadingRef.current.delete(id);
@@ -580,7 +589,7 @@ export function DictationReviewView({
       autoplayRef.current
     ) {
       const next = items.find((item) => item.id === nextId);
-      if (next) void play(next.text);
+      if (next) void play(next);
     }
   }, [
     answered,
@@ -603,7 +612,7 @@ export function DictationReviewView({
     setResult(null);
     setUsedHint(false);
     if (current && modeRef.current === "audio" && autoplayRef.current)
-      void play(current.text);
+      void play(current);
   }, [current?.id]);
 
   // By-meaning mode should not make every next card wait on translation. Keep a small lookahead buffer
@@ -705,7 +714,7 @@ export function DictationReviewView({
     setInput("");
     setResult(null);
     setUsedHint(false);
-    if (mode === "audio") void play(current.text);
+    if (mode === "audio") void play(current);
   }
 
   function go(delta: -1 | 1) {
@@ -726,7 +735,7 @@ export function DictationReviewView({
       setDictationCursor(previous, selectedKey, mode, next?.id ?? null),
     );
     if (next?.id === current.id && mode === "audio" && autoplayRef.current) {
-      void play(next.text);
+      void play(next);
     }
   }
 
@@ -740,7 +749,7 @@ export function DictationReviewView({
     check,
     hint: revealHint,
     playCurrent: () => {
-      if (current) toggleAudio(current.text);
+      if (current) toggleAudio(current);
     },
   };
 
@@ -767,8 +776,14 @@ export function DictationReviewView({
   // Stop audio when leaving the view.
   useEffect(() => () => stop(), [stop]);
 
-  const sideLabel = (side: ListeningSide) =>
-    side === "ai" ? t("listening.sideAi") : t("listening.sideUser");
+  const sideLabel = (
+    item: Pick<ListeningItem, "side" | "personaName" | "personaIcon">,
+  ) =>
+    item.personaName
+      ? `${item.personaIcon ?? ""} ${item.personaName}`.trim()
+      : item.side === "ai"
+        ? t("listening.sideAi")
+        : t("listening.sideUser");
 
   function pickConversations(ids: string[]) {
     setCustomized(true);
@@ -821,7 +836,7 @@ export function DictationReviewView({
           : "bg-accent text-foreground",
       )}
     >
-      {sideLabel(current.side)}
+      {sideLabel(current)}
     </span>
   );
 
@@ -929,7 +944,7 @@ export function DictationReviewView({
                     <div className="flex flex-col items-center gap-4">
                       <button
                         type="button"
-                        onClick={() => current && toggleAudio(current.text)}
+                        onClick={() => current && toggleAudio(current)}
                         aria-label={
                           playing
                             ? t("dictationReview.pausePronunciation")
@@ -978,7 +993,7 @@ export function DictationReviewView({
                       <div className="flex items-center gap-3 text-ui-caption text-ui-muted">
                         <button
                           type="button"
-                          onClick={() => current && toggleAudio(current.text)}
+                          onClick={() => current && toggleAudio(current)}
                           aria-label={
                             playing
                               ? t("dictationReview.pausePronunciation")
@@ -1043,7 +1058,11 @@ export function DictationReviewView({
                     </span>
                     <div className="flex min-w-0 items-center gap-2 text-ui-caption text-ui-muted">
                       {sourceChip}
-                      <SpeakButton text={current.text} variant="round" />
+                      <SpeakButton
+                        text={current.text}
+                        variant="round"
+                        speechProfile={current.personaVoice}
+                      />
                     </div>
                   </div>
 

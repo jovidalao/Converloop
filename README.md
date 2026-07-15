@@ -52,6 +52,15 @@ The v1 learning loop is complete and usable for daily practice. The current prod
 - Rolling summaries for long conversations, context-usage hints, and `/btw` off-record side questions.
 - Conversation actions: branch from here, restart, make harder/easier, swap roles, continue tomorrow, and change scene.
 
+### Persona Agents And Group Chat
+
+- Choose a persistent conversation persona for each new ordinary chat; existing chats keep their original participant and identity.
+- Built-in Maya, Alex, and Lina personas can be edited, duplicated, voiced, or replaced by user-created personas; one enabled persona is the default for new chats.
+- Create 2–4 member group chats with named replies, `@Name` routing, automatic primary speakers, and an optional brief second perspective.
+- Mute a group member's replies or let them leave; muted members still follow the conversation, while departed members stop seeing future messages.
+- Every persona has isolated, editable relationship memory while all personas share the same evidence-based learner profile and mastery state.
+- Per-persona Edge/MiMo voices and speaking rates carry into chat, listening playlists, and dictation review.
+
 ### Learning Memory And Review
 
 - Local SQLite mastery records with evidence timelines; error, correct, introduced, and gap events are all traceable.
@@ -143,7 +152,7 @@ Do not casually run `cargo update`: `Cargo.lock` intentionally pins `bitflags` t
 
 ## Architecture
 
-The core rule is: conversation agent reads Markdown, tutor agent reads SQLite; code writes SQLite, profile maintainer writes Markdown. LLMs only observe and propose discrete signals; code owns counting, state transitions, persistence, and write safety.
+The core rule is: conversation agent reads Markdown, tutor agent reads SQLite; code writes SQLite, profile and relationship-memory maintainers write Markdown. LLMs only observe and propose discrete signals; code owns counting, state transitions, participants, persistence, and write safety. Learning memory is shared across personas; relationship memory and conversation identity are isolated per persona.
 
 See [docs/design.md](docs/design.md) for the current product shape, core design principles, and future development guidance. Implementation details live in code, types, and tests.
 

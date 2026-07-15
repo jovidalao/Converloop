@@ -53,3 +53,53 @@ export function insertPersonaMention(
     cursor: before.length + mention.length,
   };
 }
+
+interface MentionMember {
+  id: string;
+  name: string;
+  muted?: number;
+  leftAt?: number | null;
+}
+
+function mentionToken(
+  input: string,
+  cursor: number,
+): { start: number; query: string } | null {
+  const at = Math.max(0, Math.min(input.length, cursor));
+  const before = input.slice(0, at);
+  const match = before.match(/(?:^|\s)@([^@\s]*)$/u);
+  if (!match) return null;
+  const marker = before.lastIndexOf("@", at - 1);
+  return marker < 0 ? null : { start: marker, query: match[1] };
+}
+
+export function mentionSuggestions<T extends MentionMember>(
+  input: string,
+  cursor: number,
+  members: T[],
+): T[] {
+  const token = mentionToken(input, cursor);
+  if (!token) return [];
+  const query = token.query.toLocaleLowerCase();
+  return members.filter(
+    (member) =>
+      member.muted !== 1 &&
+      member.leftAt == null &&
+      member.name.toLocaleLowerCase().startsWith(query),
+  );
+}
+
+export function completePersonaMention(
+  input: string,
+  name: string,
+  cursor: number,
+): { value: string; cursor: number } {
+  const at = Math.max(0, Math.min(input.length, cursor));
+  const token = mentionToken(input, at);
+  if (!token) return insertPersonaMention(input, name, at);
+  const replacement = `@${name} `;
+  return {
+    value: input.slice(0, token.start) + replacement + input.slice(at),
+    cursor: token.start + replacement.length,
+  };
+}

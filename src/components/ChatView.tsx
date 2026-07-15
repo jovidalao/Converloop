@@ -135,7 +135,9 @@ import { NewChatStartScreen } from "./NewChatStartScreen";
 import { PersonaConversationHeader } from "./PersonaConversationHeader";
 import type { ProviderKind } from "./ProviderStatus";
 import {
+  completePersonaMention,
   insertPersonaMention,
+  mentionSuggestions,
   personaExchangesToChatTurns,
 } from "./persona-chat-ui";
 import { ReviewDrillStartScreen } from "./ReviewDrillStartScreen";
@@ -257,6 +259,11 @@ export function ChatView({
   );
   const [draftGroupTitle, setDraftGroupTitle] = useState("");
   const [input, setInput] = useState("");
+  const [inputCursor, setInputCursor] = useState(0);
+  const [mentionSelected, setMentionSelected] = useState(0);
+  const [mentionDismissedInput, setMentionDismissedInput] = useState<
+    string | null
+  >(null);
   const [streaming, setStreamingState] = useState("");
   // Estimated prompt size (tokens) of the last turn actually sent to the model — the real context the model
   // received (system prompt + scaffolds + summary + history + input), reported by the reply agent via onContext.
@@ -563,6 +570,12 @@ export function ChatView({
     personaDisplayById,
     personaParticipants,
   ]);
+  const typedMentionSuggestions = useMemo(
+    () => mentionSuggestions(input, inputCursor, mentionPersonas),
+    [input, inputCursor, mentionPersonas],
+  );
+  const mentionMenuOpen =
+    typedMentionSuggestions.length > 0 && mentionDismissedInput !== input;
   // Lesson start page: an uncommitted lesson draft (no conversation row yet). Start materializes it, then runs the
   // same kickoff path as an existing empty lesson conversation.
   const lessonDraftActive = isDraft && isLearningAgentDraft;
@@ -1543,10 +1556,7 @@ export function ChatView({
     const displayText = opts?.displayText;
     const isPromptMacro = displayText !== undefined;
     const draftAtSend = isDraft;
-    const preserveDraftGroupTitle =
-      draftAtSend &&
-      draftPersonaIds.length > 1 &&
-      draftGroupTitle.trim().length > 0;
+    const preserveDraftGroupTitle = draftAtSend && draftPersonaIds.length > 1;
     stopSpeech();
     const priorTurns = opts?.replacingId
       ? turns.filter((t) => t.id !== opts.replacingId)
@@ -1881,17 +1891,22 @@ export function ChatView({
     if (replyBusy) return;
     stopSpeech();
     const turnGen = ++turnGenRef.current;
-    const original = turns.find((t) => t.id === turnId)?.partnerText ?? "";
+    const originalTurn = turns.find((turn) => turn.id === turnId);
+    const original = originalTurn?.partnerText ?? "";
+    const originalPersonaMessages = originalTurn?.personaMessages;
     stickToBottomRef.current = true;
     setError(null);
     setRetry(null);
     setReplyBusy(true);
     setRegeneratingId(turnId);
     let acc = "";
+    let personaTurn = false;
+    const regeneratedPersonaIds = new Set<string>();
     try {
       await regenerateReply(conversationId, turnId, {
         onReplyDelta: (d) => {
           if (turnGenRef.current !== turnGen) return;
+          if (personaTurn) return;
           acc += d;
           patchTurn(turnId, { partnerText: acc });
         },
@@ -1902,12 +1917,73 @@ export function ChatView({
         onContext: (tokens) => {
           if (turnGenRef.current === turnGen) setLastPromptTokens(tokens);
         },
+        onPersonaReplyStart: (personaId) => {
+          if (turnGenRef.current !== turnGen) return;
+          personaTurn = true;
+          regeneratedPersonaIds.add(personaId);
+          setTurns((current) =>
+            current.map((turn) =>
+              turn.id === turnId
+                ? {
+                    ...turn,
+                    personaMessages: [
+                      ...(regeneratedPersonaIds.size === 1
+                        ? []
+                        : (turn.personaMessages ?? [])),
+                      {
+                        id: `regen-${turnId}-${personaId}`,
+                        personaAgentId: personaId,
+                        text: "",
+                      },
+                    ],
+                  }
+                : turn,
+            ),
+          );
+        },
+        onPersonaReplyDelta: (personaId, delta) => {
+          if (turnGenRef.current !== turnGen) return;
+          setTurns((current) =>
+            current.map((turn) =>
+              turn.id === turnId
+                ? {
+                    ...turn,
+                    personaMessages: turn.personaMessages?.map((message) =>
+                      message.personaAgentId === personaId
+                        ? { ...message, text: message.text + delta }
+                        : message,
+                    ),
+                  }
+                : turn,
+            ),
+          );
+        },
+        onPersonaReplyComplete: (personaId, reply) => {
+          if (turnGenRef.current !== turnGen) return;
+          setTurns((current) =>
+            current.map((turn) =>
+              turn.id === turnId
+                ? {
+                    ...turn,
+                    personaMessages: turn.personaMessages?.map((message) =>
+                      message.personaAgentId === personaId
+                        ? { ...message, text: reply }
+                        : message,
+                    ),
+                  }
+                : turn,
+            ),
+          );
+        },
       });
       await touchConversation(conversationId);
       onActivity?.();
     } catch (e) {
       if (turnGenRef.current === turnGen)
-        patchTurn(turnId, { partnerText: original });
+        patchTurn(turnId, {
+          partnerText: original,
+          personaMessages: originalPersonaMessages,
+        });
       showUnknownError(e);
       setRetry({ run: () => void regenerate(turnId) });
     } finally {
@@ -2192,6 +2268,19 @@ export function ChatView({
       el?.selectionStart ?? input.length,
     );
     setInput(next.value);
+    setInputCursor(next.cursor);
+    requestAnimationFrame(() => {
+      inputRef.current?.focus();
+      inputRef.current?.setSelectionRange(next.cursor, next.cursor);
+    });
+  }
+
+  function chooseTypedPersonaMention(name: string) {
+    const next = completePersonaMention(input, name, inputCursor);
+    setInput(next.value);
+    setInputCursor(next.cursor);
+    setMentionDismissedInput(null);
+    setMentionSelected(0);
     requestAnimationFrame(() => {
       inputRef.current?.focus();
       inputRef.current?.setSelectionRange(next.cursor, next.cursor);
@@ -2389,6 +2478,13 @@ export function ChatView({
                 groupTitle={draftGroupTitle}
                 onPersonaSelectionChange={setDraftPersonaIds}
                 onGroupTitleChange={setDraftGroupTitle}
+                onCreateGroup={async (ids, title) => {
+                  setDraftPersonaIds(ids);
+                  setDraftGroupTitle(title);
+                  await onCreateDraftConversation?.(conversationId, ids, title);
+                  await reloadPersonaParticipants();
+                  onActivity?.();
+                }}
                 onOpenPersonaSettings={onOpenPersonaSettings}
               />
             ) : (
@@ -2459,6 +2555,16 @@ export function ChatView({
                           void incrementBilingualCount(turn.id)
                         }
                         onLayoutChange={requestLayoutScroll}
+                        onRegenerate={
+                          messageIndex === 0 &&
+                          !learningMode &&
+                          !replyBusy &&
+                          !turn.excludeFromContext &&
+                          turn.id === lastReplyTurnId
+                            ? () => void regenerate(turn.id)
+                            : undefined
+                        }
+                        regenerating={regeneratingId === turn.id}
                         registerLatestBilingualToggle={
                           isLatestPersonaReply
                             ? registerLatestBilingualToggle
@@ -2647,6 +2753,30 @@ export function ChatView({
       )}
       <div className="shrink-0 px-3 pb-3 pt-1.5">
         <div className="relative">
+          {mentionMenuOpen && (
+            <div className="absolute right-0 bottom-full left-0 z-30 mb-2 overflow-hidden rounded-xl border bg-popover p-1 text-popover-foreground shadow-modal-small">
+              {typedMentionSuggestions.map((persona, index) => (
+                <button
+                  key={persona.id}
+                  type="button"
+                  data-active={index === mentionSelected}
+                  className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left text-ui-body transition-colors hover:bg-accent data-[active=true]:bg-accent"
+                  onMouseEnter={() => setMentionSelected(index)}
+                  onClick={() => chooseTypedPersonaMention(persona.name)}
+                >
+                  <span className="text-lg" aria-hidden>
+                    {persona.icon}
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block font-medium">@{persona.name}</span>
+                    <span className="block truncate text-ui-caption text-ui-muted">
+                      {persona.description}
+                    </span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
           {slashOpen && (
             <SlashMenu
               commands={slashCommands}
@@ -2690,7 +2820,13 @@ export function ChatView({
                   value={input}
                   onChange={(e) => {
                     setInput(e.target.value);
+                    setInputCursor(e.target.selectionStart);
+                    setMentionSelected(0);
+                    setMentionDismissedInput(null);
                   }}
+                  onSelect={(event) =>
+                    setInputCursor(event.currentTarget.selectionStart)
+                  }
                   onKeyDown={(e) => {
                     if (
                       isSayDrill &&
@@ -2702,6 +2838,37 @@ export function ChatView({
                       e.preventDefault();
                       enterNextDictation();
                       return;
+                    }
+                    if (mentionMenuOpen && !e.nativeEvent.isComposing) {
+                      if (e.key === "ArrowDown") {
+                        e.preventDefault();
+                        setMentionSelected(
+                          (selected) =>
+                            (selected + 1) % typedMentionSuggestions.length,
+                        );
+                        return;
+                      }
+                      if (e.key === "ArrowUp") {
+                        e.preventDefault();
+                        setMentionSelected(
+                          (selected) =>
+                            (selected - 1 + typedMentionSuggestions.length) %
+                            typedMentionSuggestions.length,
+                        );
+                        return;
+                      }
+                      if (e.key === "Enter" || e.key === "Tab") {
+                        e.preventDefault();
+                        const persona =
+                          typedMentionSuggestions[mentionSelected];
+                        if (persona) chooseTypedPersonaMention(persona.name);
+                        return;
+                      }
+                      if (e.key === "Escape") {
+                        e.preventDefault();
+                        setMentionDismissedInput(input);
+                        return;
+                      }
                     }
                     // ⌘⇧V / ⌘⇧H etc. fire while the input is focused (modifier chords don't
                     // collide with typing). ⌘⇧H regenerates the reply hint — same as the refresh

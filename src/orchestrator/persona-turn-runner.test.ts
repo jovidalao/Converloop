@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  fixRegenerationRoute,
   resolvePersonaTurnInput,
   runPersonaReplyPlan,
 } from "./persona-turn-runner";
@@ -32,6 +33,20 @@ describe("resolvePersonaTurnInput", () => {
       learnerInput: "@Maya I agree",
       shouldGrade: true,
     });
+    expect(
+      resolvePersonaTurnInput("A side question", { offRecord: true }),
+    ).toMatchObject({ shouldGrade: false });
+  });
+});
+
+describe("fixRegenerationRoute", () => {
+  it("keeps the original primary and reuses a newly routed speaker as secondary", () => {
+    expect(
+      fixRegenerationRoute({ primaryId: "alex", secondaryId: "lina" }, "maya"),
+    ).toEqual({ primaryId: "maya", secondaryId: "alex" });
+    expect(
+      fixRegenerationRoute({ primaryId: "maya", secondaryId: "alex" }, "maya"),
+    ).toEqual({ primaryId: "maya", secondaryId: "alex" });
   });
 });
 

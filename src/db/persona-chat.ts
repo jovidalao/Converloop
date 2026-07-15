@@ -16,7 +16,7 @@ import {
   conversationParticipant,
   turn,
 } from "./schema";
-import { parseTurnFeedback, persistTurn } from "./turns";
+import { parseTurnFeedback, persistTurn, updateTurnReply } from "./turns";
 
 const DEFAULT_CONVERSATION_TITLE = "New conversation";
 
@@ -489,6 +489,7 @@ export async function appendPersonaMessage(opts: {
     .select({
       sortOrder: chatMessage.sortOrder,
       createdAt: chatMessage.createdAt,
+      excludeFromContext: chatMessage.excludeFromContext,
     })
     .from(chatMessage)
     .where(eq(chatMessage.turnId, opts.turnId))
@@ -504,10 +505,84 @@ export async function appendPersonaMessage(opts: {
     personaAgentId: opts.personaId,
     content: opts.text,
     displayText: null,
-    excludeFromContext: 0,
+    excludeFromContext: last.excludeFromContext,
     createdAt: last.createdAt,
     sortOrder: last.sortOrder + 1,
   });
+  return id;
+}
+
+export async function getPersonaExchangeIdentity(
+  conversationId: string,
+  turnId: string,
+): Promise<{
+  userText: string;
+  displayText?: string;
+  primaryPersonaId: string;
+} | null> {
+  const rows = await db
+    .select()
+    .from(chatMessage)
+    .where(
+      and(
+        eq(chatMessage.conversationId, conversationId),
+        eq(chatMessage.turnId, turnId),
+      ),
+    )
+    .orderBy(asc(chatMessage.sortOrder));
+  const user = rows.find((row) => row.senderType === "user");
+  const primary = rows.find(
+    (row) => row.senderType === "persona" && row.personaAgentId != null,
+  );
+  if (!user || !primary?.personaAgentId) return null;
+  return {
+    userText: user.content,
+    displayText: user.displayText ?? undefined,
+    primaryPersonaId: primary.personaAgentId,
+  };
+}
+
+export async function replacePersonaReplies(opts: {
+  conversationId: string;
+  turnId: string;
+  primaryPersonaId: string;
+  reply: string;
+}): Promise<string> {
+  const rows = await db
+    .select()
+    .from(chatMessage)
+    .where(
+      and(
+        eq(chatMessage.conversationId, opts.conversationId),
+        eq(chatMessage.turnId, opts.turnId),
+      ),
+    )
+    .orderBy(asc(chatMessage.sortOrder));
+  const user = rows.find((row) => row.senderType === "user");
+  if (!user) throw new Error("Persona exchange not found");
+  const id = crypto.randomUUID();
+  await db
+    .delete(chatMessage)
+    .where(
+      and(
+        eq(chatMessage.conversationId, opts.conversationId),
+        eq(chatMessage.turnId, opts.turnId),
+        eq(chatMessage.senderType, "persona"),
+      ),
+    );
+  await db.insert(chatMessage).values({
+    id,
+    conversationId: opts.conversationId,
+    turnId: opts.turnId,
+    senderType: "persona",
+    personaAgentId: opts.primaryPersonaId,
+    content: opts.reply,
+    displayText: null,
+    excludeFromContext: user.excludeFromContext,
+    createdAt: user.createdAt,
+    sortOrder: user.sortOrder + 1,
+  });
+  await updateTurnReply(opts.turnId, opts.reply);
   return id;
 }
 

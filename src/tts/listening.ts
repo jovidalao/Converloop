@@ -5,6 +5,11 @@ import {
   parseDictationReply,
 } from "../db/conversations";
 import type { ChatTurn } from "../db/turns";
+import type { TtsProvider } from "./config";
+import {
+  type PersonaSpeechProfile,
+  resolvePersonaSpeechOptions,
+} from "./persona";
 
 export type ListeningSide = "user" | "ai";
 
@@ -21,6 +26,35 @@ export interface ListeningItem {
   /** Native-language meaning of `text`, when already known (an expression-gap source). The by-meaning
    *  dictation mode shows it as the prompt; items without one are translated on demand. */
   nativePrompt?: string;
+  personaAgentId?: string;
+  personaName?: string;
+  personaIcon?: string;
+  personaVoice?: PersonaSpeechProfile;
+}
+
+export interface ListeningPersona extends PersonaSpeechProfile {
+  id: string;
+  name: string;
+  icon: string;
+}
+
+export function resolveListeningItemSpeech(
+  item: ListeningItem,
+  provider: TtsProvider,
+  explicitVoice = "",
+  basePlaybackRate = 1,
+): { voice?: string; playbackRate: number } {
+  const persona = item.personaVoice
+    ? resolvePersonaSpeechOptions(item.personaVoice, provider)
+    : null;
+  const voice = explicitVoice.trim() || persona?.voice;
+  return {
+    ...(voice ? { voice } : {}),
+    playbackRate: Math.min(
+      2,
+      Math.max(0.5, basePlaybackRate * (persona?.playbackRate ?? 1)),
+    ),
+  };
 }
 
 function makeItem(
@@ -29,14 +63,28 @@ function makeItem(
   side: ListeningSide,
   text: string,
   nativePrompt?: string,
+  persona?: ListeningPersona,
+  messageId?: string,
 ): ListeningItem {
   return {
-    id: `${turnId}:${side}`,
+    id: `${turnId}:${side}${messageId ? `:${messageId}` : ""}`,
     conversationId,
     turnId,
     side,
     text,
     nativePrompt,
+    ...(persona
+      ? {
+          personaAgentId: persona.id,
+          personaName: persona.name,
+          personaIcon: persona.icon,
+          personaVoice: {
+            edgeVoice: persona.edgeVoice,
+            mimoVoice: persona.mimoVoice,
+            speechRate: persona.speechRate,
+          },
+        }
+      : {}),
   };
 }
 
@@ -74,6 +122,7 @@ function userIdiomaticText(
 export function buildConversationItems(
   conv: ConversationMeta,
   turns: ChatTurn[],
+  personas: Record<string, ListeningPersona> = {},
 ): ListeningItem[] {
   const drill = parseAgentModifiers(conv.agentModifiersJson).drill;
   const sayDrill = drill?.def.interaction === "say-hidden";
@@ -97,8 +146,26 @@ export function buildConversationItems(
           userNativePrompt(turn.analysis),
         ),
       );
-    const reply = (turn.partnerText ?? "").trim();
-    if (reply) items.push(makeItem(conv.id, turn.id, "ai", reply));
+    if (turn.personaMessages && turn.personaMessages.length > 0) {
+      for (const message of turn.personaMessages) {
+        const reply = message.text.trim();
+        if (!reply) continue;
+        items.push(
+          makeItem(
+            conv.id,
+            turn.id,
+            "ai",
+            reply,
+            undefined,
+            personas[message.personaAgentId],
+            message.id,
+          ),
+        );
+      }
+    } else {
+      const reply = (turn.partnerText ?? "").trim();
+      if (reply) items.push(makeItem(conv.id, turn.id, "ai", reply));
+    }
   }
   return items;
 }
