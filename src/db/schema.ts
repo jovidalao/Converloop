@@ -1,4 +1,9 @@
-import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import {
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+} from "drizzle-orm/sqlite-core";
 import {
   MASTERY_STATUS_VALUES,
   MASTERY_TYPE_VALUES,
@@ -113,6 +118,46 @@ export const personaAgent = sqliteTable("persona_agent", {
 
 export type PersonaAgent = typeof personaAgent.$inferSelect;
 export type NewPersonaAgent = typeof personaAgent.$inferInsert;
+
+// Fixed persona membership for an ordinary conversation. snapshot_json keeps
+// old histories usable if a custom persona is later deleted.
+export const conversationParticipant = sqliteTable(
+  "conversation_participant",
+  {
+    conversationId: text("conversation_id").notNull(),
+    personaAgentId: text("persona_agent_id").notNull(),
+    position: integer("position").notNull(),
+    muted: integer("muted").notNull().default(0),
+    leftAt: integer("left_at"),
+    snapshotJson: text("snapshot_json").notNull(),
+    memoryThroughMessageId: text("memory_through_message_id"),
+    joinedAt: integer("joined_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.conversationId, table.personaAgentId] }),
+  ],
+);
+
+export type ConversationParticipant =
+  typeof conversationParticipant.$inferSelect;
+
+// Named messages for ordinary persona conversations. A turn remains the
+// learning-analysis envelope, while this table can express 1–2 persona replies.
+export const chatMessage = sqliteTable("chat_message", {
+  id: text("id").primaryKey(),
+  conversationId: text("conversation_id").notNull(),
+  turnId: text("turn_id"),
+  senderType: text("sender_type", { enum: ["user", "persona"] }).notNull(),
+  personaAgentId: text("persona_agent_id"),
+  content: text("content").notNull(),
+  displayText: text("display_text"),
+  excludeFromContext: integer("exclude_from_context").notNull().default(0),
+  createdAt: integer("created_at").notNull(),
+  sortOrder: integer("sort_order").notNull(),
+});
+
+export type ChatMessage = typeof chatMessage.$inferSelect;
+export type NewChatMessage = typeof chatMessage.$inferInsert;
 
 // Customized learning agent. Built-in agents also live here, allowing users to fine-tune prompts.
 export const learningAgent = sqliteTable("learning_agent", {

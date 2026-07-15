@@ -307,6 +307,116 @@ CREATE TABLE IF NOT EXISTS persona_agent (
     last_used_at      INTEGER
 );";
 
+const CREATE_CONVERSATION_PARTICIPANT: &str = "\
+CREATE TABLE IF NOT EXISTS conversation_participant (
+    conversation_id           TEXT NOT NULL,
+    persona_agent_id          TEXT NOT NULL,
+    position                  INTEGER NOT NULL,
+    muted                     INTEGER NOT NULL DEFAULT 0,
+    left_at                   INTEGER,
+    snapshot_json             TEXT NOT NULL,
+    memory_through_message_id TEXT,
+    joined_at                 INTEGER NOT NULL,
+    PRIMARY KEY (conversation_id, persona_agent_id)
+);";
+
+const CREATE_CHAT_MESSAGE: &str = "\
+CREATE TABLE IF NOT EXISTS chat_message (
+    id                   TEXT PRIMARY KEY NOT NULL,
+    conversation_id      TEXT NOT NULL,
+    turn_id              TEXT,
+    sender_type          TEXT NOT NULL,
+    persona_agent_id     TEXT,
+    content              TEXT NOT NULL,
+    display_text         TEXT,
+    exclude_from_context INTEGER NOT NULL DEFAULT 0,
+    created_at           INTEGER NOT NULL,
+    sort_order           INTEGER NOT NULL
+);";
+
+const CREATE_PERSONA_CHAT_INDEXES: &str = "\
+CREATE INDEX IF NOT EXISTS conversation_participant_persona_idx
+    ON conversation_participant (persona_agent_id, conversation_id);
+CREATE INDEX IF NOT EXISTS chat_message_conversation_sort_idx
+    ON chat_message (conversation_id, sort_order);
+CREATE INDEX IF NOT EXISTS chat_message_turn_idx
+    ON chat_message (turn_id);
+CREATE INDEX IF NOT EXISTS chat_message_persona_created_idx
+    ON chat_message (persona_agent_id, created_at);";
+
+// Backfill only ordinary practice conversations. Drill conversations also use
+// kind='practice', but retain their dedicated turn-based mechanics and identity.
+const BACKFILL_PERSONA_CHAT: &str = r#"
+INSERT OR IGNORE INTO conversation_participant (
+    conversation_id, persona_agent_id, position, muted, left_at,
+    snapshot_json, memory_through_message_id, joined_at
+)
+SELECT
+    c.id,
+    'maya',
+    0,
+    0,
+    NULL,
+    '{"id":"maya","name":"Maya","icon":"🌿","description":"Warm and natural; keeps everyday conversations flowing.","prompt":"Be a warm, attentive conversation partner who remembers ongoing threads and makes the learner feel at ease.","accent":"American English","register":"casual","conversationPace":"balanced","edgeVoice":"en-US-EmmaMultilingualNeural","mimoVoice":"Chloe","speechRate":0}',
+    NULL,
+    c.created_at
+FROM conversation c
+WHERE c.kind = 'practice'
+  AND (
+    c.agent_modifiers_json IS NULL
+    OR (
+      c.agent_modifiers_json NOT LIKE '%"drill"%'
+      AND c.agent_modifiers_json NOT LIKE '%"quickfire"%'
+      AND c.agent_modifiers_json NOT LIKE '%"dictation"%'
+      AND c.agent_modifiers_json NOT LIKE '%"reviewDrill"%'
+    )
+  );
+
+INSERT OR IGNORE INTO chat_message (
+    id, conversation_id, turn_id, sender_type, persona_agent_id, content,
+    display_text, exclude_from_context, created_at, sort_order
+)
+SELECT
+    'legacy-user-' || t.id,
+    t.conversation_id,
+    t.id,
+    'user',
+    NULL,
+    t.user_input,
+    t.display_text,
+    t.exclude_from_context,
+    t.created_at,
+    t.created_at * 10
+FROM turn t
+WHERE EXISTS (
+    SELECT 1 FROM conversation_participant cp
+    WHERE cp.conversation_id = t.conversation_id
+      AND cp.persona_agent_id = 'maya'
+);
+
+INSERT OR IGNORE INTO chat_message (
+    id, conversation_id, turn_id, sender_type, persona_agent_id, content,
+    display_text, exclude_from_context, created_at, sort_order
+)
+SELECT
+    'legacy-persona-' || t.id,
+    t.conversation_id,
+    t.id,
+    'persona',
+    'maya',
+    t.reply,
+    NULL,
+    t.exclude_from_context,
+    t.created_at,
+    t.created_at * 10 + 1
+FROM turn t
+WHERE EXISTS (
+    SELECT 1 FROM conversation_participant cp
+    WHERE cp.conversation_id = t.conversation_id
+      AND cp.persona_agent_id = 'maya'
+);
+"#;
+
 /// Apply native vibrancy to the whole window using the Sidebar material. The
 /// window is transparent, while the frontend only lets the sidebar/titlebar/coach
 /// chrome show through; the main chat remains opaque for text readability. That
@@ -601,6 +711,30 @@ pub fn run() {
             version: 47,
             description: "create_persona_agent",
             sql: CREATE_PERSONA_AGENT,
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 48,
+            description: "create_conversation_participant",
+            sql: CREATE_CONVERSATION_PARTICIPANT,
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 49,
+            description: "create_chat_message",
+            sql: CREATE_CHAT_MESSAGE,
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 50,
+            description: "create_persona_chat_indexes",
+            sql: CREATE_PERSONA_CHAT_INDEXES,
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 51,
+            description: "backfill_persona_chat",
+            sql: BACKFILL_PERSONA_CHAT,
             kind: MigrationKind::Up,
         },
     ];

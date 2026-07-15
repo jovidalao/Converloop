@@ -10,9 +10,15 @@ import type {
 import { deleteAppState } from "./app-state";
 import { db } from "./client";
 import {
+  copyConversationParticipants,
+  deletePersonaMessagesForTurns,
+} from "./persona-chat";
+import {
   agentJob,
   type Conversation,
+  chatMessage,
   conversation,
+  conversationParticipant,
   memoryProposal,
   turn,
   turnAnnotation,
@@ -374,6 +380,7 @@ export async function createPendingDerivedConversation(opts: {
     branchKind: opts.branchKind,
     agentModifiersJson: JSON.stringify(modifiers),
   });
+  await copyConversationParticipants(opts.parentId, id);
   // Derivation is a non-destructive action: the source conversation is unchanged, do not update its modified time / sort order.
   return id;
 }
@@ -496,6 +503,7 @@ export async function truncateConversationFrom(
       )
   ).map((r) => r.id);
   await cleanupTurnArtifacts(dropped);
+  await deletePersonaMessagesForTurns(dropped);
   await db
     .delete(turn)
     .where(
@@ -549,7 +557,12 @@ export async function deleteConversation(id: string): Promise<void> {
       .where(eq(turn.conversationId, id))
   ).map((r) => r.id);
   await cleanupTurnArtifacts(ids);
+  await deletePersonaMessagesForTurns(ids);
   await db.delete(turn).where(eq(turn.conversationId, id));
+  await db.delete(chatMessage).where(eq(chatMessage.conversationId, id));
+  await db
+    .delete(conversationParticipant)
+    .where(eq(conversationParticipant.conversationId, id));
   await db.delete(conversation).where(eq(conversation.id, id));
   // Cached input hints for this conversation (app_state) are now stale garbage.
   await deleteAppState(`inputHints:${id}`);

@@ -11,11 +11,15 @@ export async function persistTurn(
   reply: string,
   analysis: TutorAnalysis | null,
   id: string = crypto.randomUUID(),
-  opts: { excludeFromContext?: boolean; displayText?: string } = {},
+  opts: {
+    excludeFromContext?: boolean;
+    displayText?: string;
+    createdAt?: number;
+  } = {},
 ): Promise<string> {
   await db.insert(turn).values({
     id,
-    createdAt: Date.now(),
+    createdAt: opts.createdAt ?? Date.now(),
     userInput,
     reply,
     analysisJson: analysis ? JSON.stringify(analysis) : null,

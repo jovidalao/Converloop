@@ -10,7 +10,9 @@ import { describe, expect, it } from "vitest";
 import {
   agentJob,
   appState,
+  chatMessage,
   conversation,
+  conversationParticipant,
   learningAgent,
   learningProject,
   masteryEvent,
@@ -31,6 +33,8 @@ const TABLES: [string, Table][] = [
   ["mastery_event", masteryEvent],
   ["conversation", conversation],
   ["persona_agent", personaAgent],
+  ["conversation_participant", conversationParticipant],
+  ["chat_message", chatMessage],
   ["learning_agent", learningAgent],
   ["turn_annotation", turnAnnotation],
   ["memory_proposal", memoryProposal],
@@ -61,7 +65,12 @@ function rustColumnsByTable(rustSource: string): Record<string, Set<string>> {
     const [, table, body] = match;
     for (const line of body.split("\n")) {
       const name = line.trim().split(/\s+/)[0]?.replace(/,$/, "");
-      if (name) addColumn(columns, table, name);
+      if (
+        name &&
+        !["PRIMARY", "UNIQUE", "FOREIGN", "CHECK", "CONSTRAINT"].includes(name)
+      ) {
+        addColumn(columns, table, name);
+      }
     }
   }
 
