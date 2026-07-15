@@ -201,6 +201,7 @@ function sameLocation(a: AppLocation, b: AppLocation): boolean {
 // not treated as a settings view.
 const SETTINGS_VIEWS: ReadonlySet<MainView> = new Set<MainView>([
   "settings-general",
+  "settings-personas",
   "settings-customize",
   "settings-llm",
   "settings-stt",
@@ -891,6 +892,7 @@ function App() {
     agents: t("viewTitles.agents"),
     "settings-logs": t("viewTitles.logs"),
     "settings-general": t("viewTitles.general"),
+    "settings-personas": t("viewTitles.personas"),
     "settings-customize": t("viewTitles.customize"),
     "settings-llm": t("viewTitles.llm"),
     "settings-stt": t("viewTitles.stt"),
@@ -962,6 +964,8 @@ function App() {
       <LogsView />
     ) : view === "settings-general" ? (
       <SettingsView section="general" />
+    ) : view === "settings-personas" ? (
+      <SettingsView section="personas" />
     ) : view === "settings-customize" ? (
       <SettingsView
         section="customize"

@@ -125,6 +125,7 @@ import { synthesizeEdge } from "../tts/edge";
 import { synthesizeMimo } from "../tts/mimo";
 import { clearTtsCache, getTtsCacheCount } from "../tts/speak";
 import { useConfirm } from "./confirm";
+import { PersonaAgentsSettings } from "./PersonaAgentsSettings";
 import { PreferencesPanel } from "./PreferencesPanel";
 import { ShortcutsEditor } from "./ShortcutsEditor";
 import type { MainView } from "./Sidebar";
@@ -988,6 +989,7 @@ export function levelsForLanguage(
 const CUSTOM_MODEL_VALUE = "__custom_model__";
 export type SettingsSection =
   | "general"
+  | "personas"
   | "llm"
   | "stt"
   | "tts"
@@ -2394,6 +2396,8 @@ export function SettingsView({
             <ShortcutsEditor />
           </section>
         )}
+
+        {section === "personas" && <PersonaAgentsSettings />}
 
         {section === "llm" && (
           <section className="space-y-6">

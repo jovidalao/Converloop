@@ -23,6 +23,7 @@ import {
   TargetIcon,
   Trash2Icon,
   UserRoundIcon,
+  UsersRoundIcon,
   Volume2Icon,
   ZapIcon,
 } from "lucide-react";
@@ -63,6 +64,7 @@ export type MainView =
   | "agents"
   | "settings-logs"
   | "settings-general"
+  | "settings-personas"
   | "settings-llm"
   | "settings-stt"
   | "settings-tts"
@@ -543,6 +545,11 @@ export function Sidebar({
                 "settings-customize",
                 <SparklesIcon className="size-4" />,
                 t("sidebar.customization"),
+              )}
+              {renderSettingsItem(
+                "settings-personas",
+                <UsersRoundIcon className="size-4" />,
+                t("sidebar.personas"),
               )}
               {renderSettingsItem(
                 "settings-llm",

@@ -164,6 +164,15 @@ export async function restorePersonaMemory(
   await invoke<void>("write_persona_memory", { id, content: validated });
 }
 
+/** Save a document edited directly by the user, including the protected My notes section. */
+export async function writeUserPersonaMemory(
+  id: string,
+  content: string,
+): Promise<void> {
+  const validated = validatePersonaMemoryUpdate(content, content);
+  await invoke<void>("write_persona_memory", { id, content: validated });
+}
+
 export const deletePersonaMemory = (id: string) =>
   invoke<void>("delete_persona_memory", { id });
 
