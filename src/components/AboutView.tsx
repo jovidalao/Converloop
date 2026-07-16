@@ -148,7 +148,7 @@ export function AboutView({ onOpenOnboarding }: AboutViewProps) {
             aria-label="Converloop"
           >
             <img
-              src="/icon.svg"
+              src="/icon.png"
               alt=""
               className="size-20"
               aria-hidden="true"

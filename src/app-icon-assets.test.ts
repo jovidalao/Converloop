@@ -249,20 +249,18 @@ describe("Tauri app icon assets", () => {
     });
   });
 
-  it.each(Object.entries(EXPECTED_PNG_SIZES))(
-    "%s has the expected square dimensions",
-    (path, size) => {
-      expect(readPngSize(path)).toEqual({ width: size, height: size });
-    },
-  );
+  it.each(
+    Object.entries(EXPECTED_PNG_SIZES),
+  )("%s has the expected square dimensions", (path, size) => {
+    expect(readPngSize(path)).toEqual({ width: size, height: size });
+  });
 
-  it.each(Object.entries(EXPECTED_GENERATED_HASHES))(
-    "%s is generated from the supplied artwork",
-    (path, hash) => {
-      const file = readFileSync(repositoryFile(path));
-      expect(createHash("sha256").update(file).digest("hex")).toBe(hash);
-    },
-  );
+  it.each(
+    Object.entries(EXPECTED_GENERATED_HASHES),
+  )("%s is generated from the supplied artwork", (path, hash) => {
+    const file = readFileSync(repositoryFile(path));
+    expect(createHash("sha256").update(file).digest("hex")).toBe(hash);
+  });
 
   it("contains the required Windows ICO representations", () => {
     expect(readIcoSizes("src-tauri/icons/icon.ico")).toEqual(
@@ -274,5 +272,22 @@ describe("Tauri app icon assets", () => {
     expect(readIcnsTypes("src-tauri/icons/icon.icns")).toEqual(
       expect.arrayContaining(["ic07", "ic08", "ic09", "ic10"]),
     );
+  });
+
+  it("uses the PNG logo across every app and repository surface", () => {
+    const expectedReferences = {
+      "README.md": 'src="public/icon.png"',
+      "README.zh-CN.md": 'src="public/icon.png"',
+      "src/components/AboutView.tsx": 'src="/icon.png"',
+      "index.html": 'href="/favicon-32x32.png"',
+    } as const;
+
+    for (const [path, reference] of Object.entries(expectedReferences)) {
+      const contents = readFileSync(repositoryFile(path), "utf8");
+      expect(contents).toContain(reference);
+      expect(contents).not.toContain("icon.svg");
+    }
+
+    expect(existsSync(repositoryFile("public/icon.svg"))).toBe(false);
   });
 });
