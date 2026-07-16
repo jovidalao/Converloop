@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="900" viewBox="0 0 1400 900" role="img" aria-labelledby="title desc">
+  <title id="title">Conversation correction screenshot placeholder</title>
+  <desc id="desc">Replace with a close-up screenshot showing inline correction and structured Coach feedback.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#e9f8ff"/>
+      <stop offset="1" stop-color="#f2f0ff"/>
+    </linearGradient>
+  </defs>
+  <rect width="1400" height="900" rx="42" fill="url(#bg)"/>
+  <rect x="94" y="108" width="1212" height="632" rx="28" fill="#fff" stroke="#dfe7f6" stroke-width="3"/>
+  <rect x="154" y="178" width="668" height="116" rx="22" fill="#f1f4fa"/>
+  <rect x="444" y="342" width="378" height="92" rx="22" fill="#4167f4"/>
+  <rect x="154" y="500" width="668" height="62" rx="18" fill="#eaf7ff" stroke="#7fd4ff" stroke-width="2"/>
+  <rect x="874" y="164" width="368" height="172" rx="20" fill="#eef8ff"/>
+  <rect x="874" y="366" width="368" height="244" rx="20" fill="#f2f0ff"/>
+  <text x="700" y="65" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="24" font-weight="700" fill="#25304a">README screenshot 02 · Correction in context</text>
+  <text x="700" y="811" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="24" font-weight="600" fill="#35415e">Show the learner sentence, inline correction, natural rewrite, and Coach explanation</text>
+  <text x="700" y="851" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="20" fill="#65708a">Crop tightly enough that the feedback remains readable on GitHub</text>
+</svg>

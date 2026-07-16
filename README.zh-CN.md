@@ -1,189 +1,218 @@
 <p align="center">
-  <img src="public/icon.png" alt="Converloop" width="120" height="120">
+  <img src="public/icon.png" alt="Converloop 图标" width="112" height="112">
 </p>
 
-# Converloop
+<h1 align="center">Converloop</h1>
 
-[English](README.md) | 简体中文
+<p align="center"><strong>对话。纠错。记住。循环。</strong></p>
 
-> **对话。纠错。记住。循环。** 一个面向 macOS 和 Windows 的本地优先 AI 语言导师：它和你对话、就在你刚写的句子上纠错、记住每一个表达缺口，于是下一次练习已经知道该往哪里走。
+<p align="center">
+  一个本地优先的 AI 语言导师，让每一次对话都变成下一次更懂你的练习。
+</p>
 
-[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-2337ff.svg)](LICENSE)
-[![Platform: macOS | Windows](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-555.svg)](#快速开始)
-[![Built with Tauri](https://img.shields.io/badge/built%20with-Tauri%20v2-24c8db.svg)](https://tauri.app)
+<p align="center">
+  <a href="README.md">English</a> · 简体中文
+</p>
 
-**[官网](https://jovidalao.com/converloop)** · **[源码仓库](https://github.com/jovidalao/Converloop)** · **[反馈问题](https://github.com/jovidalao/Converloop/issues)** · **[许可证](LICENSE)**
+<p align="center">
+  <a href="https://github.com/jovidalao/Converloop/releases/latest"><img alt="最新版本" src="https://img.shields.io/github/v/release/jovidalao/Converloop?style=flat-square&label=release&color=3159f5"></a>
+  <img alt="macOS 和 Windows" src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows-555?style=flat-square">
+  <a href="https://github.com/jovidalao/Converloop/actions/workflows/ci.yml"><img alt="构建状态" src="https://img.shields.io/github/actions/workflow/status/jovidalao/Converloop/ci.yml?style=flat-square&label=build"></a>
+  <a href="LICENSE"><img alt="AGPL-3.0-or-later" src="https://img.shields.io/badge/license-AGPL--3.0--or--later-2337ff?style=flat-square"></a>
+</p>
 
-Converloop 是一个本地优先的 AI 语言学习桌面端,面向希望练习能持续积累的学习者。它把真实对话、即时批改、长期学习记忆、语音练习和专项训练放在同一个 Tauri 应用里,默认使用用户自己的模型 API key。
+<p align="center">
+  <a href="https://github.com/jovidalao/Converloop/releases/latest"><strong>下载</strong></a> ·
+  <a href="https://jovidalao.com/converloop">官网</a> ·
+  <a href="docs/design.md">设计文档</a> ·
+  <a href="https://github.com/jovidalao/Converloop/issues">问题反馈</a>
+</p>
 
-你用目标语言说或写一句话后,Converloop 会先返回自然的流式回复,同时并行生成结构化反馈。系统在本地记录错误、正确使用、表达缺口和复习证据,再把这些学习状态带回后续对话、专项课、听力练习和训练任务。
+<!--
+README 截图 01 — 首屏主图
+把下方占位图替换成 1600 × 1000 的 PNG 或 WebP。
+使用一段有真实内容的普通对话，同时露出会话历史、行内纠错和 Coach 面板。
+内容应自然且不含敏感信息；不要使用设置页、首启引导或空状态。
+-->
 
-## 为什么是 Converloop
+<p align="center">
+  <img src="docs/readme-assets/hero-workspace-placeholder.svg" alt="Converloop 对话工作台截图占位图" width="100%">
+</p>
 
-- **对话优先。** 应用先回应你想表达的意思,再开始教学,所以练习仍然像聊天。
-- **纠错贴着原句。** 你能看到错误片段、完整改正版、更自然说法和放在上下文里的语法说明。
-- **记忆基于证据。** 错误、说对的地方和表达缺口都会变成本地记录,不是模糊的“AI 记忆”。
-- **复习回到语境里。** 薄弱点会进入之后的对话、专项课、听写和训练,而不是只待在抽认卡队列里。
-- **本地数据归你。** 对话、档案、学习数据、设置和备份都在本机;密钥不会进入备份。
+> [!NOTE]
+> Converloop 目前处于预览阶段，核心学习闭环已经可以日常使用。现有打包版本提供 macOS 安装包；Windows 会在 CI 中验证，也可以从源码运行。
 
-## 学习闭环
+## 会记住的语言练习
 
-Converloop 把大多数工具止步于「回复」的那个环闭上——每一轮都喂给一份学习状态，再去塑造下一轮：
+大多数 AI 导师只能回答眼前这句话。Converloop 还会记住这句话暴露了什么，再用可追溯的学习证据决定下一步练什么。
 
-1. **对话** —— 用目标语言说或写，自然的回复即时返回。是真实对话，不是测验。
-2. **纠错** —— 修正就落在你写的那句上：错误片段、正解、更地道的改写，以及随手可点的语法讲解。
-3. **记住** —— 每个错误、每次说对、每个表达缺口，都成为本地学习记忆里的一条信号。
-4. **复习** —— 到期的条目会悄悄回来，编进你的下一段对话和训练练习。
+| 1. 对话 | 2. 纠错 | 3. 记住 | 4. 再次使用 |
+|---|---|---|---|
+| 自然地说或写。回复优先流式返回，让练习仍然像一场对话。 | 纠错贴在你的原句旁边，同时给出更自然的改写和语境内解释。 | 错误、正确使用和表达缺口会成为可追踪的本地学习信号。 | 薄弱点会进入后续对话、专项课、听写和训练，而不是留在孤立清单里。 |
 
-## 当前状态
+## 为真实语言使用而设计
 
-v1 核心链路已完成并可日常使用。当前重点是桌面端、本地数据、BYOK 模型接入和可定制的语言学习工作流。
+### 对话在前，教学在旁
 
-## 已实现功能
+Conversation Agent 先接住你想表达的意思，Tutor Agent 在旁边并行工作。混合母语的句子会变成“这个意思应该怎么说”的教学时刻，而不是一片失真的红绿 diff。长对话会滚动摘要，`/btw` 可以插入不影响主线的离档问题。
+
+### 基于证据，而不是神秘的「AI 记忆」
+
+Converloop 用本地 SQLite 保存结构化掌握记录和背后的证据，用 Markdown 保存可读的学习者档案。模型负责观察和提出建议；计数、状态变化、复习选择和持久化由确定性代码负责。
+
+<!--
+README 截图 02 — 纠错细节
+把下方占位图替换成 1400 × 900 的 PNG 或 WebP。
+紧凑截取一轮用户输入及对应 Coach 反馈，确保错误片段、完整改正版、
+更自然说法和解释在 GitHub 页面内不点开图片也能看清。
+-->
+
+<p align="center">
+  <img src="docs/readme-assets/conversation-coach-placeholder.svg" alt="行内纠错与 Coach 反馈截图占位图" width="92%">
+</p>
+
+### 和有延续的人物练习，而不是面对空白机器人
+
+普通对话可以选择一个长期人物，也可以创建 2–4 人群聊。人物各自保留独立的关系记忆和声音，同时共享同一份学习者档案和 mastery 证据，让教学判断保持一致。
+
+### 让薄弱点直接变成下一项活动
+
+复习会回到使用场景。你可以开启专项课、情景演练、听写，或基于到期条目进行弱项闪练。训练报告和课程回顾会先预览证据，再决定是否写入长期学习记忆。
+
+<!--
+README 截图 03 — 训练或学习记忆
+把下方占位图替换成 1400 × 900 的 PNG 或 WebP。
+可以选择：(a) 有内容的训练中心，露出情景、听写和闪练；或 (b) 某个反复薄弱点的 mastery
+证据时间线。优先选择最能说明“本轮对话如何变成后续练习”的画面。
+-->
+
+<p align="center">
+  <img src="docs/readme-assets/training-memory-placeholder.svg" alt="训练中心或学习记忆截图占位图" width="92%">
+</p>
+
+## 现在可以做什么
+
+| | |
+|---|---|
+| **对话并得到语境内纠错**<br>流式回复、行内纠错、更自然改写、语法说明、表达缺口教学、会话分支，以及难度和场景调整。 | **积累长期学习记忆**<br>证据时间线、到期复习、已掌握项脚手架、可编辑学习者档案、统计，以及需确认的自然语言数据修改。 |
+| **用声音和人物练习**<br>自定义人物、群聊、人物专属声音、语音输入、朗读、磨耳朵听力和听写复盘。 | **围绕目标训练**<br>情景演练、弱项闪练、专项课、学习项目、自定义 Markdown 训练、节末报告和技能包导入导出。 |
+| **选择自己的模型**<br>OpenAI 兼容端点、Anthropic、Gemini、Claude / ChatGPT 订阅登录路径，以及云端或本地语音选项。 | **塑造自己的导师**<br>启用或扩展内置能力，再创建 observer、会话 action 和 reply transformer；运行可审计，长期记忆写入有边界。 |
+
+<details>
+<summary><strong>查看完整已实现功能地图</strong></summary>
 
 ### 对话与批改
 
-- 目标语言流式对话回复,批改 agent 并行运行,不阻塞首 token。
-- 两段式批改:快速批改边生成边渐进展示可见纠错,后台再补稳定 mastery key 和记忆更新,不拖慢反馈。
-- Coach Panel 展示本轮反馈、系统记下的学习信号、到期复习项和自定义观察结果。
-- 结构化批改:完整改正版、更地道说法、错误 span、母语解释、严重程度和可追踪 mastery key。
-- 表达缺口:母语 / 混说输入会进入“这句话怎么说”的教学面板,而不是普通红绿 diff。
-- 多会话侧边栏、置顶、日期分组、会话标题自动生成。
-- 长对话滚动摘要、上下文用量提示、`/btw` 离档问答。
-- 会话动作:从此处分支、重新开始、升降难度、调换角色、第二天继续、变换场景。
+- 对话与两段式批改并行流式运行，可见反馈不等待后台记忆记账。
+- 结构化反馈包含完整改正版、更自然说法、错误 span、母语解释、严重程度和稳定 mastery key。
+- 多会话侧边栏、置顶、日期分组、自动标题、滚动摘要、上下文提示、`/btw`、分支、角色互换和场景控制。
 
-### 人物 Agent 与群聊
+### 人物与群聊
 
-- 每个普通新对话都可选择长期人物;会话创建后身份固定,旧历史不会被另一人物接管。
-- 内置 Maya、Alex、Lina 可编辑、复制、配置声音,也可创建自定义人物;新对话会预选设置中的默认人物。
-- 可创建 2–4 人群聊,每条回复显示发送者,支持 `@人物`、自动选择主回答者和可选的简短补充观点。
-- 群成员可暂停回复或退出;静音人物仍会看见对话,退出人物不再接收之后的消息。
-- 所有人物共享同一份基于证据的学习者档案和 mastery,但分别拥有可编辑的独立关系记忆。
-- 人物专属 Edge/MiMo 声音与语速会用于聊天、磨耳朵听力和听写复习。
+- 可编辑内置人物和用户自建人物，保留持续身份、声音和关系记忆。
+- 2–4 人具名群聊，支持 `@人物` 路由、主回答者、可选补充观点、静音和退出。
+- 人物之间共享学习记忆，但关系记忆和会话身份彼此隔离。
 
 ### 学习记忆与复习
 
-- 本地 SQLite 记录掌握项和证据时间线,error / correct / introduced / gap 都可追溯。
-- Markdown 学习者档案记录个人事实、兴趣、正在练什么、已掌握什么和用户手写 notes。
-- AI preferences 可按对话、批改、课程、阅读帮助等场景影响不同 agent。
-- 代码根据薄弱程度和遗忘曲线选出 due review,再自然编进对话和训练。
-- 已掌握项会作为解释和迁移的脚手架,避免系统只盯着错误。
-- 学习数据页支持查看证据、手动编辑、自然语言修改预览和确认写入。
-- 课程回顾和训练回写会先预览证据,再由用户确认进入长期记忆。
+- 本地 mastery 记录保存 error、correct、introduced、表达缺口和听力证据。
+- 代码选择到期复习项和已掌握脚手架，再送入对话、专项课、听写和训练。
+- 支持证据检查、手动编辑、自然语言修改预览，以及课程或训练结束后的确认回写。
 
-### 训练中心与专项课
+### 训练与专项课
 
-- 内置训练:情景演练、听写、弱项闪练。
-- 听写会把听错词记录到独立听力维度,后续句子可自适应复现这些词。
-- 弱项闪练会把到期复习项变成必须主动产出的短任务。
-- 自定义训练使用 `converloop/drill@1` Markdown 文档:frontmatter 定义机制,正文定义 prompt。
-- 训练可带主题推荐、训练观察者、节末训练报告和导入 / 导出。
-- 专项课会新开老师型会话,可围绕语法、表达缺口、今日复盘或用户目标集中练习。
-- Task Agent 可把“我要准备面试 / 商务邮件 / 某类表达”生成学习项目和最多 3 个专项课草案。
-- 练习统计卡展示概览、趋势、知识点和易错点。
+- 情景演练、自适应听写、到期条目闪练和自定义 `converloop/drill@1` Markdown 训练。
+- 围绕语法、表达缺口、今日复盘或用户目标的老师型专项课。
+- 学习项目、课程草案、主题推荐、训练 observer、节末报告和 package 导入导出。
 
-### 能力库与自定义 Agent
+### 能力、阅读与语音
 
-- 能力库按入口展示内置能力:对话、批改、课程、训练观察者、回复讲解、双语对照、划词解析、会话动作等。
-- 内置能力可启停、隐藏、追加补充指令,运行记录写入 agent job 日志。
-- 可创建自定义 observer、action 和 reply transformer。
-- observer 可在每轮后写 Coach 注释,需要写入学习记忆时只能提出待确认提案。
-- action 可从当前对话推导新会话或把对话转成专项课。
-- reply transformer 可作为回复 / 用户消息按钮,输出到面板、替换文本、Coach 或记忆提案。
-- 支持 `converloop.package` 导入 / 导出专项课和技能包,兼容旧版 package。
+- 可审计的批改、解释、双语阅读、划词解析、会话动作等内置能力。
+- 自定义 observer、action 和 reply transformer；长期记忆写入必须经过 proposal 边界。
+- Soniox 流式 STT、OpenAI 兼容转写、本地 Parakeet / Qwen3-ASR、Edge Read Aloud 和 MiMo TTS。
 
-### 语音、阅读与模型
+### 桌面体验与本地数据
 
-- LLM provider:OpenAI 兼容端点、Anthropic、Gemini,以及 Claude / ChatGPT 订阅 OAuth 登录路径。
-- STT:Soniox 实时流式、OpenAI 兼容批量转写、本地 Parakeet、本地 Qwen3-ASR。
-- TTS:免费 Edge Read Aloud(无需密钥,开箱即用)和 MiMo TTS(内置官方端点,自带 key),支持自动朗读、手动朗读、语速 / 音高 / voice 配置和缓存。
-- 双语阅读、按需讲解、划词翻译 / 解析都作为可审计能力接入。
-- “磨耳朵”听力页可把过往对话句子变成可播放听力材料。
+- 中英文界面、首启引导、主题、accent、命令面板、可编辑快捷键和更新检查。
+- 对话、学习数据、档案和非密设置可导出为可读 JSON 并恢复。
+- API key 和 OAuth token 使用设备绑定加密存储，不会进入备份。
 
-### 本地数据与桌面体验
+</details>
 
-- 首启引导配置界面语言、母语、目标语、水平和 provider。
-- API key、OAuth token、STT/TTS key 都走本地加密存储,备份不包含密钥。
-- 一键导出 / 导入可读 JSON 备份:会话、学习数据、档案和非密设置。
-- 设置镜像可在 WebView 数据丢失后恢复 provider、语音、主题、快捷键等关键配置。
-- 支持中英文界面、命令面板、快捷键编辑、主题 / accent 配置。
-- About 页支持应用内更新检查。
-- macOS 和 Windows 都在 CI 中编译验证。
+## 本地优先
 
-## 技术栈
+- **学习历史可检查。** 对话、掌握证据、档案和非密设置保存在本机，并可备份为可读 JSON。
+- **密钥单独保存。** API key 和 OAuth token 进入设备绑定加密存储，永远不会写进备份。
+- **模型由你选择。** 使用自己的 provider 或兼容端点，不被锁定到应用指定的托管模型。
+- **网络边界透明。** 完成请求所需的内容会发给你配置的模型、语音识别或语音合成服务；支持的本地语音 provider 可以让相应流程留在设备上。
 
-- Tauri v2, Rust, React 19, TypeScript, Vite
-- SQLite:`tauri-plugin-sql` + Drizzle sqlite-proxy
-- Zod + `zod-to-json-schema` 生成结构化输出 schema
-- 设备绑定加密密钥存储:`src-tauri/src/secrets.rs`
-- pnpm, Biome, Vitest, GitHub Actions
+## 安装
 
-## 快速开始
+### macOS
 
-前置依赖:
+从 [GitHub Releases](https://github.com/jovidalao/Converloop/releases/latest) 下载最新的 Apple Silicon 或 Intel DMG。首次启动后选择语言和水平，再到设置里配置模型 provider。
+
+### Windows
+
+Windows 是一等目标，构建会在 CI 中检查。目前还不发布打包的 Windows 安装包，请暂时按下方步骤从源码运行。
+
+## 从源码运行
+
+### 前置依赖
 
 - Node.js 22
-- pnpm 11(via Corepack)
+- 通过 Corepack 使用 pnpm 11
 - Rust stable
-- 当前系统所需的 Tauri v2 依赖
-
-安装依赖并启动桌面端:
+- 当前系统所需的 [Tauri v2 前置依赖](https://v2.tauri.app/start/prerequisites/)
 
 ```bash
+git clone https://github.com/jovidalao/Converloop.git
+cd Converloop
 corepack enable
 pnpm install
 pnpm tauri dev
 ```
 
-应用启动后,进入设置页配置 provider 和 API key。密钥走本地加密存储,不会进入备份文件。
-
-## 常用命令
+<details>
+<summary><strong>开发命令</strong></summary>
 
 | 命令 | 用途 |
 |---|---|
-| `pnpm tauri dev` | 启动 Tauri 桌面端 + Vite HMR |
+| `pnpm tauri dev` | 启动桌面端与 Vite HMR |
 | `pnpm build` | TypeScript 检查并构建前端 |
 | `pnpm test` | 运行 Vitest |
-| `pnpm check` | 运行 Biome + TypeScript 检查 |
-| `pnpm format` | 应用 Biome 格式化修复 |
+| `pnpm check` | 运行 Biome 和 TypeScript 检查 |
+| `pnpm format` | 应用格式化修复 |
 | `pnpm tauri build` | 构建桌面安装包 |
 
-不要随手运行 `cargo update`:`Cargo.lock` 刻意把 `bitflags` 钉在 `2.9.1`,新版目前会在这个栈里触发 `dispatch2` 宏递归编译失败。
+不要随手运行 `cargo update`：`Cargo.lock` 刻意把 `bitflags` 固定在 `2.9.1`，因为较新版本目前会在这个技术栈中触发 `dispatch2` 宏递归编译失败。
 
-## 架构
+</details>
 
-核心铁律:conversation agent 读 Markdown,tutor agent 读 SQLite;代码写 SQLite,profile / 关系记忆 maintainer 写 Markdown。LLM 只观察并提出离散信号,计数、状态迁移、参与者、持久化和写入安全都归代码。人物共享学习记忆,关系记忆和会话身份则按人物隔离。
+## Converloop 如何构建
 
-当前产品形态、核心设计原则和后续开发指导见 [docs/design.md](docs/design.md)。实现细节以代码、类型和测试为准。
+Converloop 使用 Tauri v2、Rust、React 19、TypeScript、Vite、SQLite + Drizzle、Zod、Vitest 和 Biome。
 
-## 文档
+它的架构铁律很简单：
 
-| 文档 | 内容 |
-|---|---|
-| [docs/design.md](docs/design.md) | 当前产品形态、核心设计原则和后续开发指导 |
-| [AGENTS.md](AGENTS.md) | 本仓库 AI coding agent 工作规则 |
+> Conversation Agent 读 Markdown，Tutor Agent 读 SQLite；代码写 SQLite，维护 Agent 写 Markdown。LLM 只观察和提出建议，记账归代码。
 
-## 隐私与安全
+这让 `mastery_key` 能跨句稳定，也让学习状态变化可追溯、可测试。当前产品形态与长期设计原则见 [docs/design.md](docs/design.md)，实现细节以代码和测试为准。
 
-- 学习数据、设置镜像和档案文档都存本地。
-- API key 与 OAuth token 不进备份,并用设备绑定 key 加密。
-- 当前密钥存储没有主密码,安全上限是防误传 / 随手翻,不是抵御可读磁盘的攻击者。
-- 备份导出的是应用数据和非密设置的可读 JSON。
+## 参与贡献
 
-## 开发与贡献
-
-改动保持小步、聚焦当前学习链路。prompt、schema、migration、provider 等实现细节以代码和测试为准;只有设计原则或边界变化时才更新 [docs/design.md](docs/design.md)。开 PR 前运行:
+欢迎贡献。改动应保持小步并服务学习闭环；prompt、schema、migration 和 provider 细节以代码和测试为准。提交 Pull Request 前请运行：
 
 ```bash
 pnpm check
 pnpm test
 ```
 
+外部贡献依据[贡献者许可协议](CLA.md)接受。
+
 ## 许可证
 
-Converloop 采用**双重许可**：
+Converloop 采用双重许可：
 
-- **开源 —— [GNU AGPL-3.0-or-later](LICENSE)。** 你可以自由使用、修改和自托管。注意 AGPL 的网络条款：如果你把修改版作为网络服务运行，必须以 AGPL 公开你的修改源码。
-- **商业许可。** 对于无法或不愿遵守 AGPL 的情况（例如发布闭源构建，或运行托管服务但不公开改动），另提供单独的专有商业许可，见 [COMMERCIAL.md](COMMERCIAL.md)。
-
-外部贡献依据[贡献者许可协议（CLA）](CLA.md)接受，正是它让双重许可模式得以成立。
+- **开源 —— [GNU AGPL-3.0-or-later](LICENSE)。** 你可以依据 AGPL 使用、修改和分发这个开源项目。
+- **商业许可。** 对于无法遵守 AGPL 的用途，例如闭源分发，另提供单独的专有许可，详见 [COMMERCIAL.md](COMMERCIAL.md)。

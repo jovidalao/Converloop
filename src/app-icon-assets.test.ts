@@ -7,6 +7,7 @@ const SOURCE_SHA256 =
   "01548f3cb04a879687b293d7635e220e45e02e38cf74302f462ad780b4040f2b";
 
 const EXPECTED_PNG_SIZES = {
+  "assets/brand/app-icon-source.png": 1024,
   "public/icon.png": 1024,
   "public/favicon-32x32.png": 32,
   "src-tauri/icons/32x32.png": 32,
@@ -25,39 +26,60 @@ const EXPECTED_PNG_SIZES = {
   "src-tauri/icons/StoreLogo.png": 50,
 } as const;
 
+const EXPECTED_ROUNDED_ICON_PATHS = [
+  "public/icon.png",
+  "public/favicon-32x32.png",
+  "src-tauri/icons/32x32.png",
+  "src-tauri/icons/128x128.png",
+  "src-tauri/icons/128x128@2x.png",
+  "src-tauri/icons/icon.png",
+  "src-tauri/icons/Square30x30Logo.png",
+  "src-tauri/icons/Square44x44Logo.png",
+  "src-tauri/icons/Square71x71Logo.png",
+  "src-tauri/icons/Square89x89Logo.png",
+  "src-tauri/icons/Square107x107Logo.png",
+  "src-tauri/icons/Square142x142Logo.png",
+  "src-tauri/icons/Square150x150Logo.png",
+  "src-tauri/icons/Square284x284Logo.png",
+  "src-tauri/icons/Square310x310Logo.png",
+  "src-tauri/icons/StoreLogo.png",
+] as const;
+
 const EXPECTED_GENERATED_HASHES = {
+  "public/icon.png":
+    "2d3a110cca7353be7c8a864b0464553b96b156e2887d0e38f3e29c12b84d6721",
   "public/favicon-32x32.png":
-    "e4981e72b94519c1e828aa5818dceaa19cb4e92f55adc8b8f83be86557a2471c",
+    "c41f9358de4e615bc8fcdf15dd6df96ac91ac07123c53bdbbb0aeec3044f93ef",
   "src-tauri/icons/32x32.png":
-    "e4981e72b94519c1e828aa5818dceaa19cb4e92f55adc8b8f83be86557a2471c",
+    "c41f9358de4e615bc8fcdf15dd6df96ac91ac07123c53bdbbb0aeec3044f93ef",
   "src-tauri/icons/128x128.png":
-    "a90fdbf366e3fd513ed60130da402eef2a436b336cec208d2ac3549809834dde",
+    "de1d9a6a8f61a53297d556742465da7245096da21560ae1da004e5f31f4ac7e3",
   "src-tauri/icons/128x128@2x.png":
-    "25d9e391f6d005b921261434031f36c26d4db2b40b1bea5369cc2d8791166537",
+    "8e674d6e164cb743248681ef98b5b9c0c9d91e31d876bf1be407a20fa9e5a6ae",
   "src-tauri/icons/icon.png":
-    "7b1daf566aded5c3a358dd7a6106955fc61cfb11215b1897842b27095decdf00",
+    "1f7f926e756d34cf79a0b2637b6c011e96562c5ba939b7c1fc44390f77ac6912",
   "src-tauri/icons/icon.ico":
-    "cb31ed5f997249f42203f03d4fafd42b2f3dede29013f80e1fdf90ecab4433f0",
+    "787c4f10d421a099a3cd074919fd5abf5b59166bfab6b5c4366771456a222d99",
   "src-tauri/icons/Square30x30Logo.png":
-    "871c09f54322279ca07c0dd4457ef4c74a8632dc2e1b8705bb4d5ec88b9859d7",
+    "15131f9ce372d3eefd23839abe377cb9f13c6dd6825dfa97e5363d08d3b96551",
   "src-tauri/icons/Square44x44Logo.png":
-    "c9f57dbccdc8263b916433fa50144a8efc9b2b50a2efdc10146c42d849c1430b",
+    "e205dabc72a2ccbf9c17a1bb704de475e8282dd53db53bd054d61d86b5209395",
   "src-tauri/icons/Square71x71Logo.png":
-    "905bf6ec353532cc445f70b04ec15fd1b2cea27b9fb68522b9d13ad04d62ba6e",
+    "9916408f5b7568d5390b03389891ca60065b3ec02c01270ff26574218a93cd00",
   "src-tauri/icons/Square89x89Logo.png":
-    "33d09771e70f41c0f88f3dedb798b6e7c8cbbed6bc3714f54c6631fd359f856e",
+    "3c37466abdd57397e084177b3af695ca1a1ab02f8d83e1d1152beb8be81934dd",
   "src-tauri/icons/Square107x107Logo.png":
-    "55a3cb880fbbeb5a12b72ab659c422c978051d92c14829289d87b11887e32f54",
+    "91e9e91c2777ea30e919993bfff98cd5e969987c0197deb9b5f229a96626fc27",
   "src-tauri/icons/Square142x142Logo.png":
-    "1ab9c67e65a5d76585b806e21376dd70698e63fcbb4d24de4eaccb4bd16b470b",
+    "29ca539f2dfc4f4c76b22d7b865b0dda62f1ac200859301f1330111179286a6d",
   "src-tauri/icons/Square150x150Logo.png":
-    "9875b668842b6563303920ae4564049e2e6a3ed086fe09216c808fd6645d0c86",
+    "c78896f8622f043b2dedad00e0222567510e70eaaf9d6ee7cea5b7003382bf8f",
   "src-tauri/icons/Square284x284Logo.png":
-    "bc5832925162d71a66c40af5d82864ae6cccb5eccc75501405e63e5c10d72601",
+    "a848604ec01e9ed571f0071480c272970b5a6746c7f0ea8858272b9e33de98eb",
   "src-tauri/icons/Square310x310Logo.png":
-    "a7211618aa57001bb64380d95535c5654347924ed6cb7293e829fff7202f2f7f",
+    "a5c701eda74abf75376a0c4dfd537c9d5850c21a78f3476fec56630ac72430ab",
   "src-tauri/icons/StoreLogo.png":
-    "32686ab742816422d932b572ccd50ff5b00e4e4e2506dd579f47d5fffca899c6",
+    "ba03e1b59c7deca002c4ef1b7c7ef8dcff0e4bfbafc47d3cac73a64edf9798d8",
 } as const;
 
 function repositoryFile(path: string): URL {
@@ -104,12 +126,11 @@ type PngBounds = {
     bottom: number;
     left: number;
   };
+  alphaAt: (x: number, y: number) => number;
 };
 
-function readRgbaPngBounds(fileName: string): PngBounds {
-  const file = readFileSync(
-    new URL(`../src-tauri/icons/${fileName}`, import.meta.url),
-  );
+function readRgbaPngBounds(path: string): PngBounds {
+  const file = readFileSync(repositoryFile(path));
   const pngSignature = "89504e470d0a1a0a";
   expect(file.subarray(0, 8).toString("hex")).toBe(pngSignature);
 
@@ -197,7 +218,7 @@ function readRgbaPngBounds(fileName: string): PngBounds {
 
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
-      if (rows[y][x * bytesPerPixel + 3] > 0) {
+      if (rows[y][x * bytesPerPixel + 3] > 32) {
         minX = Math.min(minX, x);
         minY = Math.min(minY, y);
         maxX = Math.max(maxX, x);
@@ -215,35 +236,56 @@ function readRgbaPngBounds(fileName: string): PngBounds {
       bottom: height - 1 - maxY,
       left: minX,
     },
+    alphaAt: (x, y) => rows[y][x * bytesPerPixel + 3],
   };
 }
 
 describe("Tauri app icon assets", () => {
-  it.each([
-    "32x32.png",
-    "128x128.png",
-    "128x128@2x.png",
-    "icon.png",
-  ])("%s uses the cropped app icon artwork without a large transparent gutter", (fileName) => {
-    const bounds = readRgbaPngBounds(fileName);
-    const maxInset = Math.max(
-      bounds.insets.top,
-      bounds.insets.right,
-      bounds.insets.bottom,
-      bounds.insets.left,
-    );
+  it.each(
+    EXPECTED_ROUNDED_ICON_PATHS,
+  )("%s uses the coordinated rounded rectangle and optical margins", (path) => {
+    const icon = readRgbaPngBounds(path);
+    const insets = Object.values(icon.insets);
+    const minInsetRatio = Math.min(...insets) / icon.width;
+    const maxInsetRatio = Math.max(...insets) / icon.width;
+    const center = Math.floor(icon.width / 2);
+    const innerCorner = Math.round(icon.width * 0.18);
 
-    expect(maxInset / bounds.width).toBeLessThanOrEqual(0.025);
+    expect(minInsetRatio).toBeGreaterThanOrEqual(0.05);
+    expect(maxInsetRatio).toBeLessThanOrEqual(0.13);
+    expect(icon.alphaAt(0, 0)).toBe(0);
+    expect(icon.alphaAt(icon.insets.left, icon.insets.top)).toBeLessThan(32);
+    expect(icon.alphaAt(innerCorner, innerCorner)).toBeGreaterThan(32);
+    expect(icon.alphaAt(center, icon.insets.top)).toBeGreaterThan(32);
+    expect(icon.alphaAt(icon.insets.left, center)).toBeGreaterThan(32);
+    expect(icon.alphaAt(center, center)).toBeGreaterThanOrEqual(250);
+  });
+
+  it("uses the approved 1024px rounded rectangle as the visible master", () => {
+    const icon = readRgbaPngBounds("public/icon.png");
+
+    expect(icon.insets).toEqual({
+      top: 100,
+      right: 100,
+      bottom: 100,
+      left: 100,
+    });
+    expect(icon.alphaAt(0, 0)).toBe(0);
+    expect(icon.alphaAt(100, 100)).toBe(0);
+    expect(icon.alphaAt(180, 180)).toBeGreaterThanOrEqual(250);
+    expect(icon.alphaAt(512, 100)).toBeGreaterThanOrEqual(250);
+    expect(icon.alphaAt(100, 512)).toBeGreaterThanOrEqual(250);
+    expect(icon.alphaAt(512, 512)).toBe(255);
   });
 
   it("keeps the supplied 1024px artwork as the repository source", () => {
-    const sourcePath = repositoryFile("public/icon.png");
+    const sourcePath = repositoryFile("assets/brand/app-icon-source.png");
     expect(existsSync(sourcePath)).toBe(true);
     const source = readFileSync(sourcePath);
     expect(createHash("sha256").update(source).digest("hex")).toBe(
       SOURCE_SHA256,
     );
-    expect(readPngSize("public/icon.png")).toEqual({
+    expect(readPngSize("assets/brand/app-icon-source.png")).toEqual({
       width: 1024,
       height: 1024,
     });
@@ -289,5 +331,14 @@ describe("Tauri app icon assets", () => {
     }
 
     expect(existsSync(repositoryFile("public/icon.svg"))).toBe(false);
+  });
+
+  it("rebuilds the native development binary when icon inputs change", () => {
+    const buildScript = readFileSync(
+      repositoryFile("src-tauri/build.rs"),
+      "utf8",
+    );
+
+    expect(buildScript).toContain("cargo:rerun-if-changed=icons");
   });
 });
