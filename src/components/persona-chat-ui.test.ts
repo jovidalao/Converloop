@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  compactPersonaSelection,
   completePersonaMention,
   insertPersonaMention,
   mentionSuggestions,
   personaExchangesToChatTurns,
+  personaPickerSections,
   toggleGroupPersonaSelection,
 } from "./persona-chat-ui";
 
@@ -52,6 +54,42 @@ describe("persona chat UI helpers", () => {
       "d",
     ]);
     expect(toggleGroupPersonaSelection(["a", "b"], "b")).toEqual(["a"]);
+  });
+
+  it("builds a compact single or group persona label", () => {
+    const maya = { id: "maya", name: "Maya", icon: "🌿" };
+    const alex = { id: "alex", name: "Alex", icon: "🧭" };
+
+    expect(compactPersonaSelection([maya], "")).toEqual({
+      icons: ["🌿"],
+      label: "Maya",
+      group: false,
+    });
+    expect(compactPersonaSelection([maya, alex], "Weekend English")).toEqual({
+      icons: ["🌿", "🧭"],
+      label: "Weekend English",
+      group: true,
+    });
+    expect(compactPersonaSelection([maya, alex], "  ")).toEqual({
+      icons: ["🌿", "🧭"],
+      label: "Maya, Alex",
+      group: true,
+    });
+  });
+
+  it("keeps recent personas out of the remaining picker section", () => {
+    const personas = [
+      { id: "maya", name: "Maya", icon: "🌿", lastUsedAt: 10 },
+      { id: "alex", name: "Alex", icon: "🧭", lastUsedAt: 30 },
+      { id: "lina", name: "Lina", icon: "🎧", lastUsedAt: null },
+    ];
+
+    const sections = personaPickerSections(personas, 2);
+    expect(sections.recent.map((persona) => persona.id)).toEqual([
+      "alex",
+      "maya",
+    ]);
+    expect(sections.remaining.map((persona) => persona.id)).toEqual(["lina"]);
   });
 
   it("inserts an @ mention at the cursor with useful spacing", () => {

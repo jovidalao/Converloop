@@ -132,11 +132,10 @@ import { LessonStartScreen } from "./LessonStartScreen";
 import { Markdown } from "./Markdown";
 import { MicButton } from "./MicButton";
 import { NewChatStartScreen } from "./NewChatStartScreen";
-import { PersonaConversationHeader } from "./PersonaConversationHeader";
+import { PersonaChatSelector } from "./PersonaChatSelector";
 import type { ProviderKind } from "./ProviderStatus";
 import {
   completePersonaMention,
-  insertPersonaMention,
   mentionSuggestions,
   personaExchangesToChatTurns,
 } from "./persona-chat-ui";
@@ -2260,21 +2259,6 @@ export function ChatView({
       ?.personaMessages?.some((message) => message.text.trim().length >= 2) ??
     false;
 
-  function addPersonaMention(name: string) {
-    const el = inputRef.current;
-    const next = insertPersonaMention(
-      input,
-      name,
-      el?.selectionStart ?? input.length,
-    );
-    setInput(next.value);
-    setInputCursor(next.cursor);
-    requestAnimationFrame(() => {
-      inputRef.current?.focus();
-      inputRef.current?.setSelectionRange(next.cursor, next.cursor);
-    });
-  }
-
   function chooseTypedPersonaMention(name: string) {
     const next = completePersonaMention(input, name, inputCursor);
     setInput(next.value);
@@ -2397,19 +2381,6 @@ export function ChatView({
 
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col">
-      {!compact &&
-        !learningMode &&
-        !drillDef &&
-        personaParticipants.length > 0 && (
-          <PersonaConversationHeader
-            conversationId={conversationId}
-            title={conversationTitle}
-            participants={personaParticipants}
-            availablePersonas={personaAgents}
-            onParticipantsChanged={() => void reloadPersonaParticipants()}
-            onStartNewConversation={onStartNewPersonaConversation}
-          />
-        )}
       <div className="relative flex min-h-0 flex-1 flex-col">
         <div
           className="chat-scroll-mask flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-4 pt-3 pb-3"
@@ -2473,19 +2444,6 @@ export function ChatView({
                   setNewChatReloadTick((n) => n + 1);
                 }}
                 onOpenProviderSettings={onOpenProviderSettings}
-                personas={personaAgents}
-                selectedPersonaIds={draftPersonaIds}
-                groupTitle={draftGroupTitle}
-                onPersonaSelectionChange={setDraftPersonaIds}
-                onGroupTitleChange={setDraftGroupTitle}
-                onCreateGroup={async (ids, title) => {
-                  setDraftPersonaIds(ids);
-                  setDraftGroupTitle(title);
-                  await onCreateDraftConversation?.(conversationId, ids, title);
-                  await reloadPersonaParticipants();
-                  onActivity?.();
-                }}
-                onOpenPersonaSettings={onOpenPersonaSettings}
               />
             ) : (
               <div className="m-auto text-center text-ui-body leading-relaxed text-ui-muted">
@@ -2800,20 +2758,6 @@ export function ChatView({
                 submitInput();
               }}
             >
-              {mentionPersonas.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 px-3 pt-2">
-                  {mentionPersonas.map((persona) => (
-                    <button
-                      key={persona.id}
-                      type="button"
-                      className="rounded-full bg-muted px-2 py-0.5 text-ui-caption font-medium text-ui-muted transition-colors hover:bg-accent hover:text-foreground"
-                      onClick={() => addPersonaMention(persona.name)}
-                    >
-                      @{persona.name}
-                    </button>
-                  ))}
-                </div>
-              )}
               <div className="relative">
                 <textarea
                   ref={inputRef}
@@ -3035,6 +2979,34 @@ export function ChatView({
                     </span>
                   )}
                 </div>
+                {!compact && !learningMode && !drillDef && (
+                  <PersonaChatSelector
+                    conversationId={conversationId}
+                    title={conversationTitle}
+                    isDraft={newChatDraftActive}
+                    disabled={replyBusy}
+                    personas={personaAgents}
+                    participants={personaParticipants}
+                    draftPersonaIds={draftPersonaIds}
+                    draftGroupTitle={draftGroupTitle}
+                    onDraftPersonaIdsChange={setDraftPersonaIds}
+                    onDraftGroupTitleChange={setDraftGroupTitle}
+                    onCreateGroup={async (ids, title) => {
+                      setDraftPersonaIds(ids);
+                      setDraftGroupTitle(title);
+                      await onCreateDraftConversation?.(
+                        conversationId,
+                        ids,
+                        title,
+                      );
+                      await reloadPersonaParticipants();
+                      onActivity?.();
+                    }}
+                    onParticipantsChanged={reloadPersonaParticipants}
+                    onStartNewConversation={onStartNewPersonaConversation}
+                    onOpenPersonaSettings={onOpenPersonaSettings}
+                  />
+                )}
                 <Select
                   value={selectedModelValue}
                   onValueChange={selectModelProvider}

@@ -1,6 +1,42 @@
 import type { PersonaExchange } from "../db/persona-chat";
 import type { ChatTurn } from "../db/turns";
 
+interface PersonaPickerSummary {
+  id: string;
+  name: string;
+  icon: string;
+  lastUsedAt?: number | null;
+}
+
+export function compactPersonaSelection(
+  personas: PersonaPickerSummary[],
+  groupTitle: string,
+): { icons: string[]; label: string; group: boolean } {
+  const group = personas.length > 1;
+  return {
+    icons: personas.map((persona) => persona.icon),
+    label:
+      (group ? groupTitle.trim() : "") ||
+      personas.map((persona) => persona.name).join(", "),
+    group,
+  };
+}
+
+export function personaPickerSections<T extends PersonaPickerSummary>(
+  personas: T[],
+  recentLimit = 3,
+): { recent: T[]; remaining: T[] } {
+  const recent = [...personas]
+    .filter((persona) => persona.lastUsedAt != null)
+    .sort((a, b) => (b.lastUsedAt ?? 0) - (a.lastUsedAt ?? 0))
+    .slice(0, recentLimit);
+  const recentIds = new Set(recent.map((persona) => persona.id));
+  return {
+    recent,
+    remaining: personas.filter((persona) => !recentIds.has(persona.id)),
+  };
+}
+
 export function personaExchangesToChatTurns(
   exchanges: PersonaExchange[],
   fallbackTurns: ChatTurn[] = [],
