@@ -527,17 +527,6 @@ export const PartnerReply = memo(function PartnerReply({
 
   return (
     <div className="flex max-w-none flex-col items-start gap-1.5 self-stretch">
-      {persona && (
-        <div className="flex items-center gap-1.5 text-ui-caption font-medium text-ui-muted">
-          <span
-            className="flex size-5 items-center justify-center rounded-full bg-muted text-xs"
-            aria-hidden
-          >
-            {persona.icon}
-          </span>
-          <span>{persona.name}</span>
-        </div>
-      )}
       <div
         className="self-stretch py-0.5 text-foreground"
         data-selectable-context

@@ -44,3 +44,15 @@
 1. Run focused persona UI tests.
 2. Run formatting/static checks, the complete test suite, production build, and Rust checks where configured.
 3. Review the diff and commit the finished change to `main`.
+
+### Task 5: Remove per-message persona headers
+
+**Files:**
+- Modify: `src/components/chat/turns.tsx`
+- Modify: `src/components/persona-selector-layout.test.ts`
+
+1. Add a failing source-level regression test proving `PartnerReply` does not render `persona.icon` or `persona.name`, while still passing the persona speech profile to `SpeakButton`.
+2. Run the focused layout test and confirm it fails on the current persona header.
+3. Remove only the conditional persona identity row above the AI reply body; keep the `persona` prop for per-persona voice playback.
+4. Run focused tests, static checks, the complete test suite, the production build, and Rust tests.
+5. Commit the verified follow-up to `main`.

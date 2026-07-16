@@ -28,4 +28,16 @@ describe("compact persona selector layout", () => {
     expect(newChat).not.toContain("groupPicking");
     expect(chatView).not.toContain("mentionPersonas.map");
   });
+
+  it("does not render persona identity above every AI reply", () => {
+    const turns = source("./chat/turns.tsx");
+    const partnerReply = turns.slice(
+      turns.indexOf("export const PartnerReply"),
+      turns.indexOf("// One user turn"),
+    );
+
+    expect(partnerReply).not.toContain("{persona.icon}");
+    expect(partnerReply).not.toContain("{persona.name}");
+    expect(partnerReply).toContain("speechProfile={persona}");
+  });
 });
