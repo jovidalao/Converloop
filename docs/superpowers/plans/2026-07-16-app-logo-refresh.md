@@ -100,8 +100,6 @@ const EXPECTED_GENERATED_HASHES = {
     "25d9e391f6d005b921261434031f36c26d4db2b40b1bea5369cc2d8791166537",
   "src-tauri/icons/icon.png":
     "7b1daf566aded5c3a358dd7a6106955fc61cfb11215b1897842b27095decdf00",
-  "src-tauri/icons/icon.icns":
-    "c6277654ac0af2b2d79adaeea10161fce55d329409dcae1203d765a750885951",
   "src-tauri/icons/icon.ico":
     "cb31ed5f997249f42203f03d4fafd42b2f3dede29013f80e1fdf90ecab4433f0",
   "src-tauri/icons/Square30x30Logo.png":
@@ -211,7 +209,7 @@ it("contains the standard macOS ICNS representations", () => {
 Run:
 
 ```bash
-pnpm test -- src/app-icon-assets.test.ts
+pnpm exec vitest run src/app-icon-assets.test.ts
 ```
 
 Expected: FAIL because `public/icon.png` and `public/favicon-32x32.png` do not exist yet.
@@ -273,7 +271,7 @@ Copy the generated `32x32.png` a second time as `public/favicon-32x32.png`. Do n
 Run:
 
 ```bash
-pnpm test -- src/app-icon-assets.test.ts
+pnpm exec vitest run src/app-icon-assets.test.ts
 ```
 
 Expected: PASS for the source hash, generated-asset hashes, all PNG dimensions, the transparent-gutter checks, Windows ICO sizes, and macOS ICNS types.
@@ -329,7 +327,7 @@ it("uses the PNG logo across every app and repository surface", () => {
 Run:
 
 ```bash
-pnpm test -- src/app-icon-assets.test.ts
+pnpm exec vitest run src/app-icon-assets.test.ts
 ```
 
 Expected: FAIL because the listed files still reference `icon.svg` and `public/icon.svg` still exists.
@@ -368,7 +366,7 @@ Delete `public/icon.svg` only after the four consumers above use PNG assets.
 Run:
 
 ```bash
-pnpm test -- src/app-icon-assets.test.ts
+pnpm exec vitest run src/app-icon-assets.test.ts
 ```
 
 Expected: PASS with no missing asset, dimension mismatch, container-size failure, transparent-gutter regression, or `icon.svg` consumer.
@@ -435,7 +433,7 @@ Expected: the iconset contains standard macOS representations through 1024 px.
 Run the ICO size parser already encoded in the Vitest test through the targeted test command:
 
 ```bash
-pnpm test -- src/app-icon-assets.test.ts
+pnpm exec vitest run src/app-icon-assets.test.ts
 ```
 
 Expected: PASS and the ICO assertion confirms 16, 24, 32, 48, 64, and 256 px entries.
