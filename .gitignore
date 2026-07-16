@@ -42,6 +42,7 @@ craft-agents-oss-main/
 
 # Local dev-tool working files (brainstorm sessions, PIDs)
 .superpowers/
+.worktrees/
 
 # Internal AI-agent guidance, not published
 /AGENTS.md
