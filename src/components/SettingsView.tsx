@@ -825,16 +825,25 @@ function BackupSection() {
     try {
       const raw = await file.text();
       const { bundle, summary } = parseBackupBundle(raw);
+      const source = t(
+        `settings.backup.platforms.${summary.sourcePlatform}` as MessageKey,
+      );
       const ok = await confirm({
         title: t("settings.backup.importConfirmTitle"),
-        description: t("settings.backup.importConfirmDesc", {
-          conversations: summary.conversations,
-          turns: summary.turns,
-          masteryItems: summary.masteryItems,
-          date: summary.exportedAt
-            ? new Date(summary.exportedAt).toLocaleString(locale)
-            : "?",
-        }),
+        description: t(
+          summary.restoreScope === "portable"
+            ? "settings.backup.importConfirmPortableDesc"
+            : "settings.backup.importConfirmDesc",
+          {
+            conversations: summary.conversations,
+            turns: summary.turns,
+            masteryItems: summary.masteryItems,
+            source,
+            date: summary.exportedAt
+              ? new Date(summary.exportedAt).toLocaleString(locale)
+              : "?",
+          },
+        ),
         confirmText: t("settings.backup.importButton"),
       });
       if (!ok) return;
@@ -855,6 +864,15 @@ function BackupSection() {
         title={t("settings.backup.title")}
         description={t("settings.backup.note")}
       />
+      <div className="flex gap-3 rounded-xl bg-muted/20 px-3.5 py-3 text-ui-caption leading-relaxed text-ui-muted">
+        <MonitorIcon className="mt-0.5 size-4 shrink-0 text-primary" />
+        <div>
+          <p className="m-0 font-medium text-foreground">
+            {t("settings.backup.portableTitle")}
+          </p>
+          <p className="mb-0 mt-1">{t("settings.backup.portableDesc")}</p>
+        </div>
+      </div>
       <div>
         <SettingRow label={t("settings.backup.exportLabel")}>
           <Button

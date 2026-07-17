@@ -150,6 +150,25 @@ function isSettingsView(view: MainView): boolean {
   return SETTINGS_VIEWS.has(view);
 }
 
+async function runStartupStep<T>(
+  label: string,
+  operation: () => Promise<T>,
+): Promise<T> {
+  let timeout = 0;
+  try {
+    return await Promise.race([
+      Promise.resolve().then(operation),
+      new Promise<never>((_, reject) => {
+        timeout = window.setTimeout(() => {
+          reject(new Error(`Startup timed out while ${label}.`));
+        }, 12_000);
+      }),
+    ]);
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
 function App() {
   const { t, locale } = useTranslation();
   // Subscribe so topbar/sidebar shortcut labels refresh when a chord is remapped.
@@ -159,6 +178,8 @@ function App() {
   // Training modes (drills) from the training center: built-ins + custom, localized for display.
   const [drills, setDrills] = useState<DrillSummary[]>([]);
   const [ready, setReady] = useState(false);
+  const [startupError, setStartupError] = useState<string | null>(null);
+  const [startupAttempt, setStartupAttempt] = useState(0);
   const [draftId, setDraftId] = useState(() => crypto.randomUUID());
   // Which kind of draft the current draftId is: a blank chat, a drill start page, or a lesson start page.
   const [draftKind, setDraftKind] = useState<DraftKind>("chat");
@@ -636,30 +657,57 @@ function App() {
     setDrills(records.map((record) => drillSummary(record, locale)));
   }, [locale]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: draftId is only the initial blank chat id; later draft switches must not rerun startup selection.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: draftId is only the initial blank chat id, and refreshDrills changes with locale; neither should rerun the full startup selection. Locale relocalization is handled by the next effect.
   useEffect(() => {
+    let cancelled = false;
     void (async () => {
-      await ensureBuiltInLearningAgents();
-      await ensureBuiltInDrills();
-      await ensureBuiltInPersonaAgents();
-      await refreshLearningAgents();
-      await refreshDrills();
-      const id = await ensureActiveConversation();
-      setActiveId(id ?? draftId);
-      await refresh();
-      setReady(true);
-      // First run (no history at all): walk through languages + provider setup once.
-      // Existing users get the flag set silently so the wizard never appears.
-      const onboarded = await getAppState(ONBOARDING_DONE_KEY);
-      if (!onboarded) {
-        const convs = await listConversations();
-        if (convs.length === 0) setOnboardingOpen(true);
-        else await setAppState(ONBOARDING_DONE_KEY, "1");
+      try {
+        setStartupError(null);
+        await runStartupStep(
+          "preparing learning capabilities",
+          ensureBuiltInLearningAgents,
+        );
+        await runStartupStep("preparing training modes", ensureBuiltInDrills);
+        await runStartupStep(
+          "preparing conversation partners",
+          ensureBuiltInPersonaAgents,
+        );
+        await runStartupStep(
+          "loading learning capabilities",
+          refreshLearningAgents,
+        );
+        await runStartupStep("loading training modes", refreshDrills);
+        const id = await runStartupStep(
+          "opening the last conversation",
+          ensureActiveConversation,
+        );
+        if (cancelled) return;
+        setActiveId(id ?? draftId);
+        await runStartupStep("loading conversations", refresh);
+        if (cancelled) return;
+        setReady(true);
+        // First run (no history at all): walk through languages + provider setup once.
+        // Existing users get the flag set silently so the wizard never appears.
+        const onboarded = await getAppState(ONBOARDING_DONE_KEY);
+        if (!onboarded) {
+          const convs = await listConversations();
+          if (convs.length === 0) setOnboardingOpen(true);
+          else await setAppState(ONBOARDING_DONE_KEY, "1");
+        }
+        // Run-log retention: prune old finished agent_job rows in the background after the UI is up.
+        void pruneAgentJobs().catch(() => {});
+      } catch (error) {
+        if (!cancelled) {
+          setStartupError(
+            error instanceof Error ? error.message : String(error),
+          );
+        }
       }
-      // Run-log retention: prune old finished agent_job rows in the background after the UI is up.
-      void pruneAgentJobs().catch(() => {});
     })();
-  }, [refresh, refreshLearningAgents]);
+    return () => {
+      cancelled = true;
+    };
+  }, [refresh, refreshLearningAgents, startupAttempt]);
 
   // Re-localize the drill summaries when the UI language changes (names/descriptions come from the
   // drill documents' locales map). Runs once on mount too, which is harmless — the startup effect's
@@ -838,6 +886,32 @@ function App() {
     window.addEventListener("pointerup", finishResize);
     window.addEventListener("pointercancel", finishResize);
   }
+
+  if (startupError)
+    return (
+      <div className="flex h-full min-h-screen items-center justify-center p-8">
+        <div className="w-full max-w-lg rounded-2xl border border-border/60 bg-card p-6 shadow-sm">
+          <h1 className="m-0 text-ui-title font-semibold">
+            {t("startup.title")}
+          </h1>
+          <p className="mb-0 mt-2 text-ui-body leading-relaxed text-ui-muted">
+            {t("startup.description")}
+          </p>
+          <pre className="mt-4 max-h-40 overflow-auto whitespace-pre-wrap rounded-xl bg-muted/30 p-3 text-ui-caption text-destructive">
+            {startupError}
+          </pre>
+          <Button
+            className="mt-4"
+            onClick={() => {
+              setReady(false);
+              setStartupAttempt((value) => value + 1);
+            }}
+          >
+            {t("common.retry")}
+          </Button>
+        </div>
+      </div>
+    );
 
   if (!ready || !activeId)
     return (

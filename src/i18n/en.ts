@@ -20,6 +20,11 @@ export const en = {
     title: "Something went wrong",
     reload: "Reload",
   },
+  startup: {
+    title: "Converloop couldn't finish starting",
+    description:
+      "Your learning data is still on this device. Try again; if the problem continues, copy the detail below when reporting it.",
+  },
   // User-facing errors thrown outside React (orchestrator / background runners).
   errors: {
     missingApiKey:
@@ -770,8 +775,20 @@ export const en = {
       imported: "Backup restored. Reloading…",
       importConfirmTitle: "Replace all learning data?",
       importConfirmDesc:
-        "This restores the backup ({conversations} conversations · {turns} turns · {masteryItems} learning items, exported {date}) and OVERWRITES everything currently in the app. This cannot be undone.",
-      note: "The backup is one readable JSON file: conversations, learning data, your profile, and settings. API keys and login tokens are never included.",
+        "This {source} backup contains {conversations} conversations · {turns} turns · {masteryItems} learning items, exported {date}. Restoring replaces everything currently in the app and cannot be undone.",
+      importConfirmPortableDesc:
+        "This {source} cross-platform backup contains {conversations} conversations · {turns} turns · {masteryItems} learning items, exported {date}. It replaces shared learning data while preserving desktop-only capabilities, settings, and relationship memories. This cannot be undone.",
+      note: "Export one readable JSON file to move your learning progress between Converloop on iPhone, iPad, macOS, Windows, and Linux.",
+      portableTitle: "One learning history, adapted to every device",
+      portableDesc:
+        "Cross-platform import moves conversations, correction memory, your learner profile, conversation partners, and projects. Desktop shortcuts, appearance, local capabilities, caches, and diagnostics stay on this device. API keys and login tokens never enter the backup.",
+      platforms: {
+        ios: "iPhone / iPad",
+        macos: "macOS",
+        windows: "Windows",
+        linux: "Linux",
+        unknown: "Converloop",
+      },
     },
     shortcuts: {
       title: "Keyboard shortcuts",

@@ -21,6 +21,11 @@ export const zh: Messages = {
     title: "出了点问题",
     reload: "重新加载",
   },
+  startup: {
+    title: "Converloop 未能完成启动",
+    description:
+      "学习数据仍保存在本机。请先重试；如果问题持续，可在反馈时附上下方详情。",
+  },
   errors: {
     missingApiKey: "尚未配置 API key，请到设置页填写",
     lessonOnly: "只有专项课会话可以确认课堂掌握信号",
@@ -728,8 +733,20 @@ export const zh: Messages = {
       imported: "备份已恢复,即将重新加载…",
       importConfirmTitle: "替换全部学习数据?",
       importConfirmDesc:
-        "将恢复该备份({conversations} 个会话 · {turns} 轮 · {masteryItems} 个学习项,导出于 {date}),并覆盖当前应用里的全部数据。此操作无法撤销。",
-      note: "备份是一个可读的 JSON 文件:会话、学习数据、档案和设置。API key 与登录令牌绝不包含在内。",
+        "这个 {source} 备份包含 {conversations} 个会话 · {turns} 轮 · {masteryItems} 个学习项，导出于 {date}。恢复后会替换当前应用里的全部数据，此操作无法撤销。",
+      importConfirmPortableDesc:
+        "这个 {source} 跨平台备份包含 {conversations} 个会话 · {turns} 轮 · {masteryItems} 个学习项，导出于 {date}。它会替换共享学习数据，但保留本机的桌面专属能力、设置和关系记忆。此操作无法撤销。",
+      note: "导出一个可读的 JSON 文件，可在 iPhone、iPad、macOS、Windows 与 Linux 版 Converloop 间迁移学习进度。",
+      portableTitle: "同一份学习进度，适配每台设备",
+      portableDesc:
+        "跨平台导入会迁移对话、批改记忆、学习档案、对话伙伴和学习项目；桌面快捷键、外观、本地能力、缓存与诊断日志留在本机。API key 和登录令牌始终不会进入备份。",
+      platforms: {
+        ios: "iPhone / iPad",
+        macos: "macOS",
+        windows: "Windows",
+        linux: "Linux",
+        unknown: "Converloop",
+      },
     },
     shortcuts: {
       title: "键盘快捷键",

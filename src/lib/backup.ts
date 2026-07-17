@@ -81,6 +81,8 @@ interface BackupBundle {
   profileMd: string | null;
   personaMemories?: Record<string, string>;
   settings: Record<string, string>;
+  /** Runtime-only restore intent; never serialized into native backups. */
+  restoreScope?: "full" | "portable";
 }
 
 interface PortableBackupEnvelope {
@@ -496,6 +498,7 @@ function legacyBundleFromPortable(
         ? profile.profileMarkdown
         : null,
     settings: {},
+    restoreScope: "portable",
   };
 }
 
@@ -546,6 +549,8 @@ export interface BackupSummary {
   turns: number;
   masteryItems: number;
   exportedAt: number;
+  sourcePlatform: "macos" | "windows" | "linux" | "ios" | "unknown";
+  restoreScope: "full" | "portable";
 }
 
 export async function buildBackupBundle(): Promise<{
@@ -592,6 +597,8 @@ export async function buildBackupBundle(): Promise<{
       turns: tables.turn.length,
       masteryItems: tables.mastery_item.length,
       exportedAt: bundle.exportedAt,
+      sourcePlatform: desktopPlatform(),
+      restoreScope: "full",
     },
   };
 }
@@ -637,7 +644,7 @@ export function parseBackupBundle(raw: string): {
     const native = portable.extensions?.desktopBackupV2;
     const bundle =
       native?.kind === BACKUP_KIND && native.version <= BACKUP_VERSION
-        ? native
+        ? { ...native, restoreScope: "full" as const }
         : legacyBundleFromPortable(portable);
     return {
       bundle,
@@ -646,6 +653,8 @@ export function parseBackupBundle(raw: string): {
         turns: bundle.tables.turn?.length ?? 0,
         masteryItems: bundle.tables.mastery_item?.length ?? 0,
         exportedAt: bundle.exportedAt ?? 0,
+        sourcePlatform: portable.source?.platform ?? "unknown",
+        restoreScope: bundle.restoreScope ?? "portable",
       },
     };
   }
@@ -671,6 +680,8 @@ export function parseBackupBundle(raw: string): {
       turns: bundle.tables.turn?.length ?? 0,
       masteryItems: bundle.tables.mastery_item?.length ?? 0,
       exportedAt: bundle.exportedAt ?? 0,
+      sourcePlatform: "unknown",
+      restoreScope: "full",
     },
   };
 }
@@ -680,7 +691,23 @@ export function parseBackupBundle(raw: string): {
 // settings keys. Caller confirms first and reloads the app afterwards so every
 // module re-reads the restored state.
 export async function importBackupBundle(bundle: BackupBundle): Promise<void> {
+  const portableTables = new Set<TableName>([
+    "mastery_item",
+    "mastery_event",
+    "conversation",
+    "turn",
+    "persona_agent",
+    "conversation_participant",
+    "chat_message",
+    "learning_project",
+  ]);
   for (const [name, table] of Object.entries(TABLES)) {
+    if (
+      bundle.restoreScope === "portable" &&
+      !portableTables.has(name as TableName)
+    ) {
+      continue;
+    }
     const rows = bundle.tables[name as TableName];
     await db.delete(table);
     const sanitizedRows = withoutRetiredPronunciationData(
@@ -700,12 +727,17 @@ export async function importBackupBundle(bundle: BackupBundle): Promise<void> {
   await ensureBuiltInPersonaAgents();
   if (bundle.version < 2) await backfillLegacyPersonaChat();
 
-  for (const id of await listPersonaMemoryIds()) {
-    await deletePersonaMemory(id);
-  }
-  if (bundle.personaMemories && typeof bundle.personaMemories === "object") {
-    for (const [id, content] of Object.entries(bundle.personaMemories)) {
-      if (typeof content === "string") await restorePersonaMemory(id, content);
+  // Relationship-memory Markdown is a desktop-native extension. A portable
+  // import from iOS must not silently erase it while replacing shared data.
+  if (bundle.restoreScope !== "portable") {
+    for (const id of await listPersonaMemoryIds()) {
+      await deletePersonaMemory(id);
+    }
+    if (bundle.personaMemories && typeof bundle.personaMemories === "object") {
+      for (const [id, content] of Object.entries(bundle.personaMemories)) {
+        if (typeof content === "string")
+          await restorePersonaMemory(id, content);
+      }
     }
   }
   if (typeof bundle.profileMd === "string") {

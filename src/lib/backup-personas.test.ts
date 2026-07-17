@@ -82,6 +82,11 @@ describe("persona backup format", () => {
     const parsed = parseBackupBundle(portable);
 
     expect(parsed.summary).toMatchObject({ conversations: 1, turns: 1 });
+    expect(parsed.summary).toMatchObject({
+      sourcePlatform: "ios",
+      restoreScope: "portable",
+    });
+    expect(parsed.bundle.restoreScope).toBe("portable");
     expect(parsed.bundle.tables.conversation[0]).toMatchObject({
       id: "conversation-1",
       title: "From iPhone",
