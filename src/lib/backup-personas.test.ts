@@ -32,4 +32,66 @@ describe("persona backup format", () => {
       "newer than this app understands",
     );
   });
+
+  it("accepts an iOS portable backup and maps the shared learning data", () => {
+    const portable = JSON.stringify({
+      kind: "converloop.portable-backup",
+      version: 1,
+      exportedAt: "2026-07-17T08:00:00Z",
+      source: { platform: "ios", appVersion: "1.0" },
+      data: {
+        profile: {
+          id: "profile-1",
+          profileMarkdown: "# Learner",
+          nativeLanguage: "Chinese",
+          targetLanguage: "English",
+          level: "B1",
+        },
+        conversations: [
+          {
+            id: "conversation-1",
+            title: "From iPhone",
+            createdAt: "2026-07-17T08:00:00Z",
+            updatedAt: "2026-07-17T08:00:00Z",
+            kind: "practice",
+            pinned: true,
+          },
+        ],
+        turns: [
+          {
+            id: "turn-1",
+            createdAt: "2026-07-17T08:00:00Z",
+            conversationID: "conversation-1",
+            userInput: "I buyed a book",
+            reply: "I bought a book.",
+            explainCount: 0,
+            bilingualCount: 0,
+            excludeFromContext: false,
+          },
+        ],
+        masteryItems: [],
+        masteryEvents: [],
+        personas: [],
+        participants: [],
+        messages: [],
+        projects: [],
+      },
+      extensions: {},
+    });
+
+    const parsed = parseBackupBundle(portable);
+
+    expect(parsed.summary).toMatchObject({ conversations: 1, turns: 1 });
+    expect(parsed.bundle.tables.conversation[0]).toMatchObject({
+      id: "conversation-1",
+      title: "From iPhone",
+      pinned: 1,
+    });
+    expect(parsed.bundle.tables.turn[0]).toMatchObject({
+      id: "turn-1",
+      conversationId: "conversation-1",
+      reply: "I bought a book.",
+    });
+    expect(parsed.bundle.profileMd).toBe("# Learner");
+  });
 });

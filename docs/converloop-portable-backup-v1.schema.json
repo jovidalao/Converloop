@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://converloop.app/schemas/portable-backup-v1.json",
+  "title": "Converloop portable backup",
+  "type": "object",
+  "required": ["kind", "version", "exportedAt", "source", "data", "extensions"],
+  "properties": {
+    "kind": { "const": "converloop.portable-backup" },
+    "version": { "const": 1 },
+    "exportedAt": { "type": "string", "format": "date-time" },
+    "source": {
+      "type": "object",
+      "required": ["platform"],
+      "properties": {
+        "platform": { "enum": ["ios", "macos", "windows", "linux"] },
+        "appVersion": { "type": ["string", "null"] }
+      },
+      "additionalProperties": true
+    },
+    "data": {
+      "type": "object",
+      "required": ["conversations", "turns", "masteryItems", "masteryEvents", "personas", "participants", "messages", "projects"],
+      "properties": {
+        "profile": { "type": ["object", "null"] },
+        "conversations": { "type": "array", "items": { "$ref": "#/$defs/entity" } },
+        "turns": { "type": "array", "items": { "$ref": "#/$defs/entity" } },
+        "masteryItems": { "type": "array", "items": { "$ref": "#/$defs/entity" } },
+        "masteryEvents": { "type": "array", "items": { "$ref": "#/$defs/entity" } },
+        "personas": { "type": "array", "items": { "$ref": "#/$defs/entity" } },
+        "participants": { "type": "array", "items": { "$ref": "#/$defs/entity" } },
+        "messages": { "type": "array", "items": { "$ref": "#/$defs/entity" } },
+        "projects": { "type": "array", "items": { "$ref": "#/$defs/entity" } }
+      },
+      "additionalProperties": true
+    },
+    "extensions": {
+      "type": "object",
+      "description": "Lossless platform payloads. Unknown keys must be preserved or ignored safely.",
+      "additionalProperties": true
+    }
+  },
+  "$defs": {
+    "entity": {
+      "type": "object",
+      "required": ["id"],
+      "properties": { "id": { "type": "string", "minLength": 1 } },
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true
+}

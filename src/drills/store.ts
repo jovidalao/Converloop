@@ -5,7 +5,7 @@
 
 import { and, asc, desc, eq } from "drizzle-orm";
 import { db } from "../db/client";
-import { type LearningAgent, learningAgent } from "../db/schema";
+import { conversation, type LearningAgent, learningAgent } from "../db/schema";
 import { BUILTIN_DRILL_SEEDS } from "./builtins";
 import { localizeDrill, parseDrillDocument } from "./format";
 import type { DrillDefinition, DrillSummary } from "./types";
@@ -76,11 +76,33 @@ export function drillSummary(
 export async function ensureBuiltInDrills(): Promise<void> {
   const now = Date.now();
   for (const seed of BUILTIN_DRILL_SEEDS) {
-    const [existing] = await db
+    let [existing] = await db
       .select()
       .from(learningAgent)
       .where(eq(learningAgent.id, seed.id))
       .limit(1);
+    if (!existing) {
+      for (const legacyId of seed.legacyIds) {
+        const [legacy] = await db
+          .select()
+          .from(learningAgent)
+          .where(eq(learningAgent.id, legacyId))
+          .limit(1);
+        if (legacy?.builtIn === 1) {
+          await db
+            .update(learningAgent)
+            .set({ id: seed.id })
+            .where(eq(learningAgent.id, legacyId));
+          await db
+            .update(conversation)
+            .set({ learningAgentId: seed.id })
+            .where(eq(conversation.learningAgentId, legacyId));
+          existing = { ...legacy, id: seed.id };
+          parseCache.delete(legacyId);
+          break;
+        }
+      }
+    }
     if (!existing) {
       await db.insert(learningAgent).values({
         id: seed.id,
