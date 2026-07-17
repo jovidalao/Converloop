@@ -45,8 +45,8 @@ const replyTransformers: ReplyTransformer[] = [];
 // Idempotent registration: re-registering an id replaces the existing entry instead of appending.
 // builtins.ts registers via module-level side effects; under Vite/React-Fast-Refresh that module
 // re-executes on hot reload while these arrays (in this separate module) persist, so without dedup
-// the built-ins accumulate duplicates — visible as repeated "Branch from here" buttons on every user
-// message, and as observers firing multiple times per turn.
+// the built-ins accumulate duplicates — visible as repeated action buttons on
+// every user message, and as observers firing multiple times per turn.
 function upsertById<T extends { id: string }>(list: T[], item: T): void {
   const i = list.findIndex((entry) => entry.id === item.id);
   if (i >= 0) list[i] = item;
@@ -275,7 +275,12 @@ export function dispatchObservers(ctx: PracticeContext): void {
         turnId: ctx.turnId,
       },
       () => observer.run(ctx),
-    ).catch((e) => logError("agent-observe", `${observer.id} failed`, e));
+    ).catch((e) => {
+      logError("agent-observe", `${observer.id} failed`, e);
+      if (!observer.providesTurnAnalysis) {
+        ctx.callbacks.onCapabilityError?.(observer.id, e);
+      }
+    });
   }
 }
 

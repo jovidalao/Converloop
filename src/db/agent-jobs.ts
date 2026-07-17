@@ -1,4 +1,5 @@
 import { and, count, desc, eq, inArray, lt, type SQL } from "drizzle-orm";
+import { safeErrorMessage } from "../lib/safe-error";
 import { db } from "./client";
 import { type AgentJob, agentJob } from "./schema";
 
@@ -65,7 +66,7 @@ export async function recordAgentRun(run: {
     status: run.status,
     inputJson: run.agentId ? JSON.stringify({ agentId: run.agentId }) : null,
     outputJson: payloadJson(run.output),
-    error: run.error ?? null,
+    error: run.error ? safeErrorMessage(run.error) : null,
     source: run.source,
     turnId: run.turnId ?? null,
     createdAt: run.startedAt,
@@ -192,7 +193,7 @@ export async function runTrackedAgentJob<T>(
   } catch (e) {
     await setAgentJobStatus(jobId, {
       status: "failed",
-      error: e instanceof Error ? e.message : String(e),
+      error: safeErrorMessage(e),
       finishedAt: Date.now(),
     });
     throw e;

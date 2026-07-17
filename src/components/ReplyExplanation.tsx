@@ -1,4 +1,4 @@
-import { BookOpenIcon, RefreshCwIcon } from "lucide-react";
+import { BookOpenIcon } from "lucide-react";
 import {
   type Dispatch,
   type ReactNode,
@@ -8,10 +8,12 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "@/i18n";
+import { type DisplayError, describeError } from "@/lib/error-display";
 import { useConfig } from "../config";
-import { explainReply, MissingApiKeyError } from "../orchestrator";
+import { explainReply } from "../orchestrator";
 import { isAgentHidden } from "../runtime";
 import { Markdown } from "./Markdown";
+import { AiErrorNotice } from "./ui/ai-error-notice";
 import { Button } from "./ui/button";
 import { Spinner } from "./ui/spinner";
 
@@ -62,7 +64,7 @@ export function ReplyExplanation({
   const { actionLabels } = useConfig();
   const [loading, setLoading] = useState(false);
   const [explanation, setExplanation] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<DisplayError | null>(null);
   const prevTextRef = useRef(text);
   const actionRef = useRef<() => void>(() => {});
   const open = activePanelId === panelId;
@@ -92,13 +94,7 @@ export function ReplyExplanation({
         setExplanation(acc);
       });
     } catch (e) {
-      setError(
-        e instanceof MissingApiKeyError
-          ? e.message
-          : e instanceof Error
-            ? e.message
-            : String(e),
-      );
+      setError(describeError(e, t));
     } finally {
       setLoading(false);
     }
@@ -165,25 +161,11 @@ export function ReplyExplanation({
       {open && (explanation || error) && (
         <div className="w-full animate-in rounded-lg border bg-card p-3 shadow-sm fade-in-0 slide-in-from-bottom-1 duration-300">
           {error ? (
-            <div className="flex items-center gap-3">
-              <span
-                className="min-w-0 flex-1 text-ui-body leading-snug text-destructive"
-                role="alert"
-              >
-                {error}
-              </span>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-7 shrink-0 gap-1.5"
-                disabled={loading}
-                onClick={() => void generate()}
-              >
-                <RefreshCwIcon size={14} />
-                {t("common.retry")}
-              </Button>
-            </div>
+            <AiErrorNotice
+              error={error}
+              onRetry={() => void generate()}
+              retrying={loading}
+            />
           ) : (
             <div className="text-ui-body leading-normal text-foreground">
               <Markdown>{explanation}</Markdown>

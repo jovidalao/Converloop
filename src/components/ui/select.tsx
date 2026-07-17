@@ -70,6 +70,7 @@ function SelectTrigger({
   return (
     <SelectPrimitive.Trigger
       data-slot="select-trigger"
+      data-variant={variant}
       className={cn(
         "flex h-9 items-center justify-between gap-2 rounded-sm px-3 py-2 text-ui-body whitespace-nowrap transition-[color,box-shadow] outline-none",
         "data-[placeholder]:text-muted-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",

@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import type { DisplayError } from "@/lib/error-display";
+import { AiErrorNotice } from "./ui/ai-error-notice";
 
 // Skeleton chip widths (px) shown while topics load — a few blank pills standing in for the real chips.
 const SKELETON_WIDTHS = [96, 132, 80, 116, 148, 104];
@@ -20,6 +22,7 @@ export function TopicStartScreen({
   refreshLabel,
   topics,
   refreshing,
+  error,
   busy,
   onPick,
   onRefresh,
@@ -38,6 +41,7 @@ export function TopicStartScreen({
   topics: string[] | null;
   /** A fresh recommendation fetch is in flight — show the loading skeletons while there are no chips. */
   refreshing: boolean;
+  error?: DisplayError | null;
   busy: boolean;
   onPick: (topic: string) => void;
   onRefresh: () => void;
@@ -81,6 +85,14 @@ export function TopicStartScreen({
             {refreshLabel}
           </Button>
         </div>
+        {error && (
+          <AiErrorNotice
+            error={error}
+            onRetry={onRefresh}
+            retrying={refreshing}
+            compact
+          />
+        )}
         {refreshing && !hasTopics ? (
           // Loading skeletons: blank pill placeholders where chips will appear (regenerate discards the old set and
           // reloads). Fades in as a group; each box pulses.

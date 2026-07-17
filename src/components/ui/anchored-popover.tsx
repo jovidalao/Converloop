@@ -243,7 +243,7 @@ export function AnchoredErrorPopover({
       className="flex items-start gap-2 overflow-hidden rounded-xl border border-destructive/25 bg-popover/95 p-2.5 text-left text-ui-caption text-popover-foreground shadow-modal-small backdrop-blur-xl"
     >
       <CircleAlertIcon className="mt-0.5 size-3.5 shrink-0 text-destructive" />
-      <span className="min-w-0 flex-1 leading-snug text-destructive">
+      <span className="max-h-32 min-w-0 flex-1 overflow-auto whitespace-pre-wrap break-words leading-snug text-destructive [overflow-wrap:anywhere]">
         {message}
       </span>
       <button

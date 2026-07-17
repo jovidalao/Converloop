@@ -44,6 +44,12 @@ import { Switch } from "./ui/switch";
 import { Textarea } from "./ui/textarea";
 
 const GLOBAL_VOICE = "__global__";
+const QUIET_INPUT =
+  "rounded-lg border-0 bg-transparent px-2 shadow-none transition-colors hover:bg-muted/25 focus-visible:border-transparent focus-visible:bg-muted/35 focus-visible:ring-0";
+const QUIET_TEXTAREA =
+  "rounded-xl border-0 bg-muted/20 p-3 shadow-none transition-colors hover:bg-muted/25 focus-visible:border-transparent focus-visible:bg-muted/30 focus-visible:ring-0";
+const QUIET_SELECT =
+  "w-full justify-between px-2 font-normal hover:bg-muted/25 focus-visible:bg-muted/35";
 
 function Field({
   label,
@@ -62,7 +68,19 @@ function Field({
   );
 }
 
-export function PersonaAgentsSettings() {
+function SectionLabel({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="text-ui-meta font-semibold uppercase tracking-wider text-ui-muted">
+      {children}
+    </div>
+  );
+}
+
+export function PersonaAgentsSettings({
+  embedded = false,
+}: {
+  embedded?: boolean;
+}) {
   const { t } = useTranslation();
   const confirm = useConfirm();
   const [agents, setAgents] = useState<PersonaAgentMeta[]>([]);
@@ -223,10 +241,20 @@ export function PersonaAgentsSettings() {
     draft.prompt.trim();
 
   return (
-    <section className="space-y-6">
-      <div className="flex items-start justify-between gap-4 border-b border-border/70 pb-5">
+    <section className="space-y-7">
+      <div
+        className={cn(
+          "flex items-start justify-between gap-4",
+          embedded && "pt-1",
+        )}
+      >
         <div className="space-y-2">
-          <h2 className="mt-0 text-ui-title font-semibold tracking-tight">
+          <h2
+            className={cn(
+              "mt-0 font-semibold tracking-tight",
+              embedded ? "text-ui-subtitle" : "text-ui-title",
+            )}
+          >
             {t("settings.personas.title")}
           </h2>
           <p className="m-0 max-w-2xl text-ui-body leading-relaxed text-ui-muted">
@@ -239,15 +267,17 @@ export function PersonaAgentsSettings() {
         </Button>
       </div>
 
-      <div className="grid min-h-[36rem] gap-5 md:grid-cols-[15rem_minmax(0,1fr)]">
-        <div className="space-y-1 rounded-xl border border-border/70 bg-muted/20 p-2">
+      <div className="grid min-h-[36rem] gap-7 md:grid-cols-[14rem_minmax(0,1fr)]">
+        <div className="space-y-1 md:sticky md:top-0 md:self-start">
           {agents.map((agent) => (
             <button
               key={agent.id}
               type="button"
               className={cn(
-                "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-accent",
-                selectedId === agent.id && !creating && "bg-accent",
+                "flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-accent/55",
+                selectedId === agent.id &&
+                  !creating &&
+                  "bg-accent/75 shadow-minimal-flat",
                 agent.enabled !== 1 && "opacity-55",
               )}
               onClick={() => {
@@ -276,7 +306,7 @@ export function PersonaAgentsSettings() {
         </div>
 
         {(creating || selected) && (
-          <div className="min-w-0 space-y-6">
+          <div className="min-w-0 space-y-8 md:border-l md:border-border/50 md:pl-8">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="text-ui-subtitle font-semibold">
@@ -295,12 +325,12 @@ export function PersonaAgentsSettings() {
               {!creating && selected && (
                 <div className="flex flex-wrap items-center gap-2">
                   {selected.id !== defaultId && (
-                    <Button variant="secondary" size="sm" onClick={makeDefault}>
+                    <Button variant="ghost" size="sm" onClick={makeDefault}>
                       <StarIcon className="size-3.5" />
                       {t("settings.personas.setDefault")}
                     </Button>
                   )}
-                  <Button variant="secondary" size="sm" onClick={duplicate}>
+                  <Button variant="ghost" size="sm" onClick={duplicate}>
                     <CopyIcon className="size-3.5" />
                     {t("common.copy")}
                   </Button>
@@ -315,7 +345,7 @@ export function PersonaAgentsSettings() {
             </div>
 
             {!creating && selected && (
-              <div className="flex items-center justify-between border-y border-border/70 py-3">
+              <div className="flex items-center justify-between gap-4 rounded-xl bg-muted/20 px-3 py-3">
                 <div>
                   <div className="text-ui-body font-medium">
                     {t("settings.personas.available")}
@@ -332,167 +362,184 @@ export function PersonaAgentsSettings() {
               </div>
             )}
 
-            <div className="grid gap-4 sm:grid-cols-[6rem_minmax(0,1fr)]">
-              <Field label={t("settings.personas.icon")}>
+            <div className="space-y-4">
+              <SectionLabel>
+                {t("settings.personas.identitySection")}
+              </SectionLabel>
+              <div className="grid gap-4 sm:grid-cols-[6rem_minmax(0,1fr)]">
+                <Field label={t("settings.personas.icon")}>
+                  <Input
+                    className={QUIET_INPUT}
+                    value={draft.icon}
+                    maxLength={12}
+                    onChange={(event) => patch("icon", event.target.value)}
+                  />
+                </Field>
+                <Field label={t("settings.personas.name")}>
+                  <Input
+                    className={QUIET_INPUT}
+                    value={draft.name}
+                    onChange={(event) => patch("name", event.target.value)}
+                  />
+                </Field>
+              </div>
+              <Field label={t("settings.personas.introduction")}>
                 <Input
-                  value={draft.icon}
-                  maxLength={12}
-                  onChange={(event) => patch("icon", event.target.value)}
+                  className={QUIET_INPUT}
+                  value={draft.description}
+                  onChange={(event) => patch("description", event.target.value)}
                 />
               </Field>
-              <Field label={t("settings.personas.name")}>
-                <Input
-                  value={draft.name}
-                  onChange={(event) => patch("name", event.target.value)}
+              <Field label={t("settings.personas.prompt")}>
+                <Textarea
+                  rows={5}
+                  className={cn(QUIET_TEXTAREA, "resize-y leading-relaxed")}
+                  value={draft.prompt}
+                  onChange={(event) => patch("prompt", event.target.value)}
                 />
               </Field>
+              <div className="grid gap-4 sm:grid-cols-3">
+                <Field label={t("settings.personas.accent")}>
+                  <Input
+                    className={QUIET_INPUT}
+                    value={draft.accent}
+                    onChange={(event) => patch("accent", event.target.value)}
+                  />
+                </Field>
+                <Field label={t("settings.personas.register")}>
+                  <Select
+                    value={draft.register}
+                    onValueChange={(value) =>
+                      patch("register", value as PersonaAgentDraft["register"])
+                    }
+                  >
+                    <SelectTrigger variant="ghost" className={QUIET_SELECT}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="casual">
+                        {t("settings.personas.casual")}
+                      </SelectItem>
+                      <SelectItem value="neutral">
+                        {t("settings.personas.neutral")}
+                      </SelectItem>
+                      <SelectItem value="formal">
+                        {t("settings.personas.formal")}
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </Field>
+                <Field label={t("settings.personas.pace")}>
+                  <Select
+                    value={draft.conversationPace}
+                    onValueChange={(value) =>
+                      patch(
+                        "conversationPace",
+                        value as PersonaAgentDraft["conversationPace"],
+                      )
+                    }
+                  >
+                    <SelectTrigger variant="ghost" className={QUIET_SELECT}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="relaxed">
+                        {t("settings.personas.relaxed")}
+                      </SelectItem>
+                      <SelectItem value="balanced">
+                        {t("settings.personas.balanced")}
+                      </SelectItem>
+                      <SelectItem value="brisk">
+                        {t("settings.personas.brisk")}
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </Field>
+              </div>
             </div>
-            <Field label={t("settings.personas.introduction")}>
-              <Input
-                value={draft.description}
-                onChange={(event) => patch("description", event.target.value)}
-              />
-            </Field>
-            <Field label={t("settings.personas.prompt")}>
-              <Textarea
-                rows={5}
-                className="resize-y leading-relaxed"
-                value={draft.prompt}
-                onChange={(event) => patch("prompt", event.target.value)}
-              />
-            </Field>
 
-            <div className="grid gap-4 sm:grid-cols-3">
-              <Field label={t("settings.personas.accent")}>
-                <Input
-                  value={draft.accent}
-                  onChange={(event) => patch("accent", event.target.value)}
-                />
-              </Field>
-              <Field label={t("settings.personas.register")}>
-                <Select
-                  value={draft.register}
-                  onValueChange={(value) =>
-                    patch("register", value as PersonaAgentDraft["register"])
-                  }
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="casual">
-                      {t("settings.personas.casual")}
-                    </SelectItem>
-                    <SelectItem value="neutral">
-                      {t("settings.personas.neutral")}
-                    </SelectItem>
-                    <SelectItem value="formal">
-                      {t("settings.personas.formal")}
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-              </Field>
-              <Field label={t("settings.personas.pace")}>
-                <Select
-                  value={draft.conversationPace}
-                  onValueChange={(value) =>
-                    patch(
-                      "conversationPace",
-                      value as PersonaAgentDraft["conversationPace"],
-                    )
-                  }
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="relaxed">
-                      {t("settings.personas.relaxed")}
-                    </SelectItem>
-                    <SelectItem value="balanced">
-                      {t("settings.personas.balanced")}
-                    </SelectItem>
-                    <SelectItem value="brisk">
-                      {t("settings.personas.brisk")}
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-              </Field>
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_8rem]">
-              <Field label={t("settings.personas.edgeVoice")}>
-                <Select
-                  value={draft.edgeVoice ?? GLOBAL_VOICE}
-                  onValueChange={(value) =>
-                    patch("edgeVoice", value === GLOBAL_VOICE ? null : value)
-                  }
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={GLOBAL_VOICE}>
-                      {t("settings.personas.globalVoice")}
-                    </SelectItem>
-                    {EDGE_VOICES.filter((voice) => voice.id !== "auto").map(
-                      (voice) => (
+            <div className="space-y-4">
+              <SectionLabel>{t("settings.personas.voiceSection")}</SectionLabel>
+              <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_8rem]">
+                <Field label={t("settings.personas.edgeVoice")}>
+                  <Select
+                    value={draft.edgeVoice ?? GLOBAL_VOICE}
+                    onValueChange={(value) =>
+                      patch("edgeVoice", value === GLOBAL_VOICE ? null : value)
+                    }
+                  >
+                    <SelectTrigger variant="ghost" className={QUIET_SELECT}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={GLOBAL_VOICE}>
+                        {t("settings.personas.globalVoice")}
+                      </SelectItem>
+                      {EDGE_VOICES.filter((voice) => voice.id !== "auto").map(
+                        (voice) => (
+                          <SelectItem key={voice.id} value={voice.id}>
+                            {voice.label}
+                          </SelectItem>
+                        ),
+                      )}
+                    </SelectContent>
+                  </Select>
+                </Field>
+                <Field label={t("settings.personas.mimoVoice")}>
+                  <Select
+                    value={draft.mimoVoice ?? GLOBAL_VOICE}
+                    onValueChange={(value) =>
+                      patch("mimoVoice", value === GLOBAL_VOICE ? null : value)
+                    }
+                  >
+                    <SelectTrigger variant="ghost" className={QUIET_SELECT}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={GLOBAL_VOICE}>
+                        {t("settings.personas.globalVoice")}
+                      </SelectItem>
+                      {MIMO_VOICES.map((voice) => (
                         <SelectItem key={voice.id} value={voice.id}>
                           {voice.label}
                         </SelectItem>
-                      ),
-                    )}
-                  </SelectContent>
-                </Select>
-              </Field>
-              <Field label={t("settings.personas.mimoVoice")}>
-                <Select
-                  value={draft.mimoVoice ?? GLOBAL_VOICE}
-                  onValueChange={(value) =>
-                    patch("mimoVoice", value === GLOBAL_VOICE ? null : value)
-                  }
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={GLOBAL_VOICE}>
-                      {t("settings.personas.globalVoice")}
-                    </SelectItem>
-                    {MIMO_VOICES.map((voice) => (
-                      <SelectItem key={voice.id} value={voice.id}>
-                        {voice.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
-              <Field label={t("settings.personas.speechRate")}>
-                <Input
-                  type="number"
-                  min={-50}
-                  max={100}
-                  value={draft.speechRate}
-                  onChange={(event) =>
-                    patch("speechRate", Number(event.target.value))
-                  }
-                />
-              </Field>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+                <Field label={t("settings.personas.speechRate")}>
+                  <Input
+                    className={QUIET_INPUT}
+                    type="number"
+                    min={-50}
+                    max={100}
+                    value={draft.speechRate}
+                    onChange={(event) =>
+                      patch("speechRate", Number(event.target.value))
+                    }
+                  />
+                </Field>
+              </div>
             </div>
 
-            <Field label={t("settings.personas.memory")}>
-              <p className="m-0 text-ui-caption leading-relaxed text-ui-muted">
+            <div className="space-y-4">
+              <SectionLabel>{t("settings.personas.memory")}</SectionLabel>
+              <p className="m-0 max-w-2xl text-ui-caption leading-relaxed text-ui-muted">
                 {t("settings.personas.memoryHint")}
               </p>
               <Textarea
                 rows={12}
-                className="resize-y font-mono text-ui-caption leading-relaxed"
+                aria-label={t("settings.personas.memory")}
+                className={cn(
+                  QUIET_TEXTAREA,
+                  "resize-y font-mono text-ui-caption leading-relaxed",
+                )}
                 value={memory}
                 onChange={(event) => setMemory(event.target.value)}
               />
-            </Field>
+            </div>
 
-            <div className="flex items-center gap-3 border-t border-border/70 pt-4">
+            <div className="flex items-center gap-3 pt-1">
               <Button disabled={busy || !valid} onClick={() => void save()}>
                 <SaveIcon className="size-4" />
                 {busy ? t("common.loading") : t("common.save")}

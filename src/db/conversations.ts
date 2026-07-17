@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gte, inArray, isNull } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull } from "drizzle-orm";
 import type { ProviderSelection } from "../config";
 import { BUILTIN_DRILL_IDS, getBuiltinDrillSeed } from "../drills/builtins";
 import type {
@@ -7,6 +7,7 @@ import type {
   DrillParams,
   ReviewDrillItem,
 } from "../drills/types";
+import { splitConversationAtTurn } from "../lib/conversation-edit";
 import { deleteAppState } from "./app-state";
 import { db } from "./client";
 import {
@@ -483,51 +484,207 @@ export async function setSummary(
     .where(eq(conversation.id, id));
 }
 
-// "Start from here": discard all turns in a conversation starting from fromId (inclusive) — everything after that point is dropped.
+// Editing in a new conversation copies only the history before the selected
+// user exchange; the selected text is supplied to the new composer by the UI.
+export async function forkConversationBeforeTurn(
+  sourceConversationId: string,
+  sourceTurnId: string,
+): Promise<string> {
+  const source = await getConversation(sourceConversationId);
+  if (!source) throw new Error("Source conversation not found");
+
+  const orderedTurns = await db
+    .select()
+    .from(turn)
+    .where(eq(turn.conversationId, sourceConversationId))
+    .orderBy(asc(turn.createdAt), asc(turn.id));
+  const split = splitConversationAtTurn(orderedTurns, sourceTurnId);
+  if (!split) throw new Error("Source message not found in this conversation");
+  const target = split.fromTarget[0];
+  if (!target.userInput.trim()) {
+    throw new Error("Only user-authored messages can be edited");
+  }
+  const sourceTurnsToCopy = split.before;
+
+  const id = crypto.randomUUID();
+  const now = Date.now();
+  const turnIdMap = new Map<string, string>();
+  const copiedTurns = sourceTurnsToCopy.map((sourceTurn, index) => {
+    // IDs are opaque text throughout the app. A fixed-width sequence keeps
+    // equal-timestamp turns stable without growing ids on repeated forks.
+    const copiedId = `${id}:t:${String(index).padStart(8, "0")}`;
+    turnIdMap.set(sourceTurn.id, copiedId);
+    return {
+      ...sourceTurn,
+      id: copiedId,
+      conversationId: id,
+      copiedFromTurnId: sourceTurn.copiedFromTurnId ?? sourceTurn.id,
+    };
+  });
+  const copiedSummaryThroughId = source.summaryThroughId
+    ? (turnIdMap.get(source.summaryThroughId) ?? null)
+    : null;
+  const canReuseSummary =
+    !!source.summary?.trim() &&
+    !!copiedSummaryThroughId &&
+    sourceTurnsToCopy.some(
+      (sourceTurn) =>
+        sourceTurn.id === source.summaryThroughId &&
+        sourceTurn.excludeFromContext === 0,
+    );
+  await db.insert(conversation).values({
+    id,
+    title: source.title,
+    createdAt: now,
+    updatedAt: now,
+    kind: source.kind,
+    learningAgentId: source.learningAgentId,
+    // Reuse a valid rolling summary when its watermark is part of the copied
+    // prefix. Otherwise rebuild from verbatim history so no later content leaks.
+    summary: canReuseSummary ? source.summary : null,
+    summaryThroughId: canReuseSummary ? copiedSummaryThroughId : null,
+    parentConversationId: sourceConversationId,
+    branchSourceTurnId: sourceTurnId,
+    branchKind: "branch_from",
+    agentModifiersJson: source.agentModifiersJson,
+    pinned: 0,
+  });
+
+  try {
+    await copyConversationParticipants(sourceConversationId, id, {
+      includeInactive: true,
+    });
+
+    if (copiedTurns.length > 0) {
+      await db.insert(turn).values(copiedTurns);
+
+      const messages = await db
+        .select()
+        .from(chatMessage)
+        .where(inArray(chatMessage.turnId, [...turnIdMap.keys()]))
+        .orderBy(asc(chatMessage.sortOrder), asc(chatMessage.id));
+      if (messages.length > 0) {
+        const copiedMessages = messages.flatMap((message, index) => {
+          const copiedTurnId = message.turnId
+            ? turnIdMap.get(message.turnId)
+            : undefined;
+          if (!copiedTurnId) return [];
+          return [
+            {
+              ...message,
+              id: `${id}:m:${String(index).padStart(8, "0")}`,
+              conversationId: id,
+              turnId: copiedTurnId,
+            },
+          ];
+        });
+        await db.insert(chatMessage).values(copiedMessages);
+
+        // Copied transcript is already reflected in relationship memory. Mark
+        // it consumed so the new conversation only maintains genuinely new
+        // messages. The watermark must point at a non-off-record message,
+        // because the maintainer filters off-record rows before locating it.
+        const copiedMemoryWatermark = [...copiedMessages]
+          .reverse()
+          .find((message) => message.excludeFromContext === 0)?.id;
+        if (copiedMemoryWatermark) {
+          await db
+            .update(conversationParticipant)
+            .set({ memoryThroughMessageId: copiedMemoryWatermark })
+            .where(
+              and(
+                eq(conversationParticipant.conversationId, id),
+                isNull(conversationParticipant.leftAt),
+              ),
+            );
+        }
+      }
+    }
+    return id;
+  } catch (error) {
+    await deleteConversation(id);
+    throw error;
+  }
+}
+
+// In-place message editing discards all turns starting from fromId (inclusive).
 // Only turns are deleted: mastery/profile is globally and independently stored, not handled here — content already recorded in learning memory is preserved.
 // If the deleted range crosses the rolling summary watermark (throughId is also deleted), clear the summary so context rebuilds from the remaining verbatim turns.
 export async function truncateConversationFrom(
   id: string,
   fromId: string,
 ): Promise<void> {
-  const [mark] = await db
-    .select({ createdAt: turn.createdAt })
+  const orderedTurns = await db
+    .select({ id: turn.id, userInput: turn.userInput })
     .from(turn)
-    .where(eq(turn.id, fromId))
-    .limit(1);
-  if (!mark) return;
-  const dropped = (
+    .where(eq(turn.conversationId, id))
+    .orderBy(asc(turn.createdAt), asc(turn.id));
+  const split = splitConversationAtTurn(orderedTurns, fromId);
+  if (!split) throw new Error("Source message not found in this conversation");
+  if (!split.fromTarget[0].userInput.trim()) {
+    throw new Error("Only user-authored messages can be edited");
+  }
+  const dropped = split.fromTarget.map((row) => row.id);
+  const droppedMessageIds = (
     await db
-      .select({ id: turn.id })
-      .from(turn)
-      .where(
-        and(eq(turn.conversationId, id), gte(turn.createdAt, mark.createdAt)),
-      )
-  ).map((r) => r.id);
+      .select({ id: chatMessage.id })
+      .from(chatMessage)
+      .where(inArray(chatMessage.turnId, dropped))
+  ).map((row) => row.id);
   await cleanupTurnArtifacts(dropped);
   await deletePersonaMessagesForTurns(dropped);
-  await db
-    .delete(turn)
-    .where(
-      and(eq(turn.conversationId, id), gte(turn.createdAt, mark.createdAt)),
-    );
+  await repairParticipantMemoryWatermarks(id, droppedMessageIds);
+  await db.delete(turn).where(inArray(turn.id, dropped));
 
   const [conv] = await db
     .select({ throughId: conversation.summaryThroughId })
     .from(conversation)
     .where(eq(conversation.id, id))
     .limit(1);
-  if (!conv?.throughId) return;
-  const [stillThere] = await db
-    .select({ id: turn.id })
-    .from(turn)
-    .where(eq(turn.id, conv.throughId))
+  const resetSummary =
+    !!conv?.throughId && !split.before.some((row) => row.id === conv.throughId);
+  await db
+    .update(conversation)
+    .set({
+      updatedAt: Date.now(),
+      ...(resetSummary ? { summary: null, summaryThroughId: null } : {}),
+    })
+    .where(eq(conversation.id, id));
+}
+
+async function repairParticipantMemoryWatermarks(
+  conversationId: string,
+  deletedMessageIds: string[],
+): Promise<void> {
+  if (deletedMessageIds.length === 0) return;
+  const [latestRemaining] = await db
+    .select({ id: chatMessage.id })
+    .from(chatMessage)
+    .where(
+      and(
+        eq(chatMessage.conversationId, conversationId),
+        eq(chatMessage.excludeFromContext, 0),
+      ),
+    )
+    .orderBy(desc(chatMessage.sortOrder), desc(chatMessage.id))
     .limit(1);
-  if (!stillThere) {
+
+  // Only repair participants whose processed watermark was actually removed.
+  // Advancing an older watermark would skip messages that have not yet been
+  // folded into relationship memory.
+  for (let index = 0; index < deletedMessageIds.length; index += 200) {
     await db
-      .update(conversation)
-      .set({ summary: null, summaryThroughId: null })
-      .where(eq(conversation.id, id));
+      .update(conversationParticipant)
+      .set({ memoryThroughMessageId: latestRemaining?.id ?? null })
+      .where(
+        and(
+          eq(conversationParticipant.conversationId, conversationId),
+          inArray(
+            conversationParticipant.memoryThroughMessageId,
+            deletedMessageIds.slice(index, index + 200),
+          ),
+        ),
+      );
   }
 }
 

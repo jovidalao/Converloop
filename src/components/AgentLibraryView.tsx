@@ -128,34 +128,6 @@ const BUILTIN_CARD_I18N: Record<
     title: "agentLibrary.builtinCards.translate.title",
     desc: "agentLibrary.builtinCards.translate.desc",
   },
-  "builtin:action:branch_from": {
-    title: "agentLibrary.builtinCards.branchFrom.title",
-    desc: "agentLibrary.builtinCards.branchFrom.desc",
-  },
-  "builtin:action:restart": {
-    title: "agentLibrary.builtinCards.restart.title",
-    desc: "agentLibrary.builtinCards.restart.desc",
-  },
-  "builtin:action:harder": {
-    title: "agentLibrary.builtinCards.harder.title",
-    desc: "agentLibrary.builtinCards.harder.desc",
-  },
-  "builtin:action:easier": {
-    title: "agentLibrary.builtinCards.easier.title",
-    desc: "agentLibrary.builtinCards.easier.desc",
-  },
-  "builtin:action:swap_roles": {
-    title: "agentLibrary.builtinCards.swapRoles.title",
-    desc: "agentLibrary.builtinCards.swapRoles.desc",
-  },
-  "builtin:action:next_day": {
-    title: "agentLibrary.builtinCards.nextDay.title",
-    desc: "agentLibrary.builtinCards.nextDay.desc",
-  },
-  "builtin:action:change_scene": {
-    title: "agentLibrary.builtinCards.changeScene.title",
-    desc: "agentLibrary.builtinCards.changeScene.desc",
-  },
   "builtin:action:lesson_from_conversation": {
     title: "agentLibrary.builtinCards.lessonFromConversation.title",
     desc: "agentLibrary.builtinCards.lessonFromConversation.desc",
@@ -694,7 +666,10 @@ function CustomAgentForm({
       </FormSection>
 
       {error && (
-        <div className="rounded-md bg-destructive/15 px-3 py-2 text-ui-body text-destructive">
+        <div
+          className="max-h-36 max-w-full overflow-auto whitespace-pre-wrap break-words rounded-md bg-destructive/15 px-3 py-2 text-ui-body text-destructive [overflow-wrap:anywhere]"
+          role="alert"
+        >
           {error}
         </div>
       )}
@@ -1010,7 +985,7 @@ export function AgentLibraryView({
           <button
             type="button"
             className="mt-1.5 block text-ui-caption text-ui-muted hover:text-foreground"
-            onClick={() => onOpenView?.("settings-customize")}
+            onClick={() => onOpenView?.("settings-personas")}
           >
             {t("agentLibrary.toPreferences")}
           </button>
@@ -1139,7 +1114,10 @@ export function AgentLibraryView({
         </div>
       )}
       {error && (
-        <div className="mt-3 rounded-md bg-destructive/15 px-3 py-2 text-ui-body text-destructive">
+        <div
+          className="mt-3 max-h-36 max-w-full overflow-auto whitespace-pre-wrap break-words rounded-md bg-destructive/15 px-3 py-2 text-ui-body text-destructive [overflow-wrap:anywhere]"
+          role="alert"
+        >
           {error}
         </div>
       )}

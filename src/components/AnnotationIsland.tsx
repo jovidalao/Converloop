@@ -443,9 +443,19 @@ export function AnnotationIsland({
           {view === "analysis" && (
             <div className="mt-2 max-h-[50vh] overflow-y-auto text-ui-body leading-relaxed text-foreground">
               {analysisError ? (
-                <p className="m-0 text-destructive-text" role="alert">
-                  {analysisError}
-                </p>
+                <div className="flex min-w-0 items-start gap-2" role="alert">
+                  <p className="m-0 max-h-28 min-w-0 flex-1 overflow-auto whitespace-pre-wrap break-words text-destructive-text [overflow-wrap:anywhere]">
+                    {analysisError}
+                  </p>
+                  <button
+                    type="button"
+                    className="shrink-0 rounded-md border px-2 py-1 text-ui-caption font-medium text-destructive-text hover:bg-destructive/10"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => void startAnalysis()}
+                  >
+                    {t("common.retry")}
+                  </button>
+                </div>
               ) : result ? (
                 <Markdown>{result}</Markdown>
               ) : (
@@ -506,7 +516,7 @@ export function AnnotationIsland({
           {status && (
             <p
               className={cn(
-                "mt-2 mb-0 text-ui-caption",
+                "mt-2 mb-0 max-h-28 overflow-auto whitespace-pre-wrap break-words text-ui-caption [overflow-wrap:anywhere]",
                 status.tone === "success"
                   ? "text-success-text"
                   : "text-destructive-text",

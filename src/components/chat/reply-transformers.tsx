@@ -1,4 +1,4 @@
-import { CheckIcon, RefreshCwIcon } from "lucide-react";
+import { CheckIcon } from "lucide-react";
 import {
   type Dispatch,
   type SetStateAction,
@@ -9,7 +9,6 @@ import {
   useState,
 } from "react";
 import { useConfig } from "../../config";
-import { useTranslation } from "../../i18n";
 import {
   getReplyTransformers,
   type ReplyTransformer,
@@ -18,6 +17,7 @@ import {
 } from "../../runtime";
 import { Markdown } from "../Markdown";
 import { replyTransformerIcon } from "../reply-transformer-icons";
+import { AiErrorNotice } from "../ui/ai-error-notice";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 
@@ -293,12 +293,12 @@ export function ReplyTransformerPanels({
 }: {
   items: ReplyTransformerItem[];
 }) {
-  const { t } = useTranslation();
   const open = items.filter(
     (i) =>
-      i.transformer.outputMode === "panel" &&
-      i.panelOpen &&
-      (i.loading || i.markdown || i.error),
+      (i.error && (i.transformer.outputMode !== "panel" || i.panelOpen)) ||
+      (i.transformer.outputMode === "panel" &&
+        i.panelOpen &&
+        (i.loading || i.markdown)),
   );
   if (open.length === 0) return null;
   return (
@@ -309,25 +309,11 @@ export function ReplyTransformerPanels({
           className="w-full animate-in rounded-lg border bg-card p-3 shadow-sm fade-in-0 slide-in-from-bottom-1 duration-200"
         >
           {item.error ? (
-            <div className="flex items-center gap-3">
-              <span
-                className="min-w-0 flex-1 text-ui-body leading-snug text-destructive"
-                role="alert"
-              >
-                {item.error}
-              </span>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-7 shrink-0 gap-1.5"
-                disabled={item.loading}
-                onClick={item.onRetry}
-              >
-                <RefreshCwIcon size={14} />
-                {t("common.retry")}
-              </Button>
-            </div>
+            <AiErrorNotice
+              error={{ summary: item.error }}
+              onRetry={item.onRetry}
+              retrying={item.loading}
+            />
           ) : item.markdown ? (
             <div
               className="text-ui-body leading-normal text-foreground"

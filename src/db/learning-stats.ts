@@ -49,9 +49,11 @@ export function isCountablePracticeTurn(input: {
   userInput: string;
   displayText: string | null;
   excludeFromContext: number;
+  copiedFromTurnId?: string | null;
 }): boolean {
   if (input.excludeFromContext) return false;
   if (input.displayText) return false;
+  if (input.copiedFromTurnId) return false;
   return input.userInput.trim().length > 0;
 }
 
@@ -74,6 +76,7 @@ export async function getLearningStats(): Promise<LearningStats> {
         userInput: turn.userInput,
         displayText: turn.displayText,
         excludeFromContext: turn.excludeFromContext,
+        copiedFromTurnId: turn.copiedFromTurnId,
       })
       .from(turn)
   ).filter(isCountablePracticeTurn);

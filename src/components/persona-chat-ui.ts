@@ -55,6 +55,7 @@ export function personaExchangesToChatTurns(
     analysisProse: exchange.analysisProse,
     analysisDiagnostic: exchange.analysisDiagnostic,
     excludeFromContext: exchange.excludeFromContext,
+    copiedFromTurnId: exchange.copiedFromTurnId,
   }));
   if (fallbackTurns.length === 0) return converted;
   const byId = new Map(converted.map((turn) => [turn.id, turn]));

@@ -52,6 +52,10 @@ export const en = {
     requestNetwork:
       "Network request failed. Check your connection or provider base URL.",
     requestFailed: "The provider request failed.",
+    secondaryReplyFailed:
+      "A second conversation partner couldn't reply. The main reply was kept. {reason}",
+    optionalCapabilityFailed:
+      "An optional AI check failed. Your main reply was kept. {reason}",
   },
   speak: {
     play: "Read aloud",
@@ -244,6 +248,7 @@ export const en = {
       maintainer: "Profile maintenance",
       summary: "Summary",
       manual: "Manual",
+      ai_service: "AI service",
     },
     status: {
       succeeded: "Succeeded",
@@ -337,14 +342,12 @@ export const en = {
     settings: "Settings",
     settingsTooltip: "Settings {shortcut}",
     back: "Back",
-    deriveNewConversation: "Start from this chat",
-    deriveMenuTitle: "Practice another way",
     resizeTooltip: "Drag to resize",
     sectionSettings: "Settings",
     sectionProfileDatabase: "Profile database",
     general: "General",
-    customization: "AI Preferences",
-    personas: "Conversation personas",
+    customization: "Conversation settings",
+    personas: "Conversation settings",
     llmProviders: "AI model",
     sttProviders: "Voice input",
     ttsProviders: "Read aloud",
@@ -412,11 +415,11 @@ export const en = {
     themePlaceholder: "Describe a topic… or pick one above",
   },
   newChat: {
-    choosePersona: "Choose a persona",
+    choosePersona: "Choose a conversation partner",
     recentPersonas: "Recently used",
-    allPersonas: "All personas",
+    allPersonas: "All partners",
     startGroup: "Start a group chat",
-    createPersona: "Create a persona",
+    createPersona: "Create a partner",
     groupTitle: "Start a group chat",
     groupDescription:
       "Choose 2–4 conversation partners. Each one follows the chat and forms their own relationship memory.",
@@ -618,12 +621,8 @@ export const en = {
     dictation: "Dictation",
     reviewDrill: "Weak-spot drill",
     search: "Search",
-    deriveNewConversation: "Start from this chat",
-    deriving: "Generating…",
-    deriveTooltip: "Start a new conversation based on the current chat",
     showCoach: "Show coach panel",
     hideCoach: "Hide coach panel",
-    deriveFailed: "Couldn't start the new conversation: {error}",
     customLearningFallback: "Practice Center",
     smallWindow: "Small window",
     exitSmallWindow: "Exit small window",
@@ -679,31 +678,38 @@ export const en = {
     agents: "Capabilities",
     logs: "Logs",
     general: "General settings",
-    personas: "Conversation personas",
-    customize: "AI Preferences",
+    personas: "Conversation settings",
+    customize: "Conversation settings",
     llm: "AI model",
     stt: "Voice input",
     tts: "Read aloud",
     commands: "Slash commands",
   },
   settings: {
-    personas: {
-      title: "Conversation personas",
+    conversation: {
+      title: "Conversation settings",
       description:
-        "Create distinct conversation partners. The default is preselected only for new chats; existing conversations keep their original participants and memories.",
-      create: "New persona",
-      newTitle: "New persona",
+        "Set how the AI should work with you, then choose who you talk with. Your AI preferences are shared across every partner and learning tool; each partner keeps their own identity, voice, and relationship memory.",
+    },
+    personas: {
+      title: "Conversation partners",
+      description:
+        "Create people you want to keep talking with. The default partner is only preselected for new chats; existing conversations keep their original participants and memories.",
+      create: "New partner",
+      newTitle: "New partner",
       defaultBadge: "Default",
       setDefault: "Set as default",
-      builtIn: "Built-in persona · editable, but cannot be deleted",
-      custom: "Custom persona",
+      builtIn: "Built-in partner · editable, but cannot be deleted",
+      custom: "Custom partner",
       available: "Available for new conversations",
       availableHint:
-        "Turning this off does not alter conversations that already use this persona.",
+        "Turning this off does not alter conversations that already include this partner.",
       icon: "Icon",
       name: "Name",
+      identitySection: "Identity and conversation style",
+      voiceSection: "Voice and playback",
       introduction: "One-line introduction",
-      prompt: "Core persona prompt",
+      prompt: "Core character direction",
       accent: "Accent / language variety",
       register: "Register",
       pace: "Conversation pace",
@@ -719,14 +725,14 @@ export const en = {
       speechRate: "Speed %",
       memory: "Independent relationship memory",
       memoryHint:
-        "This Markdown belongs only to this persona. The app updates it from conversations; edit My notes for facts or requests you want this persona to retain.",
-      saved: "Persona and memory saved.",
-      duplicated: "Persona copied.",
-      defaultUpdated: "Default persona updated.",
+        "This Markdown belongs only to this partner. The app updates it from conversations; edit My notes for facts or requests you want this partner to retain.",
+      saved: "Partner and memory saved.",
+      duplicated: "Partner copied.",
+      defaultUpdated: "Default partner updated.",
       deleteTitle: "Delete {name}?",
       deleteDescription:
-        "The persona will disappear from new-chat choices. Existing conversation messages keep their saved identity snapshot.",
-      deleted: "Persona deleted.",
+        "The partner will disappear from new-chat choices. Existing conversation messages keep their saved identity snapshot.",
+      deleted: "Partner deleted.",
     },
     customize: {
       toCapabilities:
@@ -736,6 +742,8 @@ export const en = {
       title: "General settings",
       description:
         "Adjust the app's appearance and learning languages. Changes here are saved locally right away.",
+      appearanceGroup: "Appearance and interface",
+      learningGroup: "Learning experience",
       theme: "Theme",
       accent: "Accent color",
       interfaceLanguage: "Interface language",
@@ -751,6 +759,7 @@ export const en = {
       glass: "Enable macOS glass effect",
     },
     backup: {
+      title: "Data and backup",
       exportLabel: "Export learning data",
       exportButton: "Export backup",
       exporting: "Exporting…",
@@ -903,6 +912,8 @@ export const en = {
       title: "Read aloud",
       description:
         "The little speaker next to AI replies, corrections, and more-natural sentences in chat triggers speech synthesis. Identical sentences cache their audio to avoid repeat requests.",
+      playbackGroup: "Playback behavior",
+      providersGroup: "Voice providers",
       cacheCount: " {n} item(s) currently cached.",
       autoSpeak: "Auto-read AI replies",
       autoSpeakHint:
@@ -973,7 +984,7 @@ export const en = {
     groupMembers: "Group members",
     currentPersona: "Conversation partner",
     personaMuted: "muted",
-    unmutePersona: "Let this persona reply",
+    unmutePersona: "Let this partner reply",
     mutePersona: "Mute replies",
     removePersona: "Remove {name} from this chat",
     startNewWith: "Start a new conversation",
@@ -988,10 +999,23 @@ export const en = {
       "Ask the teacher, answer exercises — native or target language…",
     inputPlaceholderPractice: "Write a natural reply, or type / for commands",
     composingReply: "Drafting a reply you can edit…",
-    editFromHereGrading:
-      "Grading in progress — you can re-edit after it finishes",
-    editFromHere:
-      "Re-edit from here: edit this message, discarding what follows",
+    editUnavailableBusy:
+      "Finish the current reply, grading, or voice input before editing",
+    editFromHere: "Edit message",
+    editEarlierTitle: "Edit an earlier message",
+    editEarlierDesc:
+      "Choose where to continue. A new conversation keeps this one unchanged. Editing here permanently removes this whole exchange (including the AI reply) and {n} newer turn(s).",
+    editReplacesDraft: "Your current composer draft will be replaced.",
+    editInNewConversation: "Edit in new conversation",
+    editInCurrentConversation: "Edit in this conversation",
+    editReplaceDraftTitle: "Replace your current draft?",
+    editReplaceDraftDesc:
+      "Editing the latest message removes that exchange, including the AI reply, and replaces the text currently in the composer.",
+    editReplaceDraftConfirm: "Replace draft and edit",
+    actionDiscardDraftTitle: "Leave your current draft?",
+    actionDiscardDraftDesc:
+      "Opening the new conversation will discard the text currently in the composer.",
+    actionDiscardDraftConfirm: "Discard draft and continue",
     masteryWritten: "Wrote {n} mastery evidence item(s).",
     recordMastery: "Record this lesson answer as mastery evidence",
     masteryPreviewTitle: "Mastery evidence preview",
@@ -1037,8 +1061,6 @@ export const en = {
     redoPlaceholder: "Say it again, the corrected way…",
     topicStartFailed: "Failed to start the conversation",
     derivedBadge: "New version",
-    deriveMenuButton: "Start from this chat",
-    deriveMenuTitle: "Practice another way",
     difficultyBadge: "Difficulty·{diff}",
     contextUsage: "~{used} / {limit} tokens · Context {pct}%",
     preparingLesson: "Preparing lesson…",
@@ -1123,6 +1145,13 @@ export const en = {
     aiClassifying: "Classifying…",
     aiClassifySave: "Let AI classify and save",
     finetuneByModule: "Fine-tune by module",
+    preferenceScope: {
+      global: "Everywhere",
+      conversation: "Conversation",
+      tutor: "Correction",
+      learning: "Lessons",
+      reading: "Reading, translation, and bilingual view",
+    },
     section: {
       aboutMe: "About me",
       aiPreferences: "AI preferences",
@@ -1194,7 +1223,7 @@ export const en = {
     editCustom: "Edit custom agent",
     newAgent: "New agent",
     toPreferences:
-      "Just want to adjust how the AI talks? Go to AI Preferences →",
+      "Just want to adjust how the AI talks? Go to Conversation settings →",
     basicInfo: "Basic info",
     namePlaceholder: "Name, e.g. Interview expression observer",
     descPlaceholder: "One-sentence description of what it does",
@@ -1250,7 +1279,7 @@ export const en = {
     deleteTitle: "Delete",
     advancedBadge: "Advanced",
     tuneAdvancedHint:
-      "Advanced: append extra instructions to this one capability. For global talk-style tweaks, AI Preferences is simpler.",
+      "Advanced: append extra instructions to this one capability. For global talk-style tweaks, Conversation settings is simpler.",
     officialBase: "Official base settings (read-only)",
     supplemental:
       "Supplemental instructions (appended after official settings, does not replace base prompt)",
@@ -1359,37 +1388,9 @@ export const en = {
         title: "Word/Phrase Lookup",
         desc: "Explains selected words, phrases, or sentences in context.",
       },
-      branchFrom: {
-        title: "Continue from here",
-        desc: "Open a new conversation from the context before this turn.",
-      },
-      restart: {
-        title: "Practice it again",
-        desc: "Keep the core setup and open a blank new conversation.",
-      },
-      harder: {
-        title: "Make it harder",
-        desc: "Open a harder version of this practice.",
-      },
-      easier: {
-        title: "Make it easier",
-        desc: "Open an easier version of this practice.",
-      },
-      swapRoles: {
-        title: "Swap roles",
-        desc: "Generate a role-reversed version of the conversation.",
-      },
-      nextDay: {
-        title: "Continue next day",
-        desc: "Generate a new-day continuation following the current story.",
-      },
-      changeScene: {
-        title: "Change scene",
-        desc: "Keep the practice goal and switch to a new setting.",
-      },
       lessonFromConversation: {
         title: "Turn into a focused lesson",
-        desc: "Extract this chat's issues and goals into a reusable focused lesson.",
+        desc: "Extract the issues and goals up to this point into a reusable focused lesson.",
       },
     },
   },

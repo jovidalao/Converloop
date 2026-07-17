@@ -19,6 +19,7 @@ import { profileSliceForConversation, readProfile } from "../profile/profile";
 import {
   type CachedInputHints,
   INPUT_HINTS_CACHE_PREFIX,
+  MissingApiKeyError,
   tailTurnsByChars,
 } from "./shared";
 
@@ -52,13 +53,16 @@ export async function loadCachedInputHints(
 // Returns an empty array on any error so callers can silently degrade.
 export async function generateInputHintsForConversation(
   conversationId: string,
-  opts: { reuseCached?: boolean } = {},
+  opts: { reuseCached?: boolean; throwOnError?: boolean } = {},
 ): Promise<string[]> {
   const conversation = await getConversation(conversationId);
   const provider = await getProvider(
     getConversationModelOverride(conversation),
   );
-  if (!provider) return [];
+  if (!provider) {
+    if (opts.throwOnError) throw new MissingApiKeyError();
+    return [];
+  }
 
   const config = loadConfig();
   try {
@@ -108,7 +112,8 @@ export async function generateInputHintsForConversation(
       emitAppEvent("input-hints-changed", { conversationId });
     }
     return hints;
-  } catch {
+  } catch (error) {
+    if (opts.throwOnError) throw error;
     return [];
   }
 }
@@ -149,11 +154,15 @@ export async function loadCachedQuickfireTopics(): Promise<string[]> {
 // to the cached set (or type-your-own).
 export async function recommendQuickfireTopics(opts?: {
   avoid?: string[];
+  throwOnError?: boolean;
 }): Promise<string[]> {
   const config = loadConfig();
   const avoid = opts?.avoid ?? [];
   const provider = await getProvider();
-  if (!provider) return [];
+  if (!provider) {
+    if (opts?.throwOnError) throw new MissingApiKeyError();
+    return [];
+  }
 
   try {
     const [weakList, profileMd, convs] = await Promise.all([
@@ -192,7 +201,8 @@ export async function recommendQuickfireTopics(opts?: {
       await setAppState(QUICKFIRE_TOPICS_CACHE_KEY, JSON.stringify(topics));
     }
     return topics;
-  } catch {
+  } catch (error) {
+    if (opts?.throwOnError) throw error;
     return [];
   }
 }
@@ -218,13 +228,17 @@ export async function loadCachedDrillTopics(
 // degrades to the cached set (or type-your-own).
 export async function recommendConversationTopics(opts?: {
   avoid?: string[];
+  throwOnError?: boolean;
   /** Drill start pages: the drill's # Setup guidance; results cache per drill instead of globally. */
   drill?: { id: string; guidance: string };
 }): Promise<string[]> {
   const config = loadConfig();
   const avoid = opts?.avoid ?? [];
   const provider = await getProvider();
-  if (!provider) return [];
+  if (!provider) {
+    if (opts?.throwOnError) throw new MissingApiKeyError();
+    return [];
+  }
 
   try {
     const [profileMd, convs] = await Promise.all([
@@ -264,7 +278,8 @@ export async function recommendConversationTopics(opts?: {
       );
     }
     return topics;
-  } catch {
+  } catch (error) {
+    if (opts?.throwOnError) throw error;
     return [];
   }
 }

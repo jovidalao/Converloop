@@ -2,10 +2,12 @@ import { FileTextIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { useTranslation } from "@/i18n";
+import type { DisplayError } from "@/lib/error-display";
 import { describeError } from "@/lib/error-display";
 import { generateDrillSessionReport } from "../orchestrator";
 import { CopyButton } from "./chat/turns";
 import { Markdown } from "./Markdown";
+import { AiErrorNotice } from "./ui/ai-error-notice";
 import { Button } from "./ui/button";
 import { Spinner } from "./ui/spinner";
 
@@ -23,7 +25,7 @@ export function DrillSessionReport({
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const [report, setReport] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<DisplayError | null>(null);
 
   if (!visible) return null;
 
@@ -35,7 +37,7 @@ export function DrillSessionReport({
     try {
       setReport(await generateDrillSessionReport(conversationId));
     } catch (e) {
-      setError(describeError(e, t).summary);
+      setError(describeError(e, t));
     } finally {
       setBusy(false);
     }
@@ -61,9 +63,13 @@ export function DrillSessionReport({
             {busy ? t("drillReport.generating") : t("drillReport.button")}
           </Button>
           {error && (
-            <span className="min-w-0 flex-1 text-ui-caption text-destructive">
-              {error}
-            </span>
+            <AiErrorNotice
+              error={error}
+              onRetry={() => void run()}
+              retrying={busy}
+              compact
+              className="min-w-0 flex-1"
+            />
           )}
         </div>
       )}

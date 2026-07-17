@@ -81,4 +81,15 @@ describe("isCountablePracticeTurn", () => {
       }),
     ).toBe(false);
   });
+
+  it("does not count history copied into an edit-created conversation", () => {
+    expect(
+      isCountablePracticeTurn({
+        userInput: "I went to work.",
+        displayText: null,
+        excludeFromContext: 0,
+        copiedFromTurnId: "original-turn",
+      }),
+    ).toBe(false);
+  });
 });

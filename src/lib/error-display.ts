@@ -1,5 +1,6 @@
 import type { TFunction } from "@/i18n";
 import { MissingApiKeyError } from "../orchestrator";
+import { safeErrorMessage } from "./safe-error";
 
 export type DisplayError = {
   summary: string;
@@ -11,7 +12,7 @@ export type DisplayError = {
 // message kept as expandable detail; long or structured raw messages collapse
 // to a generic summary; short plain messages pass through as-is.
 export function describeError(e: unknown, t: TFunction): DisplayError {
-  const raw = e instanceof Error ? e.message : String(e);
+  const raw = safeErrorMessage(e);
   if (e instanceof MissingApiKeyError) {
     return { summary: raw };
   }

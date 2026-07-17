@@ -38,6 +38,7 @@ const SOURCE_VALUES: AgentJobSource[] = [
   "maintainer",
   "summary",
   "manual",
+  "ai_service",
 ];
 const STATUS_VALUES: AgentJobStatus[] = [
   "succeeded",
@@ -76,6 +77,7 @@ export function LogsView() {
   const [jobs, setJobs] = useState<AgentJob[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const filter = useCallback(
     () => ({
@@ -87,6 +89,7 @@ export function LogsView() {
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const f = filter();
       const [rows, count] = await Promise.all([
@@ -95,6 +98,8 @@ export function LogsView() {
       ]);
       setJobs(rows);
       setTotal(count);
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : String(error));
     } finally {
       setLoading(false);
     }
@@ -169,6 +174,26 @@ export function LogsView() {
         </Button>
       </div>
 
+      {loadError && (
+        <div
+          className="mb-3 flex min-w-0 items-start gap-2 rounded-md bg-destructive/10 px-3 py-2 text-ui-body text-destructive"
+          role="alert"
+        >
+          <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">
+            {t("common.loadFailed")}: {loadError}
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-7 shrink-0"
+            onClick={() => void load()}
+          >
+            {t("common.retry")}
+          </Button>
+        </div>
+      )}
+
       {jobs.length === 0 ? (
         <p className="m-0 text-ui-body text-ui-muted">
           {loading ? t("common.loading") : t("logs.empty")}
@@ -200,7 +225,9 @@ export function LogsView() {
                 {timeLabel(job.updatedAt)}
               </span>
               {job.error && (
-                <span className="w-full text-destructive">{job.error}</span>
+                <span className="max-h-32 w-full overflow-auto whitespace-pre-wrap break-words text-destructive [overflow-wrap:anywhere]">
+                  {job.error}
+                </span>
               )}
             </li>
           ))}

@@ -13,7 +13,6 @@ import {
   PanelLeftIcon,
   PanelRightIcon,
   SearchIcon,
-  SparklesIcon,
   SquarePenIcon,
   XIcon,
 } from "lucide-react";
@@ -32,7 +31,6 @@ import { ChatView } from "./components/ChatView";
 import { CoachPanel } from "./components/CoachPanel";
 import { CommandPalette } from "./components/CommandPalette";
 import { CustomLearningView } from "./components/CustomLearningView";
-import { conversationActionDisplay } from "./components/conversation-action-display";
 import { DictationReviewView } from "./components/DictationReviewView";
 import { KeyboardShortcutsDialog } from "./components/KeyboardShortcutsDialog";
 import { LearningAgentsView } from "./components/LearningAgentsView";
@@ -45,12 +43,6 @@ import { ProfileView } from "./components/ProfileView";
 import { SettingsView } from "./components/SettingsView";
 import { type MainView, Sidebar } from "./components/Sidebar";
 import { Button } from "./components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "./components/ui/dropdown-menu";
 import {
   Tooltip,
   TooltipContent,
@@ -103,13 +95,7 @@ import {
 import { isWindows } from "./lib/platform";
 import { withViewTransition } from "./lib/view-transition";
 import { flushMaintainerSoon } from "./profile/maintainer-runner";
-import {
-  type ActionAgent,
-  beginAction,
-  getActions,
-  isAgentEnabled,
-  reloadCustomRuntimeAgents,
-} from "./runtime";
+import { reloadCustomRuntimeAgents } from "./runtime";
 
 const SIDEBAR_MIN = 200;
 const SIDEBAR_MAX = 420;
@@ -132,68 +118,6 @@ type AppLocation = {
 };
 
 type DraftKind = "chat" | "drill" | "learning_agent";
-
-function TopbarDeriveMenu({
-  actions,
-  busy,
-  onSelect,
-}: {
-  actions: readonly ActionAgent[];
-  busy: boolean;
-  onSelect: (actionId: string) => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="codex-chrome-button"
-          disabled={busy}
-          aria-label={t("app.deriveNewConversation")}
-          title={t("app.deriveTooltip")}
-        >
-          <SparklesIcon />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="end"
-        sideOffset={6}
-        className="w-72 max-w-[min(92vw,18rem)]"
-      >
-        <div className="flex items-center gap-2 px-2 py-1.5 text-ui-caption font-medium text-ui-muted">
-          <SparklesIcon size={13} />
-          {t("chat.deriveMenuTitle")}
-        </div>
-        {actions.map((action) => {
-          const display = conversationActionDisplay(action, t);
-          return (
-            <DropdownMenuItem
-              key={action.id}
-              disabled={busy}
-              className="items-start"
-              onSelect={() => onSelect(action.id)}
-            >
-              <SparklesIcon className="mt-0.5 size-3.5 text-primary" />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate font-medium">
-                  {display.label}
-                </span>
-                {display.description && (
-                  <span className="block truncate text-ui-caption text-ui-muted">
-                    {display.description}
-                  </span>
-                )}
-              </span>
-            </DropdownMenuItem>
-          );
-        })}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
 
 // app_state flag: set after the first-run wizard finishes (or is skipped, or
 // the app starts with existing data). Travels with backups like other markers.
@@ -261,7 +185,10 @@ function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
-  const [derivationBusy, setDerivationBusy] = useState(false);
+  const [pendingEditInput, setPendingEditInput] = useState<{
+    conversationId: string;
+    text: string;
+  } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [resizingSidebar, setResizingSidebar] = useState(false);
   const [resizingCoach, setResizingCoach] = useState(false);
@@ -746,6 +673,13 @@ function App() {
     navigateTo({ view: "chat", activeId: id });
   }
 
+  function openEditedConversation(id: string, text?: string) {
+    setPendingEditInput(
+      text === undefined ? null : { conversationId: id, text },
+    );
+    selectConversation(id);
+  }
+
   async function materializeDraftConversation(
     id: string,
     personaIds: string[],
@@ -826,31 +760,6 @@ function App() {
     setDraftKind("chat");
     setDraftLearningAgentId(null);
     await refresh();
-  }
-
-  async function deriveConversation(
-    conversationId: string,
-    actionId: string,
-    sourceTurnId?: string,
-  ) {
-    if (derivationBusy) return;
-    setDerivationBusy(true);
-    try {
-      const result = await beginAction(actionId, {
-        conversationId,
-        sourceTurnId,
-      });
-      await refresh();
-      if (result.navigateTo) selectConversation(result.navigateTo);
-    } catch (e) {
-      setToast(
-        t("app.deriveFailed", {
-          error: e instanceof Error ? e.message : String(e),
-        }),
-      );
-    } finally {
-      setDerivationBusy(false);
-    }
   }
 
   async function rename(id: string, title: string) {
@@ -967,15 +876,6 @@ function App() {
             : t("app.newChat")
         : (activeConversation?.title ?? "")
       : (TOPBAR_TITLES[view] ?? "");
-  const derivationActions = getActions("session").filter((a) =>
-    isAgentEnabled(a.id),
-  );
-  const showTopbarDerive =
-    view === "chat" &&
-    currentChatKind === "practice" &&
-    !chatIsDraft &&
-    derivationActions.length > 0;
-
   const secondaryView =
     view === "profile" ? (
       <ProfileView />
@@ -1020,11 +920,9 @@ function App() {
       <LogsView />
     ) : view === "settings-general" ? (
       <SettingsView section="general" />
-    ) : view === "settings-personas" ? (
-      <SettingsView section="personas" />
-    ) : view === "settings-customize" ? (
+    ) : view === "settings-personas" || view === "settings-customize" ? (
       <SettingsView
-        section="customize"
+        section="conversation"
         onOpenView={(v) => navigateTo({ view: v, activeId })}
       />
     ) : view === "settings-llm" ? (
@@ -1185,15 +1083,6 @@ function App() {
                     </TooltipContent>
                   </Tooltip>
                 )}
-                {showTopbarDerive && (
-                  <TopbarDeriveMenu
-                    actions={derivationActions}
-                    busy={derivationBusy}
-                    onSelect={(actionId) =>
-                      void deriveConversation(activeId, actionId)
-                    }
-                  />
-                )}
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <Button
@@ -1300,9 +1189,6 @@ function App() {
           view={view}
           onSelect={selectConversation}
           onNewChat={openDraftConversation}
-          onDeriveConversation={(id, actionId) =>
-            void deriveConversation(id, actionId)
-          }
           onRename={(id, t) => void rename(id, t)}
           onDelete={(id) => void remove(id)}
           onTogglePin={(id, pinned) => void togglePin(id, pinned)}
@@ -1335,13 +1221,19 @@ function App() {
             mode={currentChatKind}
             conversationTitle={activeConversation?.title}
             initialDraftPersonaIds={draftInitialPersonaIds ?? undefined}
+            initialInput={
+              pendingEditInput?.conversationId === activeId
+                ? pendingEditInput.text
+                : undefined
+            }
+            onInitialInputConsumed={() => setPendingEditInput(null)}
             onCreateDraftConversation={materializeDraftConversation}
             onCreateDrillDraft={materializeDrillDraft}
             onCreateTopicDraft={materializeTopicDraft}
             onCreateLearningAgentDraft={materializeLearningAgentDraft}
             onActivity={() => void refresh()}
             onTurnsChange={setCoachTurns}
-            onNavigateConversation={selectConversation}
+            onNavigateConversation={openEditedConversation}
             onStartNewPersonaConversation={openPersonaDraftConversation}
             onOpenCommandSettings={() =>
               navigateTo({ view: "settings-commands", activeId })

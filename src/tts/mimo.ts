@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { staticT } from "../i18n";
+import { recordAiServiceFailure } from "../lib/ai-service-log";
 import { base64ToArrayBuffer } from "./audio";
 
 export function buildMimoChatCompletionsUrl(baseUrl: string): string {
@@ -27,32 +28,38 @@ export async function synthesizeMimo(opts: {
   stylePrompt: string;
   text: string;
 }): Promise<ArrayBuffer> {
-  const url = buildMimoChatCompletionsUrl(opts.baseUrl);
-  const body = {
-    model: opts.model,
-    messages: [
-      { role: "user", content: opts.stylePrompt },
-      { role: "assistant", content: opts.text },
-    ],
-    audio: {
-      format: "wav",
-      voice: opts.voice,
-    },
-  };
+  const startedAt = Date.now();
+  try {
+    const url = buildMimoChatCompletionsUrl(opts.baseUrl);
+    const body = {
+      model: opts.model,
+      messages: [
+        { role: "user", content: opts.stylePrompt },
+        { role: "assistant", content: opts.text },
+      ],
+      audio: {
+        format: "wav",
+        voice: opts.voice,
+      },
+    };
 
-  const respText = await invoke<string>("llm_request", {
-    url,
-    headers: {
-      "Content-Type": "application/json",
-      "api-key": opts.apiKey,
-    },
-    body,
-  });
+    const respText = await invoke<string>("llm_request", {
+      url,
+      headers: {
+        "Content-Type": "application/json",
+        "api-key": opts.apiKey,
+      },
+      body,
+    });
 
-  const json = JSON.parse(respText) as {
-    choices?: { message?: { audio?: { data?: string } } }[];
-  };
-  const b64 = json.choices?.[0]?.message?.audio?.data;
-  if (!b64) throw new Error("No audio data in MiMo TTS response");
-  return base64ToArrayBuffer(b64);
+    const json = JSON.parse(respText) as {
+      choices?: { message?: { audio?: { data?: string } } }[];
+    };
+    const b64 = json.choices?.[0]?.message?.audio?.data;
+    if (!b64) throw new Error("No audio data in MiMo TTS response");
+    return base64ToArrayBuffer(b64);
+  } catch (error) {
+    recordAiServiceFailure({ kind: "tts.mimo", error, startedAt });
+    throw error;
+  }
 }

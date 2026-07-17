@@ -1,4 +1,5 @@
 import { useTranslation } from "@/i18n";
+import type { DisplayError } from "@/lib/error-display";
 import type { DrillSummary } from "../drills/types";
 import { DrillIcon } from "./drill-icons";
 import { TopicStartScreen } from "./TopicStartScreen";
@@ -12,6 +13,7 @@ export function DrillStartScreen({
   drill,
   topics,
   refreshing,
+  error,
   busy,
   onPickTopic,
   onStart,
@@ -21,6 +23,7 @@ export function DrillStartScreen({
   /** null = nothing to show yet; [] = none (silently degrade to type-your-own). */
   topics: string[] | null;
   refreshing: boolean;
+  error?: DisplayError | null;
   busy: boolean;
   onPickTopic: (topic: string) => void;
   /** setup: "none" — start without parameters. */
@@ -62,6 +65,7 @@ export function DrillStartScreen({
       refreshLabel={t("drill.refresh")}
       topics={topics}
       refreshing={refreshing}
+      error={error}
       busy={busy}
       onPick={onPickTopic}
       onRefresh={onRefresh}

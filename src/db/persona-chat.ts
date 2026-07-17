@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, or } from "drizzle-orm";
 import type { TutorAnalysis } from "../agents/schema";
 import { db } from "./client";
 import {
@@ -61,6 +61,7 @@ export interface PersonaExchange {
   analysisProse: string | null;
   analysisDiagnostic: string | null;
   excludeFromContext: boolean;
+  copiedFromTurnId?: string;
 }
 
 export function snapshotPersona(
@@ -361,10 +362,10 @@ export async function leaveConversationParticipant(
 export async function copyConversationParticipants(
   sourceConversationId: string,
   targetConversationId: string,
+  opts: { includeInactive?: boolean } = {},
 ): Promise<void> {
-  const source = memoryEligibleMembers(
-    await listConversationParticipants(sourceConversationId),
-  );
+  const all = await listConversationParticipants(sourceConversationId);
+  const source = opts.includeInactive ? all : memoryEligibleMembers(all);
   if (source.length === 0) return;
   const now = Date.now();
   await db.insert(conversationParticipant).values(
@@ -373,7 +374,7 @@ export async function copyConversationParticipants(
       personaAgentId: participant.personaAgentId,
       position,
       muted: participant.muted,
-      leftAt: null,
+      leftAt: opts.includeInactive ? participant.leftAt : null,
       snapshotJson: participant.snapshotJson,
       memoryThroughMessageId: null,
       joinedAt: now,
@@ -529,7 +530,7 @@ export async function getPersonaExchangeIdentity(
         eq(chatMessage.turnId, turnId),
       ),
     )
-    .orderBy(asc(chatMessage.sortOrder));
+    .orderBy(asc(chatMessage.sortOrder), asc(chatMessage.id));
   const user = rows.find((row) => row.senderType === "user");
   const primary = rows.find(
     (row) => row.senderType === "persona" && row.personaAgentId != null,
@@ -594,7 +595,7 @@ export async function loadPersonaExchanges(
     .select()
     .from(chatMessage)
     .where(eq(chatMessage.conversationId, conversationId))
-    .orderBy(asc(chatMessage.sortOrder));
+    .orderBy(asc(chatMessage.sortOrder), asc(chatMessage.id));
   if (messages.length === 0) return [];
   const turnIds = [
     ...new Set(messages.flatMap((message) => message.turnId ?? [])),
@@ -637,6 +638,7 @@ export async function loadPersonaExchanges(
       analysisDiagnostic: feedback.diagnostic,
       excludeFromContext:
         (user?.excludeFromContext ?? storedTurn?.excludeFromContext ?? 0) === 1,
+      copiedFromTurnId: storedTurn?.copiedFromTurnId ?? undefined,
     };
   });
 }
@@ -655,7 +657,7 @@ export async function getPersonaMessagesForConversation(
     .select()
     .from(chatMessage)
     .where(where)
-    .orderBy(asc(chatMessage.sortOrder));
+    .orderBy(asc(chatMessage.sortOrder), asc(chatMessage.id));
 }
 
 export async function getPersonaMessagesAfterTurn(
@@ -664,7 +666,7 @@ export async function getPersonaMessagesAfterTurn(
 ): Promise<PersonaChatMessage[]> {
   if (!afterTurnId) return getPersonaMessagesForConversation(conversationId);
   const [mark] = await db
-    .select({ sortOrder: chatMessage.sortOrder })
+    .select({ id: chatMessage.id, sortOrder: chatMessage.sortOrder })
     .from(chatMessage)
     .where(
       and(
@@ -672,7 +674,7 @@ export async function getPersonaMessagesAfterTurn(
         eq(chatMessage.turnId, afterTurnId),
       ),
     )
-    .orderBy(desc(chatMessage.sortOrder))
+    .orderBy(desc(chatMessage.sortOrder), desc(chatMessage.id))
     .limit(1);
   if (!mark) return getPersonaMessagesForConversation(conversationId);
   return db
@@ -682,10 +684,16 @@ export async function getPersonaMessagesAfterTurn(
       and(
         eq(chatMessage.conversationId, conversationId),
         eq(chatMessage.excludeFromContext, 0),
-        gt(chatMessage.sortOrder, mark.sortOrder),
+        or(
+          gt(chatMessage.sortOrder, mark.sortOrder),
+          and(
+            eq(chatMessage.sortOrder, mark.sortOrder),
+            gt(chatMessage.id, mark.id),
+          ),
+        ),
       ),
     )
-    .orderBy(asc(chatMessage.sortOrder));
+    .orderBy(asc(chatMessage.sortOrder), asc(chatMessage.id));
 }
 
 export async function deletePersonaMessagesForTurns(

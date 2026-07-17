@@ -28,7 +28,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
           <p className="text-ui-title font-semibold text-foreground">
             {staticT("errorBoundary.title")}
           </p>
-          <p className="max-w-md text-ui-body text-ui-muted">
+          <p className="max-h-48 max-w-md overflow-auto whitespace-pre-wrap break-words text-ui-body text-ui-muted [overflow-wrap:anywhere]">
             {this.state.error.message}
           </p>
         </div>

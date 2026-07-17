@@ -5,7 +5,6 @@ import {
   ChevronDownIcon,
   ChevronRightIcon,
   CopyIcon,
-  GitBranchIcon,
   LanguagesIcon,
   PencilIcon,
   RefreshCwIcon,
@@ -54,6 +53,7 @@ import { ReplyExplanation } from "../ReplyExplanation";
 import { remarkBilingual } from "../remark-bilingual";
 import { remarkReadingGuide } from "../remark-reading-guide";
 import { SpeakButton } from "../SpeakButton";
+import { AiErrorNotice } from "../ui/ai-error-notice";
 import { AnchoredPopover } from "../ui/anchored-popover";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
@@ -109,8 +109,8 @@ export function CopyButton({
   );
 }
 
-// "Edit from here": puts this user message back into the input for re-editing,
-// discarding it and all following turns. Already-recorded learning memory is unaffected.
+// Message edit entry. ChatView decides whether it edits in place or asks for a
+// new/current-conversation destination.
 function EditFromHereButton({
   onClick,
   disabled = false,
@@ -124,7 +124,7 @@ function EditFromHereButton({
       type="button"
       variant="action"
       size="action"
-      title={disabled ? t("chat.editFromHereGrading") : t("chat.editFromHere")}
+      title={disabled ? t("chat.editUnavailableBusy") : t("chat.editFromHere")}
       disabled={disabled}
       onClick={onClick}
     >
@@ -279,7 +279,10 @@ function LessonMasteryButton({
         </span>
       )}
       {error && (
-        <span className="max-w-44 truncate text-ui-caption text-destructive">
+        <span
+          className="max-h-24 max-w-72 overflow-auto whitespace-pre-wrap break-words text-ui-caption text-destructive [overflow-wrap:anywhere]"
+          role="alert"
+        >
           {error}
         </span>
       )}
@@ -549,35 +552,12 @@ export const PartnerReply = memo(function PartnerReply({
           </Markdown>
         )}
         {showBilingualError && (
-          <div
-            className="mt-2 flex items-start gap-3 rounded-md bg-destructive/10 px-2.5 py-2 text-destructive"
-            role="alert"
-          >
-            <div className="min-w-0 flex-1 text-ui-body leading-snug">
-              {error.summary}
-              {error.detail && (
-                <details className="mt-1 text-ui-caption text-destructive/80">
-                  <summary className="cursor-pointer">
-                    {t("common.details")}
-                  </summary>
-                  <pre className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap rounded bg-background/60 p-2 font-mono text-ui-caption leading-snug">
-                    {error.detail}
-                  </pre>
-                </details>
-              )}
-            </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-7 shrink-0 gap-1.5"
-              disabled={loading}
-              onClick={() => void generate()}
-            >
-              <RefreshCwIcon size={14} />
-              {t("common.retry")}
-            </Button>
-          </div>
+          <AiErrorNotice
+            error={error}
+            className="mt-2"
+            onRetry={() => void generate()}
+            retrying={loading}
+          />
         )}
       </div>
       <ReplyExplanation
@@ -711,20 +691,19 @@ function UserMessageActions({
   onRedo,
   onTurnAction,
   editDisabled = false,
-  showBranch = true,
+  showConversationActions = true,
 }: {
   turn: ChatTurn;
   onEditFrom: () => void;
   /** "Say it again": invite the learner to re-produce the corrected meaning from memory as a fresh graded turn —
    *  the absorption step after a correction. Shown only when this turn actually got feedback. */
   onRedo?: () => void;
-  // Registry-driven turn-level actions (e.g. "branch from here"); adding new actions requires no changes here.
+  // Registry-driven contextual actions (e.g. turn into a lesson or a custom action).
   onTurnAction: (actionId: string) => void;
   // "Edit from here" is disabled while any turn is being graded — truncation would discard in-flight analysis.
   editDisabled?: boolean;
-  // Drill modes hide actions that don't apply: neither dictation nor rapid-fire benefit
-  // from "branch from here" (deriving a conversation off a drill turn).
-  showBranch?: boolean;
+  // Drill modes can hide conversation-level actions that do not apply there.
+  showConversationActions?: boolean;
 }) {
   const { t } = useTranslation();
   const analysis = turn.analysis;
@@ -747,11 +726,15 @@ function UserMessageActions({
         </Button>
       )}
       <EditFromHereButton onClick={onEditFrom} disabled={editDisabled} />
-      {showBranch &&
+      {showConversationActions &&
         getActions("turn")
           .filter((a) => isAgentEnabled(a.id))
           .map((a) => {
             const display = conversationActionDisplay(a, t);
+            const ActionIcon =
+              a.id === "builtin:action:lesson_from_conversation"
+                ? BookOpenTextIcon
+                : SparklesIcon;
             return (
               <Button
                 key={a.id}
@@ -760,9 +743,10 @@ function UserMessageActions({
                 size="action"
                 title={`${display.label}:${display.description ?? ""}`}
                 aria-label={display.label}
+                disabled={editDisabled}
                 onClick={() => onTurnAction(a.id)}
               >
-                <GitBranchIcon size={16} />
+                <ActionIcon size={16} />
               </Button>
             );
           })}
@@ -777,8 +761,8 @@ type UserTurnProps = {
   conversationId: string;
   nativeLanguage: string;
   learningMode: boolean;
-  // Practice sub-mode driving which actions apply: dictation hides "more natural" / branch
-  // (you transcribe a known sentence); quickfire and review_drill hide branch.
+  // Practice sub-mode driving which actions apply: dictation hides "more natural"
+  // and conversation actions; quickfire and review_drill hide conversation actions.
   // undefined = ordinary practice (all actions).
   variant?: "quickfire" | "dictation" | "review_drill";
   /** Drill turnActions allow-list: restricts (never re-enables) the variant preset's reply actions. */
@@ -864,6 +848,7 @@ export const UserTurn = memo(function UserTurn({
           <span className="text-ui-caption text-ui-subtle">
             {t("chat.btwLabel")}
           </span>
+          <EditFromHereButton onClick={onEditFrom} disabled={editDisabled} />
         </div>
       </div>
     );
@@ -898,7 +883,7 @@ export const UserTurn = memo(function UserTurn({
           <LessonMasteryButton
             conversationId={conversationId}
             turnId={turn.id}
-            disabled={editDisabled}
+            disabled={editDisabled || !!turn.copiedFromTurnId}
             onChanged={onLayoutChange}
           />
           <EditFromHereButton onClick={onEditFrom} disabled={editDisabled} />
@@ -959,7 +944,7 @@ export const UserTurn = memo(function UserTurn({
               }
               onTurnAction={onTurnAction}
               editDisabled={editDisabled}
-              showBranch={drillActionAllowed(
+              showConversationActions={drillActionAllowed(
                 allowedActions,
                 "branch",
                 variant === undefined,

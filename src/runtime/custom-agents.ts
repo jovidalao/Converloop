@@ -15,6 +15,7 @@ import { createMemoryProposal } from "../db/memory-proposals";
 import { createTurnAnnotation } from "../db/turn-annotations";
 import { formatTurns, getTurnsAfterId } from "../db/turns";
 import { buildLearningDataContext } from "../learning-data";
+import { conversationHistoryThroughTurn } from "../lib/conversation-edit";
 import type { ChatMessage } from "../providers/types";
 import { generateDerivedConversation } from "./derive-conversation";
 import { replaceCustomRuntimeAgents } from "./registry";
@@ -155,6 +156,10 @@ async function runCustomAction(
     buildLearningDataContext(agent, config),
   ]);
   const title = conversation?.title?.trim() || "conversation";
+  const scopedTurns = conversationHistoryThroughTurn(turns, ctx.sourceTurnId);
+  if (!scopedTurns) {
+    throw new Error("The selected source message is no longer available");
+  }
   const messages: ChatMessage[] = [
     {
       role: "system",
@@ -188,7 +193,7 @@ ${formatDataContext(dataContext)}
 ${title}
 
 === SOURCE CONVERSATION ===
-${formatTurns(turns) || "(empty conversation)"}`,
+${formatTurns(scopedTurns) || "(empty conversation)"}`,
     },
   ];
 
@@ -369,7 +374,7 @@ function actionFromAgent(agent: LearningAgentMeta): ActionAgent {
   return {
     id: customId(agent),
     kind: "action",
-    scope: "session",
+    scope: "turn",
     label: agent.name,
     description: agent.description,
     branchKind: "custom_action",
@@ -377,8 +382,8 @@ function actionFromAgent(agent: LearningAgentMeta): ActionAgent {
       title: agent.name,
       description: agent.description,
       entry: "derive",
-      timing: "User clicks",
-      reads: "Current conversation · authorized learning data",
+      timing: "User clicks on a completed message",
+      reads: "Conversation through selected message · authorized learning data",
       writes:
         "Derives a new conversation context and opens a new session (does not change counts / keys / settings)",
       canDisable: true,

@@ -108,6 +108,10 @@ export interface ConversationCallbacks {
   onPersonaReplyStart?: (personaId: string) => void;
   onPersonaReplyDelta?: (personaId: string, delta: string) => void;
   onPersonaReplyComplete?: (personaId: string, reply: string) => void;
+  /** A non-primary persona failed after the primary reply was already kept. */
+  onPersonaReplyError?: (personaId: string, error: unknown) => void;
+  /** An optional observer failed without invalidating the main reply. */
+  onCapabilityError?: (agentId: string, error: unknown) => void;
 }
 
 // Shared context for both conversation kinds. All DB queries are resolved in the orchestrator and passed in; agents only read, never query.
@@ -213,7 +217,8 @@ export interface Observer {
 }
 
 // action (conversation.action hook): user-click-triggered conversation actions (branch, swap roles, adjust difficulty, etc.).
-// scope="session" affects the entire conversation (rendered in the action bar); "turn" affects a specific turn (rendered on that turn's buttons).
+// scope="session" is retained for compatibility with imported/legacy actions;
+// first-party and editor-created actions are message-scoped and render on that turn.
 // Most actions are just "code creates a branch + injects modifiers"; run returns the new conversation id to navigate to.
 export type ActionScope = "session" | "turn";
 
@@ -244,7 +249,7 @@ export interface ActionAgent {
   card?: AgentCard;
   /** Conversation derivation actions create a pending conversation first, then generate context on that page. */
   deriveContext?: (ctx: DerivationContext) => Promise<NewConversationContext>;
-  /** Legacy/non-derivation actions, e.g. turning a conversation into a lesson. */
+  /** Deterministic/non-derivation actions, e.g. copying a message branch or creating a lesson. */
   run?: (ctx: ActionContext) => Promise<ActionResult>;
 }
 

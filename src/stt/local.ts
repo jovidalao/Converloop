@@ -1,4 +1,5 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { recordAiServiceFailure } from "../lib/ai-service-log";
 
 // Local STT (parakeet = NVIDIA Parakeet TDT 0.6B V3, qwen3 = Qwen3-ASR 0.6B int8).
 // The model runs in Rust via sherpa-onnx; the frontend only:
@@ -101,6 +102,7 @@ export async function startLocalCapture(
 
   return {
     async stop() {
+      const startedAt = Date.now();
       const sampleRate = ctx.sampleRate;
       teardown();
       const pcm = new Uint8Array(totalBytes);
@@ -109,11 +111,20 @@ export async function startLocalCapture(
         pcm.set(new Uint8Array(chunk), offset);
         offset += chunk.byteLength;
       }
-      return invoke<string>("stt_transcribe_local", {
-        engine,
-        pcmS16leB64: bytesToBase64(pcm),
-        sampleRate,
-      });
+      try {
+        return await invoke<string>("stt_transcribe_local", {
+          engine,
+          pcmS16leB64: bytesToBase64(pcm),
+          sampleRate,
+        });
+      } catch (error) {
+        recordAiServiceFailure({
+          kind: `stt.local.${engine}`,
+          error,
+          startedAt,
+        });
+        throw error;
+      }
     },
     cancel() {
       teardown();

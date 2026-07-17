@@ -1,3 +1,4 @@
+import { recordAiServiceFailure } from "../lib/ai-service-log";
 import { logDebug, logError } from "../lib/log";
 import type { GenerateOptions, ModelProvider } from "./types";
 
@@ -81,6 +82,11 @@ export const loggingPlugin: ProviderPlugin = {
     const ms = Date.now() - ctx.startTime;
     const msg = error instanceof Error ? error.message : String(error);
     logError(`llm:${ctx.label}`, `failed after ${ms}ms: ${msg}`);
+    recordAiServiceFailure({
+      kind: `llm.${ctx.label}`,
+      error,
+      startedAt: ctx.startTime,
+    });
   },
 };
 

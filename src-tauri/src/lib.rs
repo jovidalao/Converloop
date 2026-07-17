@@ -153,6 +153,10 @@ const ADD_LEARNING_AGENT_PACKAGE_META_JSON: &str =
 // normal turns keep it NULL and render user_input.
 const ADD_TURN_DISPLAY_TEXT: &str = "ALTER TABLE turn ADD COLUMN display_text TEXT;";
 
+// History copied into an edit-created branch remains visible context, but is
+// marked so learning statistics and profile maintenance do not count it twice.
+const ADD_TURN_COPIED_FROM: &str = "ALTER TABLE turn ADD COLUMN copied_from_turn_id TEXT;";
+
 // Conversation context loading (loadChatHistory / getTurnsAfterId) filters by
 // conversation_id and sorts by time. Without an index, every load scans the whole
 // turn table and slows the hot path once turns reach the thousands.
@@ -736,6 +740,12 @@ pub fn run() {
             version: 51,
             description: "backfill_persona_chat",
             sql: BACKFILL_PERSONA_CHAT,
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 52,
+            description: "add_turn_copied_from",
+            sql: ADD_TURN_COPIED_FROM,
             kind: MigrationKind::Up,
         },
     ];

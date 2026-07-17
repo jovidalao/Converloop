@@ -15,6 +15,7 @@ import {
 } from "react";
 import { type TFunction, useTranslation } from "@/i18n";
 import { emitAppEvent, onAppEvent } from "@/lib/app-events";
+import { type DisplayError, describeError } from "@/lib/error-display";
 import { cn } from "@/lib/utils";
 import { getReviewDueList, type ReviewItem } from "../db/mastery";
 import {
@@ -25,7 +26,7 @@ import {
 } from "../db/memory-proposals";
 import type { MemoryProposal } from "../db/schema";
 import type { ChatTurn } from "../db/turns";
-import { explainMasteryPoint, MissingApiKeyError } from "../orchestrator";
+import { explainMasteryPoint } from "../orchestrator";
 import {
   type CoachFocus,
   type CoachRecall,
@@ -33,6 +34,7 @@ import {
 } from "./coach-focus";
 import { Markdown } from "./Markdown";
 import type { MainView } from "./Sidebar";
+import { AiErrorNotice } from "./ui/ai-error-notice";
 import { Button } from "./ui/button";
 import { Spinner } from "./ui/spinner";
 
@@ -152,7 +154,7 @@ function PointLesson({
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [text, setText] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<DisplayError | null>(null);
 
   const generate = useCallback(() => {
     setLoading(true);
@@ -163,17 +165,9 @@ function PointLesson({
       acc += d;
       setText(acc);
     })
-      .catch((e) =>
-        setError(
-          e instanceof MissingApiKeyError
-            ? e.message
-            : e instanceof Error
-              ? e.message
-              : String(e),
-        ),
-      )
+      .catch((e) => setError(describeError(e, t)))
       .finally(() => setLoading(false));
-  }, [conversationId, label, type, evidence]);
+  }, [conversationId, label, type, evidence, t]);
 
   const toggle = () => {
     if (loading) return;
@@ -207,7 +201,12 @@ function PointLesson({
               {t("coach.lesson.loading")}
             </span>
           ) : error ? (
-            <p className="m-0 text-ui-caption text-destructive">{error}</p>
+            <AiErrorNotice
+              error={error}
+              onRetry={generate}
+              retrying={loading}
+              compact
+            />
           ) : (
             <>
               <Markdown className="text-ui-body leading-relaxed">

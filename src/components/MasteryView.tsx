@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { type Locale, useTranslation } from "@/i18n";
+import { type DisplayError, describeError } from "@/lib/error-display";
 import {
   deleteMasteryItem,
   getAllMastery,
@@ -22,9 +23,10 @@ import {
   updateMasteryItem,
 } from "../db/mastery";
 import type { MasteryEvent, MasteryItem } from "../db/schema";
-import { explainMasteryPoint, MissingApiKeyError } from "../orchestrator";
+import { explainMasteryPoint } from "../orchestrator";
 import { useConfirm } from "./confirm";
 import { Markdown } from "./Markdown";
+import { AiErrorNotice } from "./ui/ai-error-notice";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Spinner } from "./ui/spinner";
@@ -173,7 +175,7 @@ function MasteryRow({
   const [lessonOpen, setLessonOpen] = useState(false);
   const [lessonLoading, setLessonLoading] = useState(false);
   const [lessonText, setLessonText] = useState("");
-  const [lessonError, setLessonError] = useState<string | null>(null);
+  const [lessonError, setLessonError] = useState<DisplayError | null>(null);
 
   const generateLesson = useCallback(() => {
     setLessonLoading(true);
@@ -192,17 +194,9 @@ function MasteryRow({
         setLessonText(acc);
       },
     )
-      .catch((e) =>
-        setLessonError(
-          e instanceof MissingApiKeyError
-            ? e.message
-            : e instanceof Error
-              ? e.message
-              : String(e),
-        ),
-      )
+      .catch((e) => setLessonError(describeError(e, t)))
       .finally(() => setLessonLoading(false));
-  }, [item.label, item.type, item.example]);
+  }, [item.label, item.type, item.example, t]);
 
   const toggleLesson = useCallback(() => {
     if (lessonLoading) return;
@@ -423,9 +417,12 @@ function MasteryRow({
               {t("coach.lesson.loading")}
             </span>
           ) : lessonError ? (
-            <p className="m-0 text-ui-caption text-destructive">
-              {lessonError}
-            </p>
+            <AiErrorNotice
+              error={lessonError}
+              onRetry={generateLesson}
+              retrying={lessonLoading}
+              compact
+            />
           ) : (
             <>
               <Markdown className="text-ui-body leading-relaxed">

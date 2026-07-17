@@ -339,7 +339,7 @@ export async function runTurn(
   });
   void tutorMemoryContext.catch(() => {});
   // Reuse the turnId generated during optimistic rendering on the frontend (if provided): gives the UI bubble and the persisted DB row the same id,
-  // so "start from here" (truncate by id) and "regenerate" (locate by id) can target this turn even before a refresh.
+  // so message editing (truncate by id) and "regenerate" (locate by id) can target this turn even before a refresh.
   const id = turnId ?? crypto.randomUUID();
   // Both observers and logs are attached to this turn; observers wait for turnPersisted before writing back, to avoid writing to a row not yet in the DB.
   let resolvePersisted!: (value: string) => void;
@@ -907,6 +907,7 @@ export async function regenerateReply(
     onPersonaReplyStart?: (personaId: string) => void;
     onPersonaReplyDelta?: (personaId: string, delta: string) => void;
     onPersonaReplyComplete?: (personaId: string, reply: string) => void;
+    onPersonaReplyError?: (personaId: string, error: unknown) => void;
   },
 ): Promise<string> {
   const conv = await getConversation(conversationId);

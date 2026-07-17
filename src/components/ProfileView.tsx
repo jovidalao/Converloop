@@ -403,7 +403,7 @@ function ProfileActions({
       </div>
       {status && (
         <p
-          className={`mt-3 break-words text-ui-body ${
+          className={`mt-3 max-h-32 overflow-auto whitespace-pre-wrap break-words text-ui-body [overflow-wrap:anywhere] ${
             status.startsWith("✓") ? "text-primary" : "text-warning"
           }`}
         >

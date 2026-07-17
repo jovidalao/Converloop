@@ -72,9 +72,9 @@ full correction, natural alternative, and explanation readable without opening t
   <img src="docs/readme-assets/conversation-coach-placeholder.svg" alt="Inline correction and Coach feedback screenshot placeholder" width="92%">
 </p>
 
-### Practice with people, not blank chatbots
+### Practice with conversation partners, not blank chatbots
 
-Choose a persistent persona for an ordinary conversation or bring 2–4 people into a group chat. Personas keep separate relationship memories and voices, while sharing the same learner profile and mastery evidence so teaching stays consistent.
+Choose a persistent conversation partner for an ordinary conversation or bring 2–4 partners into a group chat. Partners keep separate relationship memories and voices, while sharing the same learner profile and mastery evidence so teaching stays consistent.
 
 ### Turn weak spots into the next activity
 
@@ -96,8 +96,8 @@ shows how a conversation becomes future practice.
 
 | | |
 |---|---|
-| **Talk and get corrected**<br>Streaming replies, inline corrections, natural rewrites, grammar notes, expression-gap teaching, conversation branching, and difficulty or scene changes. | **Build durable learning memory**<br>Evidence timelines, due review, known-item scaffolding, editable learner profiles, stats, and confirmed natural-language data edits. |
-| **Practice with voice and people**<br>Custom personas, group chat, per-persona voices, speech input, read-aloud, listening playlists, and dictation review. | **Train with a purpose**<br>Scenario practice, weak-item quick drills, focused lessons, learning projects, custom Markdown drills, reports, and import/export packages. |
+| **Talk and get corrected**<br>Streaming replies, inline corrections, natural rewrites, grammar notes, expression-gap teaching, and message-level conversation branching. | **Build durable learning memory**<br>Evidence timelines, due review, known-item scaffolding, editable learner profiles, stats, and confirmed natural-language data edits. |
+| **Practice with voice and people**<br>Custom conversation partners, group chat, per-partner voices, speech input, read-aloud, listening playlists, and dictation review. | **Train with a purpose**<br>Scenario practice, weak-item quick drills, focused lessons, learning projects, custom Markdown drills, reports, and import/export packages. |
 | **Choose your own models**<br>OpenAI-compatible endpoints, Anthropic, Gemini, Claude and ChatGPT subscription sign-in paths, plus cloud or local speech options. | **Shape the tutor**<br>Enable or extend built-in capabilities, then create observers, conversation actions, and reply transformers with auditable runs and guarded memory writes. |
 
 <details>
@@ -107,13 +107,13 @@ shows how a conversation becomes future practice.
 
 - Parallel streaming conversation and two-stage correction, so visible feedback does not wait for memory bookkeeping.
 - Structured feedback with the corrected sentence, a more natural alternative, error span, native-language explanation, severity, and stable mastery key.
-- Multi-conversation sidebar with pinning, date groups, automatic titles, rolling summaries, context hints, `/btw`, branching, role swaps, and scene controls.
+- Multi-conversation sidebar with pinning, date groups, automatic titles, rolling summaries, context hints, `/btw`, and message-level branching/editing.
 
-### Personas and group chat
+### Conversation partners and group chat
 
-- Editable built-in personas plus user-created personas with persistent identity, voice, and relationship memory.
+- Editable built-in partners plus user-created partners with persistent identity, voice, and relationship memory.
 - Named 2–4 member group conversations with `@Name` routing, a primary speaker, optional second perspective, mute, and leave controls.
-- Shared learning memory across personas; isolated relationship memory and conversation identity per persona.
+- Shared learning memory across partners; isolated relationship memory and conversation identity per partner.
 
 ### Learning memory and review
 

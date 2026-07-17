@@ -449,8 +449,12 @@ export async function runPersonaTurn(
         });
         cb.onPersonaReplyComplete?.(personaId, reply);
       },
-      onSecondaryError: (error) =>
-        logError("persona-turn", "Secondary persona reply failed", error),
+      onSecondaryError: (error) => {
+        logError("persona-turn", "Secondary persona reply failed", error);
+        if (route.secondaryId) {
+          cb.onPersonaReplyError?.(route.secondaryId, error);
+        }
+      },
     },
   ).catch((error) => {
     rejectPersisted(error);

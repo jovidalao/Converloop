@@ -17,7 +17,6 @@ import {
   ScrollTextIcon,
   SettingsIcon,
   SlidersHorizontalIcon,
-  SparklesIcon,
   SquarePenIcon,
   SquareSlashIcon,
   TargetIcon,
@@ -28,27 +27,20 @@ import {
   ZapIcon,
 } from "lucide-react";
 import {
-  type MouseEvent as ReactMouseEvent,
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
-  useEffect,
   useState,
 } from "react";
 import { type Locale, staticT, useTranslation } from "@/i18n";
 import { actionAriaKeyshortcuts, actionShortcutLabel } from "@/lib/app-actions";
 import { type ConversationMeta, conversationType } from "../db/conversations";
-import { getActions, isAgentEnabled } from "../runtime";
 import { useConfirm } from "./confirm";
-import { conversationActionDisplay } from "./conversation-action-display";
 import { EntityRow } from "./EntityRow";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "./ui/dropdown-menu";
 
@@ -147,7 +139,6 @@ interface SidebarProps {
   view: MainView;
   onSelect: (id: string) => void;
   onNewChat: () => void;
-  onDeriveConversation: (conversationId: string, actionId: string) => void;
   onRename: (id: string, title: string) => void;
   onDelete: (id: string) => void;
   onTogglePin: (id: string, pinned: boolean) => void;
@@ -169,7 +160,6 @@ export function Sidebar({
   view,
   onSelect,
   onNewChat,
-  onDeriveConversation,
   onRename,
   onDelete,
   onTogglePin,
@@ -185,47 +175,6 @@ export function Sidebar({
   const { t } = useTranslation();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
-  const [conversationMenu, setConversationMenu] = useState<{
-    conv: ConversationMeta;
-    x: number;
-    y: number;
-  } | null>(null);
-
-  const derivationActions = getActions("session").filter((a) =>
-    isAgentEnabled(a.id),
-  );
-
-  useEffect(() => {
-    if (!conversationMenu) return;
-    function close() {
-      setConversationMenu(null);
-    }
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") close();
-    }
-    window.addEventListener("click", close);
-    window.addEventListener("contextmenu", close);
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("click", close);
-      window.removeEventListener("contextmenu", close);
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [conversationMenu]);
-
-  // Right-click: open the derivation menu at the cursor (rename/delete stay on
-  // the inline buttons, so they're not duplicated here).
-  function openConversationMenu(e: ReactMouseEvent, c: ConversationMeta) {
-    if (c.kind !== "practice" || derivationActions.length === 0) return;
-    e.preventDefault();
-    e.stopPropagation();
-    setConversationMenu({
-      conv: c,
-      x: Math.max(8, Math.min(e.clientX, window.innerWidth - 276)),
-      y: Math.max(8, Math.min(e.clientY, window.innerHeight - 320)),
-    });
-  }
-
   function startEdit(c: ConversationMeta) {
     setEditingId(c.id);
     setDraft(c.title);
@@ -397,7 +346,6 @@ export function Sidebar({
                         icon={conversationTypeIcon(c)}
                         title={c.title}
                         onSelect={() => onSelect(c.id)}
-                        onContextMenu={(e) => openConversationMenu(e, c)}
                         onDoubleClick={() => startEdit(c)}
                         actions={
                           <DropdownMenu>
@@ -431,45 +379,6 @@ export function Sidebar({
                                 <PencilIcon className="size-3.5" />
                                 {t("common.rename")}
                               </DropdownMenuItem>
-                              {c.kind === "practice" &&
-                                derivationActions.length > 0 && (
-                                  <DropdownMenuSub>
-                                    <DropdownMenuSubTrigger>
-                                      <SparklesIcon className="size-3.5" />
-                                      {t("sidebar.deriveNewConversation")}
-                                    </DropdownMenuSubTrigger>
-                                    <DropdownMenuSubContent className="max-h-80 overflow-y-auto">
-                                      {derivationActions.map((action) => {
-                                        const display =
-                                          conversationActionDisplay(action, t);
-                                        return (
-                                          <DropdownMenuItem
-                                            key={action.id}
-                                            className="items-start"
-                                            onSelect={() =>
-                                              onDeriveConversation(
-                                                c.id,
-                                                action.id,
-                                              )
-                                            }
-                                          >
-                                            <SparklesIcon className="mt-0.5 size-3.5 text-primary" />
-                                            <span className="min-w-0 flex-1">
-                                              <span className="block truncate font-medium">
-                                                {display.label}
-                                              </span>
-                                              {display.description && (
-                                                <span className="block truncate text-ui-caption text-ui-muted">
-                                                  {display.description}
-                                                </span>
-                                              )}
-                                            </span>
-                                          </DropdownMenuItem>
-                                        );
-                                      })}
-                                    </DropdownMenuSubContent>
-                                  </DropdownMenuSub>
-                                )}
                               <DropdownMenuSeparator />
                               <DropdownMenuItem
                                 className="text-destructive focus:bg-destructive/10 focus:text-destructive"
@@ -540,11 +449,6 @@ export function Sidebar({
                 "settings-general",
                 <SlidersHorizontalIcon className="size-4" />,
                 t("sidebar.general"),
-              )}
-              {renderSettingsItem(
-                "settings-customize",
-                <SparklesIcon className="size-4" />,
-                t("sidebar.customization"),
               )}
               {renderSettingsItem(
                 "settings-personas",
@@ -624,53 +528,6 @@ export function Sidebar({
         onPointerDown={startResize}
         title={t("sidebar.resizeTooltip")}
       />
-
-      {conversationMenu && (
-        <div
-          className="fixed z-[100] flex min-w-64 flex-col overflow-hidden rounded-md border bg-popover p-1 text-popover-foreground shadow-minimal"
-          style={{
-            left: conversationMenu.x,
-            top: conversationMenu.y,
-            maxHeight: `${Math.min(420, Math.max(160, window.innerHeight - conversationMenu.y - 16))}px`,
-          }}
-          role="menu"
-          onContextMenu={(e) => e.preventDefault()}
-        >
-          <div className="flex shrink-0 items-center gap-2 px-2 py-1.5 text-ui-caption font-medium text-ui-muted">
-            <SparklesIcon size={13} />
-            {t("sidebar.deriveMenuTitle")}
-          </div>
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            {derivationActions.map((action) => {
-              const display = conversationActionDisplay(action, t);
-              return (
-                <button
-                  key={action.id}
-                  type="button"
-                  role="menuitem"
-                  className="flex w-full items-start gap-2.5 rounded-sm px-2 py-1.5 text-left text-ui-body outline-none hover:bg-accent hover:text-accent-foreground"
-                  onClick={() => {
-                    onDeriveConversation(conversationMenu.conv.id, action.id);
-                    setConversationMenu(null);
-                  }}
-                >
-                  <SparklesIcon className="mt-0.5 size-3.5 shrink-0 text-primary" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium">
-                      {display.label}
-                    </span>
-                    {display.description && (
-                      <span className="block truncate text-ui-caption text-ui-muted">
-                        {display.description}
-                      </span>
-                    )}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
     </aside>
   );
 }

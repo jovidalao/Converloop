@@ -1,6 +1,7 @@
 import { SparklesIcon } from "lucide-react";
 
 import { useTranslation } from "@/i18n";
+import type { DisplayError } from "@/lib/error-display";
 import { PracticeStats } from "./PracticeStats";
 import { type ProviderKind, ProviderStatus } from "./ProviderStatus";
 import { TopicStartScreen } from "./TopicStartScreen";
@@ -13,6 +14,7 @@ import { TopicStartScreen } from "./TopicStartScreen";
 export function NewChatStartScreen({
   topics,
   refreshing,
+  error,
   busy,
   onPick,
   onRefresh,
@@ -22,6 +24,7 @@ export function NewChatStartScreen({
   topics: string[] | null;
   /** A fresh recommendation fetch is in flight — show the loading skeletons while there are no chips. */
   refreshing: boolean;
+  error?: DisplayError | null;
   busy: boolean;
   onPick: (topic: string) => void;
   onRefresh: () => void;
@@ -56,6 +59,7 @@ export function NewChatStartScreen({
       refreshLabel={t("newChat.refresh")}
       topics={topics}
       refreshing={refreshing}
+      error={error}
       busy={busy}
       onPick={onPick}
       onRefresh={onRefresh}

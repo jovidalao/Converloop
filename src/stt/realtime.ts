@@ -1,4 +1,5 @@
 import { loadConfig } from "../config";
+import { recordAiServiceFailure } from "../lib/ai-service-log";
 import {
   getSttApiKey,
   languageHintsFor,
@@ -41,6 +42,7 @@ export async function startSonioxStream(handlers: {
   /** Capture-time failure; the session has already cleaned itself up. */
   onError: (error: Error) => void;
 }): Promise<StreamingSession> {
+  const startedAt = Date.now();
   const sttConfig = loadSttConfig();
   const apiKey = await getSttApiKey("soniox");
   if (!apiKey) throw new MissingSttApiKeyError();
@@ -117,6 +119,7 @@ export async function startSonioxStream(handlers: {
   // promise so callers do not hang.
   const fail = (error: Error) => {
     if (settled) return;
+    recordAiServiceFailure({ kind: "stt.soniox", error, startedAt });
     const reject = finishReject;
     finishResolve = null;
     finishReject = null;

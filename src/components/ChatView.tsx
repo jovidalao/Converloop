@@ -30,6 +30,7 @@ import {
   useConfig,
 } from "../config";
 import {
+  forkConversationBeforeTurn,
   getConversation,
   getConversationModelOverride,
   type NewConversationContext,
@@ -78,6 +79,7 @@ import {
   useKeybindings,
 } from "../lib/app-actions";
 import { onAppEvent } from "../lib/app-events";
+import { editMessagePosition } from "../lib/conversation-edit";
 import { type DisplayError, describeError } from "../lib/error-display";
 import { estimatePromptTokens } from "../lib/tokens";
 import { getTokens } from "../oauth/store";
@@ -108,6 +110,7 @@ import { stopSpeech } from "../tts/playback";
 import { speakText } from "../tts/speak";
 import { createReplySpeaker, speakAndPlayText } from "../tts/stream";
 import { AnnotationIsland } from "./AnnotationIsland";
+import { EditMessageDialog } from "./chat/edit-message-dialog";
 import {
   CURRENT_MODEL_VALUE,
   MODEL_PROVIDERS,
@@ -142,6 +145,7 @@ import {
 import { ReviewDrillStartScreen } from "./ReviewDrillStartScreen";
 import { SlashBodyHint, SlashMenu } from "./SlashMenu";
 import { ThinkingIndicator } from "./TurnActivity";
+import { AiErrorNotice } from "./ui/ai-error-notice";
 import { Button } from "./ui/button";
 import {
   Select,
@@ -170,6 +174,9 @@ interface ChatViewProps {
   mode?: "practice" | "learning_agent";
   conversationTitle?: string;
   initialDraftPersonaIds?: string[];
+  /** One-shot composer value supplied when editing an earlier turn in a new conversation. */
+  initialInput?: string;
+  onInitialInputConsumed?: () => void;
   /** Fires after a new turn is persisted (title may have changed, sidebar needs refresh). */
   onActivity?: () => void;
   /** Called after the first turn of a draft conversation is persisted; creates the real conversation row. */
@@ -196,7 +203,7 @@ interface ChatViewProps {
   /** Reports all turns to the coach panel; re-reported when analysis arrives (read-only, doesn't affect this component's logic). */
   onTurnsChange?: (turns: ChatTurn[]) => void;
   /** Called when a conversation action creates a branch; App switches to the new conversation. */
-  onNavigateConversation?: (id: string) => void;
+  onNavigateConversation?: (id: string, initialInput?: string) => void;
   onStartNewPersonaConversation?: (personaId: string) => void;
   /** Opens the slash-command settings page (the "Customize commands…" footer in the slash menu). */
   onOpenCommandSettings?: () => void;
@@ -233,6 +240,8 @@ export function ChatView({
   mode = "practice",
   conversationTitle,
   initialDraftPersonaIds,
+  initialInput,
+  onInitialInputConsumed,
   onActivity,
   onCreateDraftConversation,
   onCreateDrillDraft,
@@ -257,8 +266,10 @@ export function ChatView({
     initialDraftPersonaIds ?? [],
   );
   const [draftGroupTitle, setDraftGroupTitle] = useState("");
-  const [input, setInput] = useState("");
-  const [inputCursor, setInputCursor] = useState(0);
+  const [input, setInput] = useState(initialInput ?? "");
+  const [inputCursor, setInputCursor] = useState(
+    () => initialInput?.length ?? 0,
+  );
   const [mentionSelected, setMentionSelected] = useState(0);
   const [mentionDismissedInput, setMentionDismissedInput] = useState<
     string | null
@@ -277,8 +288,14 @@ export function ChatView({
   // button. Only the practice send path is abortable — AI-initiated openings
   // (lesson/derived/drill kickoffs) are short and leave this false.
   const [stoppable, setStoppable] = useState(false);
+  const [voiceInputBusy, setVoiceInputBusy] = useState(false);
   const abortControllerRef = useRef<AbortController | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
+  const [editChoice, setEditChoice] = useState<{
+    turnId: string;
+    text: string;
+    newerTurnCount: number;
+  } | null>(null);
   const [derivationPreparing, setDerivationPreparing] = useState(false);
   // Derived conversation context (shown in the collapsible header); null for regular conversations.
   const [derivedBanner, setDerivedBanner] = useState<{
@@ -312,6 +329,9 @@ export function ChatView({
   const [drillTopics, setDrillTopics] = useState<string[] | null>(null);
   // True while a fresh recommendation fetch is in flight — drives the loading skeletons while there are no chips.
   const [drillTopicsRefreshing, setDrillTopicsRefreshing] = useState(false);
+  const [drillTopicsError, setDrillTopicsError] = useState<DisplayError | null>(
+    null,
+  );
   // Bumped by the regenerate button to re-run the recommendation fetch.
   const [drillReloadTick, setDrillReloadTick] = useState(0);
   // Topics on screen when regenerate was clicked — passed to the next fetch as "avoid these" so it returns a different set.
@@ -320,6 +340,8 @@ export function ChatView({
   // the Rapid Q&A topic state. Picking a chip lets the AI open the chat on that topic.
   const [newChatTopics, setNewChatTopics] = useState<string[] | null>(null);
   const [newChatTopicsRefreshing, setNewChatTopicsRefreshing] = useState(false);
+  const [newChatTopicsError, setNewChatTopicsError] =
+    useState<DisplayError | null>(null);
   const [newChatReloadTick, setNewChatReloadTick] = useState(0);
   const newChatAvoidRef = useRef<string[]>([]);
   const [regeneratingId, setRegeneratingId] = useState<string | null>(null);
@@ -412,6 +434,19 @@ export function ChatView({
   const confirm = useConfirm();
   const learningMode = mode === "learning_agent";
 
+  // App owns only the cross-conversation handoff. Once mounted, the composer
+  // owns the value so revisiting this conversation cannot resurrect a stale draft.
+  useEffect(() => {
+    if (initialInput === undefined) return;
+    onInitialInputConsumed?.();
+    requestAnimationFrame(() => {
+      const composer = inputRef.current;
+      if (!composer) return;
+      composer.focus();
+      composer.setSelectionRange(initialInput.length, initialInput.length);
+    });
+  }, [initialInput, onInitialInputConsumed]);
+
   const showError = useCallback((message: string) => {
     setError({ summary: message });
   }, []);
@@ -419,6 +454,32 @@ export function ChatView({
   const showUnknownError = useCallback(
     (e: unknown) => {
       setError(describeError(e, t));
+    },
+    [t],
+  );
+
+  const showPersonaReplyError = useCallback(
+    (e: unknown) => {
+      const described = describeError(e, t);
+      setError({
+        summary: t("errors.secondaryReplyFailed", {
+          reason: described.summary,
+        }),
+        detail: described.detail,
+      });
+    },
+    [t],
+  );
+
+  const showCapabilityError = useCallback(
+    (e: unknown) => {
+      const described = describeError(e, t);
+      setError({
+        summary: t("errors.optionalCapabilityFailed", {
+          reason: described.summary,
+        }),
+        detail: described.detail,
+      });
     },
     [t],
   );
@@ -898,6 +959,7 @@ export function ChatView({
     if (!drillDraftWantsTopics) {
       setDrillTopics(null);
       setDrillTopicsRefreshing(false);
+      setDrillTopicsError(null);
       return;
     }
     const useScenarioRecommender = drillDraftId === BUILTIN_DRILL_IDS.quickfire;
@@ -912,6 +974,7 @@ export function ChatView({
     // tick 0 = initial open; > 0 = a manual regenerate, where we want a clearly different set.
     const regenerate = drillReloadTick > 0;
     setDrillTopicsRefreshing(true);
+    setDrillTopicsError(null);
     // On regenerate, clear the chips so the centered spinner shows and the new set is unmistakable.
     if (regenerate) setDrillTopics(null);
     void (async () => {
@@ -930,14 +993,25 @@ export function ChatView({
         }
       }
       const avoid = regenerate ? drillAvoidRef.current : [];
-      const result = useScenarioRecommender
-        ? await recommendQuickfireTopics({ avoid })
-        : await recommendConversationTopics({ avoid, drill: guidedDrill });
-      if (cancelled) return;
-      if (result.length > 0) setDrillTopics(result);
-      // Nothing available (no provider / error and no cache): stop the skeletons.
-      else setDrillTopics((cur) => cur ?? []);
-      setDrillTopicsRefreshing(false);
+      try {
+        const result = useScenarioRecommender
+          ? await recommendQuickfireTopics({ avoid, throwOnError: true })
+          : await recommendConversationTopics({
+              avoid,
+              drill: guidedDrill,
+              throwOnError: true,
+            });
+        if (cancelled) return;
+        if (result.length > 0) setDrillTopics(result);
+        else setDrillTopics((cur) => cur ?? []);
+      } catch (error) {
+        if (!cancelled) {
+          setDrillTopics((current) => current ?? []);
+          setDrillTopicsError(describeError(error, t));
+        }
+      } finally {
+        if (!cancelled) setDrillTopicsRefreshing(false);
+      }
     })();
     return () => {
       cancelled = true;
@@ -951,11 +1025,13 @@ export function ChatView({
     if (!newChatDraftActive) {
       setNewChatTopics(null);
       setNewChatTopicsRefreshing(false);
+      setNewChatTopicsError(null);
       return;
     }
     let cancelled = false;
     const regenerate = newChatReloadTick > 0;
     setNewChatTopicsRefreshing(true);
+    setNewChatTopicsError(null);
     if (regenerate) setNewChatTopics(null);
     void (async () => {
       if (!regenerate) {
@@ -968,16 +1044,27 @@ export function ChatView({
         }
       }
       const avoid = regenerate ? newChatAvoidRef.current : [];
-      const result = await recommendConversationTopics({ avoid });
-      if (cancelled) return;
-      if (result.length > 0) setNewChatTopics(result);
-      else setNewChatTopics((cur) => cur ?? []);
-      setNewChatTopicsRefreshing(false);
+      try {
+        const result = await recommendConversationTopics({
+          avoid,
+          throwOnError: true,
+        });
+        if (cancelled) return;
+        if (result.length > 0) setNewChatTopics(result);
+        else setNewChatTopics((cur) => cur ?? []);
+      } catch (error) {
+        if (!cancelled) {
+          setNewChatTopics((current) => current ?? []);
+          setNewChatTopicsError(describeError(error, t));
+        }
+      } finally {
+        if (!cancelled) setNewChatTopicsRefreshing(false);
+      }
     })();
     return () => {
       cancelled = true;
     };
-  }, [newChatDraftActive, newChatReloadTick]);
+  }, [newChatDraftActive, newChatReloadTick, t]);
 
   // All turns are reported to the coach panel. Turns are patched (new object) when analysis arrives, so re-reporting is automatic.
   useEffect(() => {
@@ -1031,11 +1118,16 @@ export function ChatView({
     hintRegeneratingRef.current = true;
     setHintRegenerating(true);
     const turnGen = turnGenRef.current;
-    void generateInputHintsForConversation(conversationId)
+    void generateInputHintsForConversation(conversationId, {
+      throwOnError: true,
+    })
       .then((hints) => {
         if (turnGenRef.current === turnGen && hints.length > 0) {
           setInputHints(hints);
         }
+      })
+      .catch((error) => {
+        if (turnGenRef.current === turnGen) showUnknownError(error);
       })
       .finally(() => {
         hintRegeneratingRef.current = false;
@@ -1476,6 +1568,9 @@ export function ChatView({
             if (speech && personaSpeaker)
               void personaSpeaker.finish(speech, reply);
           },
+          onPersonaReplyError: (_personaId, error) => {
+            if (turnGenRef.current === turnGen) showPersonaReplyError(error);
+          },
           onContext: (tokens) => {
             if (turnGenRef.current === turnGen) setLastPromptTokens(tokens);
           },
@@ -1750,6 +1845,9 @@ export function ChatView({
               personaAutoSpeakDone = personaSpeaker.finish(speech, reply);
             }
           },
+          onPersonaReplyError: (_personaId, error) => {
+            if (turnGenRef.current === turnGen) showPersonaReplyError(error);
+          },
           onContext: (tokens) => {
             if (turnGenRef.current === turnGen) setLastPromptTokens(tokens);
           },
@@ -1762,6 +1860,9 @@ export function ChatView({
               analysisDiagnostic: opts?.diagnostic ?? null,
             });
             speakNatural(a);
+          },
+          onCapabilityError: (_agentId, error) => {
+            if (turnGenRef.current === turnGen) showCapabilityError(error);
           },
           // Progressive fast-correction partials: show the diff the moment the corrected
           // sentence is available, before the full quick/memory passes finish. Display-only
@@ -1854,35 +1955,89 @@ export function ChatView({
     abortControllerRef.current?.abort();
   }
 
-  // "Edit from here": after confirmation, discard this turn and all following turns,
-  // and put the original text back into the input for re-editing.
-  // Only the conversation is deleted — already-recorded learning memory (mastery/profile) is preserved.
-  async function editFromHere(turnId: string) {
-    // Truncating while grading is in flight would discard the result (observer's onAnalysis writing back to a deleted turn becomes a no-op).
-    if (replyBusy || turns.some((turn) => turn.analysisPending)) return;
-    const target = turns.find((turn) => turn.id === turnId);
-    if (!target) return;
-    const ok = await confirm({
-      title: t("chat.editFromHereTitle"),
-      description: t("chat.editFromHereDesc"),
-      confirmText: t("chat.editFromHereConfirm"),
-      cancelText: t("common.cancel"),
-    });
-    if (!ok) return;
-    stopSpeech();
-    turnGenRef.current++; // invalidate any in-flight turn callbacks; they must not write back to a deleted turn
-    await truncateConversationFrom(conversationId, turnId);
-    setTurns((prev) => {
-      const idx = prev.findIndex((t) => t.id === turnId);
-      return idx < 0 ? prev : prev.slice(0, idx);
-    });
+  async function editInCurrentConversation(turnId: string, text: string) {
+    setEditChoice(null);
+    setActionBusy(true);
     setError(null);
     setRetry(null);
-    // For prompt macros, restore the verbatim command (displayText), not the expanded prompt stored in userText.
-    setInput(target.displayText ?? target.userText);
-    inputRef.current?.focus();
-    await touchConversation(conversationId);
-    onActivity?.();
+    try {
+      stopSpeech();
+      turnGenRef.current++; // stale callbacks must not write into deleted turns
+      await truncateConversationFrom(conversationId, turnId);
+      setTurns((previous) => {
+        const index = previous.findIndex((turn) => turn.id === turnId);
+        return index < 0 ? previous : previous.slice(0, index);
+      });
+      setInput(text);
+      setInputCursor(text.length);
+      requestAnimationFrame(() => {
+        const composer = inputRef.current;
+        if (!composer) return;
+        composer.focus();
+        composer.setSelectionRange(text.length, text.length);
+      });
+      onActivity?.();
+    } catch (error) {
+      showUnknownError(error);
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  async function editInNewConversation(turnId: string, text: string) {
+    setEditChoice(null);
+    setActionBusy(true);
+    setError(null);
+    setRetry(null);
+    try {
+      stopSpeech();
+      const id = await forkConversationBeforeTurn(conversationId, turnId);
+      onActivity?.();
+      onNavigateConversation?.(id, text);
+    } catch (error) {
+      showUnknownError(error);
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  // Latest user-authored exchange is replaced immediately. Earlier exchanges
+  // require an explicit non-destructive/new vs destructive/current choice.
+  async function editFromHere(turnId: string) {
+    if (
+      replyBusy ||
+      actionBusy ||
+      derivationPreparing ||
+      composingReply ||
+      voiceInputBusy ||
+      turns.some((turn) => turn.analysisPending)
+    )
+      return;
+    const target = turns.find((turn) => turn.id === turnId);
+    if (!target) return;
+    const position = editMessagePosition(turns, turnId);
+    if (position === "unavailable") return;
+    // Prompt macros restore the verbatim command, not the expanded agent prompt.
+    const text = target.displayText ?? target.userText;
+    if (position === "latest") {
+      if (input.trim() && input !== text) {
+        const replaceDraft = await confirm({
+          title: t("chat.editReplaceDraftTitle"),
+          description: t("chat.editReplaceDraftDesc"),
+          confirmText: t("chat.editReplaceDraftConfirm"),
+          cancelText: t("common.cancel"),
+        });
+        if (!replaceDraft) return;
+      }
+      await editInCurrentConversation(turnId, text);
+      return;
+    }
+    const index = turns.findIndex((turn) => turn.id === turnId);
+    setEditChoice({
+      turnId,
+      text,
+      newerTurnCount: Math.max(0, turns.length - index - 1),
+    });
   }
 
   // Regenerate the latest reply: overwrite that turn's bubble in-place via streaming; restore original text on failure. Corrections remain unchanged.
@@ -1974,6 +2129,9 @@ export function ChatView({
             ),
           );
         },
+        onPersonaReplyError: (_personaId, error) => {
+          if (turnGenRef.current === turnGen) showPersonaReplyError(error);
+        },
       });
       await touchConversation(conversationId);
       onActivity?.();
@@ -1993,17 +2151,26 @@ export function ChatView({
     }
   }
 
-  // Conversation action: creates a pending derived conversation and navigates to it;
-  // the new page generates context and auto-starts. The original conversation is unchanged (non-destructive, unlike editFromHere which truncates).
+  // Contextual conversation actions may open a focused lesson or an
+  // agent-derived conversation. They never modify the source conversation.
   async function runConversationAction(
     actionId: string,
     sourceTurnId?: string,
   ) {
-    if (actionBusy || replyBusy) return;
+    if (actionBusy || replyBusy || voiceInputBusy) return;
     setActionBusy(true);
-    setError(null);
-    setRetry(null);
     try {
+      if (input.trim()) {
+        const discardDraft = await confirm({
+          title: t("chat.actionDiscardDraftTitle"),
+          description: t("chat.actionDiscardDraftDesc"),
+          confirmText: t("chat.actionDiscardDraftConfirm"),
+          cancelText: t("common.cancel"),
+        });
+        if (!discardDraft) return;
+      }
+      setError(null);
+      setRetry(null);
       const result = await beginAction(actionId, {
         conversationId,
         sourceTurnId,
@@ -2044,7 +2211,9 @@ export function ChatView({
     setError(null);
     const turnGen = turnGenRef.current;
     try {
-      const hints = await generateInputHintsForConversation(conversationId);
+      const hints = await generateInputHintsForConversation(conversationId, {
+        throwOnError: true,
+      });
       if (turnGenRef.current !== turnGen) return; // a new turn started while generating
       const opener = hints[0] ? splitHintParts(hints[0]).opener : "";
       if (opener) {
@@ -2273,6 +2442,13 @@ export function ChatView({
 
   // "Edit from here" truncates the conversation and discards in-flight analysis — disabled until all grading completes.
   const analyzing = turns.some((turn) => turn.analysisPending);
+  const structuralActionsBusy =
+    analyzing ||
+    replyBusy ||
+    actionBusy ||
+    derivationPreparing ||
+    composingReply ||
+    voiceInputBusy;
 
   // Active option badges above the input area: shows at a glance the learning context for this turn
   // (mode + derivation settings). Drill conversations badge the drill's localized name.
@@ -2409,6 +2585,7 @@ export function ChatView({
                   drill={drillDraft}
                   topics={drillTopics}
                   refreshing={drillTopicsRefreshing}
+                  error={drillTopicsError}
                   busy={replyBusy}
                   onPickTopic={(topic) =>
                     void startDrillDraft({ setup: topic })
@@ -2437,6 +2614,7 @@ export function ChatView({
               <NewChatStartScreen
                 topics={newChatTopics}
                 refreshing={newChatTopicsRefreshing}
+                error={newChatTopicsError}
                 busy={replyBusy}
                 onPick={(topic) => void startTopicDraft(topic)}
                 onRefresh={() => {
@@ -2465,7 +2643,7 @@ export function ChatView({
                   variant={practiceVariant}
                   allowedActions={drillDef?.turnActions}
                   onLayoutChange={requestLayoutScroll}
-                  editDisabled={analyzing || replyBusy}
+                  editDisabled={structuralActionsBusy}
                   onEditFrom={() => void editFromHere(turn.id)}
                   onRedo={
                     !learningMode && !isSayDrill
@@ -2649,36 +2827,12 @@ export function ChatView({
         )}
       </div>
       {error && (
-        <div
-          className="mx-4 flex items-center gap-3 rounded-md bg-destructive/15 px-3 py-2 text-ui-body text-destructive"
-          role="alert"
-        >
-          <div className="min-w-0 flex-1">
-            {error.summary}
-            {error.detail && (
-              <details className="mt-1 text-ui-caption text-destructive/80">
-                <summary className="cursor-pointer">
-                  {t("common.details")}
-                </summary>
-                <pre className="mt-1 max-h-28 overflow-auto whitespace-pre-wrap rounded bg-background/60 p-2 font-mono text-ui-caption leading-snug">
-                  {error.detail}
-                </pre>
-              </details>
-            )}
-          </div>
-          {retry && !replyBusy && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-7 shrink-0 gap-1.5"
-              onClick={() => retry.run()}
-            >
-              <RefreshCwIcon size={14} />
-              {t("common.retry")}
-            </Button>
-          )}
-        </div>
+        <AiErrorNotice
+          error={error}
+          className="mx-4"
+          onRetry={retry && !replyBusy ? () => retry.run() : undefined}
+          retrying={replyBusy}
+        />
       )}
       {learningMode && !compact && (
         <LessonSessionReview
@@ -3149,6 +3303,7 @@ export function ChatView({
                     requestAnimationFrame(() => inputRef.current?.focus());
                   }}
                   onError={showError}
+                  onBusyChange={setVoiceInputBusy}
                 />
                 {replyBusy && stoppable ? (
                   <Button
@@ -3188,6 +3343,20 @@ export function ChatView({
           </div>
         </div>
       </div>
+      <EditMessageDialog
+        open={editChoice !== null}
+        newerTurnCount={editChoice?.newerTurnCount ?? 0}
+        replacesDraft={!!input.trim()}
+        onCancel={() => setEditChoice(null)}
+        onNewConversation={() => {
+          if (editChoice)
+            void editInNewConversation(editChoice.turnId, editChoice.text);
+        }}
+        onCurrentConversation={() => {
+          if (editChoice)
+            void editInCurrentConversation(editChoice.turnId, editChoice.text);
+        }}
+      />
     </div>
   );
 }

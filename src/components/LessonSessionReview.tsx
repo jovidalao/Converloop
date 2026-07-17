@@ -2,12 +2,14 @@ import { CheckCircle2Icon, ListChecksIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { useTranslation } from "@/i18n";
+import type { DisplayError } from "@/lib/error-display";
 import { describeError } from "@/lib/error-display";
 import {
   applyLessonSessionMasteryPreview,
   type LessonMasteryPreview,
   previewLessonSessionMastery,
 } from "../orchestrator";
+import { AiErrorNotice } from "./ui/ai-error-notice";
 import { Button } from "./ui/button";
 import { Spinner } from "./ui/spinner";
 
@@ -28,7 +30,7 @@ export function LessonSessionReview({
   const [applying, setApplying] = useState(false);
   const [preview, setPreview] = useState<LessonMasteryPreview | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<DisplayError | null>(null);
 
   if (!visible) return null;
 
@@ -43,7 +45,7 @@ export function LessonSessionReview({
       if (result.signals.length === 0) setMessage(result.summary);
       else setPreview(result);
     } catch (e) {
-      setError(describeError(e, t).summary);
+      setError(describeError(e, t));
     } finally {
       setBusy(false);
     }
@@ -65,7 +67,7 @@ export function LessonSessionReview({
       );
       setPreview(null);
     } catch (e) {
-      setError(describeError(e, t).summary);
+      setError(describeError(e, t));
     } finally {
       setApplying(false);
     }
@@ -98,13 +100,13 @@ export function LessonSessionReview({
             </span>
           )}
           {error && (
-            <span
-              className="min-w-0 flex-1 truncate text-ui-caption text-destructive"
-              role="alert"
-              title={error}
-            >
-              {error}
-            </span>
+            <AiErrorNotice
+              error={error}
+              onRetry={() => void run()}
+              retrying={busy}
+              compact
+              className="min-w-0 flex-1"
+            />
           )}
         </div>
       )}

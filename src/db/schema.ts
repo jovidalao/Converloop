@@ -249,7 +249,14 @@ export const agentJob = sqliteTable("agent_job", {
   outputJson: text("output_json"),
   error: text("error"),
   source: text("source", {
-    enum: ["task_agent", "maintainer", "summary", "manual", "conversation"],
+    enum: [
+      "task_agent",
+      "maintainer",
+      "summary",
+      "manual",
+      "conversation",
+      "ai_service",
+    ],
   }).notNull(),
   // The turn associated with a hot-path agent run log entry (migration v22). NULL for background jobs.
   turnId: text("turn_id"),
@@ -315,6 +322,9 @@ export const turn = sqliteTable("turn", {
   // Prompt-macro turns (/topic, /learn, /surprise): the verbatim command text shown in the bubble; user_input holds the
   // expanded English prompt fed to the agent and kept in context. NULL for normal turns (the bubble shows user_input). Migration v34.
   displayText: text("display_text"),
+  // Non-null only for history copied into an edit-created branch. Copied turns
+  // remain visible context but must not count as fresh learning evidence.
+  copiedFromTurnId: text("copied_from_turn_id"),
 });
 
 export type Turn = typeof turn.$inferSelect;

@@ -142,6 +142,79 @@ import {
 import { Switch } from "./ui/switch";
 import { Textarea } from "./ui/textarea";
 
+const SETTINGS_CONTROL_STYLES = [
+  "[&_[data-slot=input]]:rounded-lg",
+  "[&_[data-slot=input]]:border-0",
+  "[&_[data-slot=input]]:bg-muted/20",
+  "[&_[data-slot=input]]:shadow-none",
+  "[&_[data-slot=input]:hover]:bg-muted/25",
+  "[&_[data-slot=input]:focus-visible]:border-transparent",
+  "[&_[data-slot=input]:focus-visible]:bg-muted/30",
+  "[&_[data-slot=input]:focus-visible]:ring-0",
+  "[&_[data-slot=textarea]]:rounded-xl",
+  "[&_[data-slot=textarea]]:border-0",
+  "[&_[data-slot=textarea]]:bg-muted/20",
+  "[&_[data-slot=textarea]]:shadow-none",
+  "[&_[data-slot=textarea]:hover]:bg-muted/25",
+  "[&_[data-slot=textarea]:focus-visible]:border-transparent",
+  "[&_[data-slot=textarea]:focus-visible]:bg-muted/30",
+  "[&_[data-slot=textarea]:focus-visible]:ring-0",
+  "[&_[data-slot=select-trigger][data-variant=default]]:border-0",
+  "[&_[data-slot=select-trigger][data-variant=default]]:bg-muted/20",
+  "[&_[data-slot=select-trigger][data-variant=default]]:shadow-none",
+  "[&_[data-slot=select-trigger][data-variant=default]:hover]:bg-muted/30",
+  "[&_[data-slot=select-trigger][data-variant=default]:focus-visible]:border-transparent",
+  "[&_[data-slot=select-trigger][data-variant=default]:focus-visible]:ring-0",
+].join(" ");
+
+function SettingsPageHeader({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="space-y-2 pb-1">
+      <h2 className="mt-0 text-ui-title font-semibold tracking-tight">
+        {title}
+      </h2>
+      <p className="m-0 max-w-3xl text-ui-body leading-relaxed text-ui-muted">
+        {description}
+      </p>
+      {children}
+    </div>
+  );
+}
+
+function SettingsGroupHeader({
+  title,
+  description,
+  action,
+}: {
+  title: string;
+  description?: string;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="flex items-start justify-between gap-4">
+      <div className="min-w-0 space-y-1">
+        <h3 className="m-0 text-ui-meta font-semibold uppercase tracking-wider text-ui-muted">
+          {title}
+        </h3>
+        {description && (
+          <p className="m-0 max-w-2xl text-ui-caption leading-relaxed text-ui-muted">
+            {description}
+          </p>
+        )}
+      </div>
+      {action}
+    </div>
+  );
+}
+
 // A form field: label + control. Inside a row, flex-1 makes fields share width.
 function Field({
   label,
@@ -170,7 +243,7 @@ function ToggleField({
   label: string;
 }) {
   return (
-    <div className="flex items-center justify-between gap-4 border-b border-border/70 py-3 last:border-0">
+    <div className="flex items-center justify-between gap-4 border-b border-border/45 py-3.5 last:border-0">
       <span className="text-ui-body">{label}</span>
       <Switch
         checked={checked}
@@ -191,7 +264,7 @@ function PreferenceRow({
   children: ReactNode;
 }) {
   return (
-    <div className="flex items-start justify-between gap-5 border-b border-border/70 py-3 last:border-0">
+    <div className="flex items-start justify-between gap-5 border-b border-border/45 py-3.5 last:border-0">
       <div className="min-w-0 space-y-1">
         <div className="text-ui-body font-medium">{title}</div>
         {description && (
@@ -213,7 +286,7 @@ function SettingRow({
   children: ReactNode;
 }) {
   return (
-    <div className="flex items-center justify-between gap-4 border-b border-border/70 py-3 last:border-0">
+    <div className="flex items-center justify-between gap-4 border-b border-border/45 py-3.5 last:border-0">
       <span className="shrink-0 text-ui-body">{label}</span>
       <div className="min-w-0">{children}</div>
     </div>
@@ -230,7 +303,7 @@ function ProviderActionStrip({
   children: ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-2.5 border-t border-border/60 pt-4 sm:flex-row sm:items-center sm:justify-between">
+    <div className="flex flex-col gap-2.5 pt-1 sm:flex-row sm:items-center sm:justify-between">
       {(title || description) && (
         <div className="min-w-0 space-y-0.5">
           {title && <div className="text-ui-body font-medium">{title}</div>}
@@ -248,7 +321,7 @@ function ProviderActionStrip({
 
 function ProviderButtonGroup({ children }: { children: ReactNode }) {
   return (
-    <div className="inline-flex items-center gap-0.5 rounded-md bg-secondary/60 p-0.5 shadow-minimal-flat">
+    <div className="inline-flex items-center gap-0.5 rounded-lg bg-muted/30 p-0.5">
       {children}
     </div>
   );
@@ -351,14 +424,11 @@ function SttSettings({ targetLanguage }: { targetLanguage: string }) {
   const openAiHasKey = !!keyStatus.openai;
 
   return (
-    <section className="space-y-6">
-      <div className="space-y-2 border-b border-border/70 pb-5">
-        <h2 className="mt-0 text-ui-title font-semibold tracking-tight">
-          {t("settings.stt.title")}
-        </h2>
-        <p className="max-w-2xl text-ui-body leading-relaxed text-ui-muted">
-          {t("settings.stt.description")}
-        </p>
+    <section className="space-y-8">
+      <SettingsPageHeader
+        title={t("settings.stt.title")}
+        description={t("settings.stt.description")}
+      >
         <div className="flex flex-wrap items-center gap-3">
           {!cfg.sttProvider && (
             <p className="m-0 text-ui-caption leading-snug text-ui-muted">
@@ -368,15 +438,16 @@ function SttSettings({ targetLanguage }: { targetLanguage: string }) {
           {cfg.sttProvider && (
             <Button
               type="button"
-              variant="secondary"
+              variant="ghost"
               size="sm"
+              className="px-0 text-ui-muted hover:bg-transparent hover:text-foreground"
               onClick={() => update("sttProvider", null)}
             >
               {t("settings.stt.disableVoiceInput")}
             </Button>
           )}
         </div>
-      </div>
+      </SettingsPageHeader>
 
       {cfg.sttProvider &&
         !sttSupportsLanguage(cfg.sttProvider, targetLanguage) && (
@@ -385,13 +456,11 @@ function SttSettings({ targetLanguage }: { targetLanguage: string }) {
           </p>
         )}
 
-      <div className="space-y-2">
-        <h3 className="text-ui-meta font-semibold uppercase tracking-wide text-ui-muted">
-          {t("settings.stt.onlineGroup")}
-        </h3>
-        <p className="m-0 text-ui-caption leading-snug text-ui-muted">
-          {t("settings.stt.onlineGroupHint")}
-        </p>
+      <div className="space-y-3">
+        <SettingsGroupHeader
+          title={t("settings.stt.onlineGroup")}
+          description={t("settings.stt.onlineGroupHint")}
+        />
         <div className="flex flex-col">
           <ProviderCard
             title={t("settings.stt.sonioxTitle")}
@@ -552,13 +621,11 @@ function SttSettings({ targetLanguage }: { targetLanguage: string }) {
         </div>
       </div>
 
-      <div className="space-y-2">
-        <h3 className="text-ui-meta font-semibold uppercase tracking-wide text-ui-muted">
-          {t("settings.stt.localGroup")}
-        </h3>
-        <p className="m-0 text-ui-caption leading-snug text-ui-muted">
-          {t("settings.stt.localGroupHint")}
-        </p>
+      <div className="space-y-3">
+        <SettingsGroupHeader
+          title={t("settings.stt.localGroup")}
+          description={t("settings.stt.localGroupHint")}
+        />
         <div className="flex flex-col">
           <ProviderCard
             title={t("settings.stt.parakeetTitle")}
@@ -783,42 +850,45 @@ function BackupSection() {
   }
 
   return (
-    <div>
-      <SettingRow label={t("settings.backup.exportLabel")}>
-        <Button
-          variant="secondary"
-          disabled={busy !== null}
-          onClick={() => void handleExport()}
-        >
-          {busy === "export"
-            ? t("settings.backup.exporting")
-            : t("settings.backup.exportButton")}
-        </Button>
-      </SettingRow>
-      <SettingRow label={t("settings.backup.importLabel")}>
-        <Button
-          variant="secondary"
-          disabled={busy !== null}
-          onClick={() => fileRef.current?.click()}
-        >
-          {busy === "import"
-            ? t("settings.backup.importing")
-            : t("settings.backup.importButton")}
-        </Button>
-      </SettingRow>
-      <input
-        ref={fileRef}
-        type="file"
-        accept="application/json,.json"
-        className="hidden"
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          if (file) void handleImportFile(file);
-        }}
+    <div className="space-y-3">
+      <SettingsGroupHeader
+        title={t("settings.backup.title")}
+        description={t("settings.backup.note")}
       />
-      <p className="mt-2 text-ui-caption leading-snug text-ui-muted">
-        {t("settings.backup.note")}
-      </p>
+      <div>
+        <SettingRow label={t("settings.backup.exportLabel")}>
+          <Button
+            variant="ghost"
+            disabled={busy !== null}
+            onClick={() => void handleExport()}
+          >
+            {busy === "export"
+              ? t("settings.backup.exporting")
+              : t("settings.backup.exportButton")}
+          </Button>
+        </SettingRow>
+        <SettingRow label={t("settings.backup.importLabel")}>
+          <Button
+            variant="ghost"
+            disabled={busy !== null}
+            onClick={() => fileRef.current?.click()}
+          >
+            {busy === "import"
+              ? t("settings.backup.importing")
+              : t("settings.backup.importButton")}
+          </Button>
+        </SettingRow>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="application/json,.json"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) void handleImportFile(file);
+          }}
+        />
+      </div>
       {status && (
         <p className="mt-2 break-all text-ui-body text-primary">{status}</p>
       )}
@@ -989,12 +1059,11 @@ export function levelsForLanguage(
 const CUSTOM_MODEL_VALUE = "__custom_model__";
 export type SettingsSection =
   | "general"
-  | "personas"
+  | "conversation"
   | "llm"
   | "stt"
   | "tts"
-  | "commands"
-  | "customize";
+  | "commands";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const LLM_TEST_TIMEOUT_MS = 20_000;
@@ -1076,7 +1145,7 @@ function ProviderCard({
 }) {
   const { t } = useTranslation();
   return (
-    <div className="border-b border-border/50 last:border-0">
+    <div className="border-b border-border/45 last:border-0">
       <div className="flex items-center gap-3">
         <button
           type="button"
@@ -1105,9 +1174,9 @@ function ProviderCard({
           </span>
         ) : (
           <Button
-            variant="outline"
+            variant="ghost"
             size="sm"
-            className="h-7 shrink-0 px-2.5 text-ui-caption"
+            className="h-7 shrink-0 px-2.5 text-ui-caption text-primary hover:bg-primary/8 hover:text-primary"
             onClick={onActivate}
           >
             {t("settings.card.use")}
@@ -1129,7 +1198,11 @@ function ProviderCard({
         </button>
       </div>
 
-      {expanded && <div className="space-y-5 pt-1 pb-6">{children}</div>}
+      {expanded && (
+        <div className="mb-5 space-y-5 rounded-xl bg-muted/12 p-4">
+          {children}
+        </div>
+      )}
     </div>
   );
 }
@@ -1186,10 +1259,10 @@ function AccentSelect() {
             title={label}
             onClick={() => setAccent(a.value)}
             className={cn(
-              "group flex h-8 items-center justify-center rounded-full outline-none transition-[background-color,border-color,box-shadow,padding,width]",
+              "group flex h-8 items-center justify-center rounded-full outline-none transition-[background-color,box-shadow,padding,width] focus-visible:ring-1 focus-visible:ring-ring",
               active
-                ? "gap-1.5 border-2 border-[#0a84ff] bg-accent/45 px-1.5 pr-2.5 shadow-[inset_0_0_0_1px_var(--background)]"
-                : "w-8 border-2 border-transparent hover:bg-accent/50 focus-visible:border-ring",
+                ? "gap-1.5 bg-accent/70 px-1.5 pr-2.5"
+                : "w-8 hover:bg-accent/50",
             )}
           >
             <span
@@ -1267,7 +1340,7 @@ function MacroRow({
   children: ReactNode;
 }) {
   return (
-    <div className="border-b border-border/50 last:border-0">
+    <div className="border-b border-border/45 last:border-0">
       <div className="flex items-center gap-2">
         <button
           type="button"
@@ -1294,7 +1367,11 @@ function MacroRow({
         </button>
         {trailing}
       </div>
-      {expanded && <div className="space-y-4 pt-1 pb-6">{children}</div>}
+      {expanded && (
+        <div className="mb-5 space-y-4 rounded-xl bg-muted/12 p-4">
+          {children}
+        </div>
+      )}
     </div>
   );
 }
@@ -1416,35 +1493,31 @@ function CommandsSettings() {
   }
 
   return (
-    <section className="space-y-7">
-      <div className="space-y-2 border-b border-border/70 pb-5">
-        <h2 className="mt-0 text-ui-title font-semibold tracking-tight">
-          {t("settings.commands.title")}
-        </h2>
-        <p className="max-w-2xl text-ui-body leading-relaxed text-ui-muted">
-          {t("settings.commands.description")}
-        </p>
-      </div>
+    <section className="space-y-9">
+      <SettingsPageHeader
+        title={t("settings.commands.title")}
+        description={t("settings.commands.description")}
+      />
 
-      <p className="max-w-2xl text-ui-body leading-relaxed text-ui-muted">
+      <p className="m-0 max-w-2xl rounded-xl bg-muted/15 px-4 py-3 text-ui-caption leading-relaxed text-ui-muted">
         {t("settings.commands.inputTokenHint")}
       </p>
 
-      <div className="space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="text-ui-meta font-semibold uppercase tracking-wide text-ui-muted">
-            {t("settings.commands.customHeading")}
-          </h3>
-          <Button
-            variant="secondary"
-            size="sm"
-            className="gap-1.5"
-            onClick={addCustom}
-          >
-            <PlusIcon className="size-4" />
-            {t("settings.commands.add")}
-          </Button>
-        </div>
+      <div className="space-y-3">
+        <SettingsGroupHeader
+          title={t("settings.commands.customHeading")}
+          action={
+            <Button
+              variant="ghost"
+              size="sm"
+              className="gap-1.5 text-primary hover:bg-primary/8 hover:text-primary"
+              onClick={addCustom}
+            >
+              <PlusIcon className="size-4" />
+              {t("settings.commands.add")}
+            </Button>
+          }
+        />
         {custom.length === 0 && (
           <p className="text-ui-body text-ui-muted">
             {t("settings.commands.customEmpty")}
@@ -1528,10 +1601,8 @@ function CommandsSettings() {
         </div>
       </div>
 
-      <div className="space-y-2">
-        <h3 className="text-ui-meta font-semibold uppercase tracking-wide text-ui-muted">
-          {t("settings.commands.builtinHeading")}
-        </h3>
+      <div className="space-y-3">
+        <SettingsGroupHeader title={t("settings.commands.builtinHeading")} />
         <div className="flex flex-col">
           {BUILTIN_PROMPT_MACROS.map((def) => {
             const f = builtinForm[def.name];
@@ -1594,9 +1665,9 @@ function CommandsSettings() {
   );
 }
 
-// Self-contained host for the free-form AI-customization panel, surfaced in
-// Settings (the same panel also lives in the Profile page). Loads the profile
-// MD, edits only its "AI preferences" section, and persists on blur / smart-apply.
+// Self-contained host for the shared AI-preferences panel inside Conversation
+// settings (the same panel also lives in the Profile page). Loads the profile MD,
+// edits only its "AI preferences" section, and persists on blur / smart-apply.
 function AiCustomizeSettings({
   onOpenView,
 }: {
@@ -1706,6 +1777,33 @@ function AiCustomizeSettings({
       >
         {t("settings.customize.toCapabilities")}
       </button>
+    </section>
+  );
+}
+
+function ConversationSettings({
+  onOpenView,
+}: {
+  onOpenView?: (view: MainView) => void;
+}) {
+  const { t } = useTranslation();
+
+  return (
+    <section className="space-y-12">
+      <div className="space-y-2 pb-1">
+        <h2 className="mt-0 text-ui-title font-semibold tracking-tight">
+          {t("settings.conversation.title")}
+        </h2>
+        <p className="m-0 max-w-3xl text-ui-body leading-relaxed text-ui-muted">
+          {t("settings.conversation.description")}
+        </p>
+      </div>
+
+      <div>
+        <AiCustomizeSettings onOpenView={onOpenView} />
+      </div>
+
+      <PersonaAgentsSettings embedded />
     </section>
   );
 }
@@ -2280,115 +2378,126 @@ export function SettingsView({
 
   return (
     <div className="flex h-full max-w-5xl flex-col overflow-y-auto px-6 pt-14 pb-6">
-      <div className="w-full">
+      <div
+        className={cn(
+          "w-full",
+          section !== "conversation" && SETTINGS_CONTROL_STYLES,
+        )}
+      >
         {section === "general" && (
-          <section className="space-y-7">
-            <div className="space-y-2 border-b border-border/70 pb-5">
-              <h2 className="mt-0 text-ui-title font-semibold tracking-tight">
-                {t("settings.general.title")}
-              </h2>
-              <p className="max-w-2xl text-ui-body leading-relaxed text-ui-muted">
-                {t("settings.general.description")}
-              </p>
+          <section className="space-y-10">
+            <SettingsPageHeader
+              title={t("settings.general.title")}
+              description={t("settings.general.description")}
+            />
+
+            <div className="space-y-3">
+              <SettingsGroupHeader
+                title={t("settings.general.appearanceGroup")}
+              />
+              <div>
+                <SettingRow label={t("settings.general.interfaceLanguage")}>
+                  <LanguageSelect />
+                </SettingRow>
+                <SettingRow label={t("settings.general.theme")}>
+                  <ThemeToggle />
+                </SettingRow>
+                <SettingRow label={t("settings.general.accent")}>
+                  <AccentSelect />
+                </SettingRow>
+                {!isWindows() && <GlassToggle />}
+              </div>
             </div>
 
-            <div>
-              <SettingRow label={t("settings.general.interfaceLanguage")}>
-                <LanguageSelect />
-              </SettingRow>
-              <SettingRow label={t("settings.general.theme")}>
-                <ThemeToggle />
-              </SettingRow>
-              <SettingRow label={t("settings.general.accent")}>
-                <AccentSelect />
-              </SettingRow>
-              {!isWindows() && <GlassToggle />}
-            </div>
-
-            <div>
-              <SettingRow label={t("settings.general.nativeLanguage")}>
-                <Select
-                  value={cfg.nativeLanguage}
-                  onValueChange={(v) => update("nativeLanguage", v)}
-                >
-                  <SelectTrigger variant="ghost">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {NATIVE_LANGUAGES.map((l) => (
-                      <SelectItem key={l.value} value={l.value}>
-                        {biLabel(l.label, locale)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </SettingRow>
-              <SettingRow label={t("settings.general.targetLanguage")}>
-                <Select
-                  value={cfg.targetLanguage}
-                  onValueChange={setTargetLanguage}
-                >
-                  <SelectTrigger variant="ghost">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {TARGET_LANGUAGES.map((l) => (
-                      <SelectItem key={l.value} value={l.value}>
-                        {biLabel(l.label, locale)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </SettingRow>
-              <SettingRow label={t("settings.general.level")}>
-                <Select
-                  value={cfg.level}
-                  onValueChange={(v) => update("level", v)}
-                >
-                  <SelectTrigger variant="ghost">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {levelsForLanguage(cfg.targetLanguage).map((l) => (
-                      <SelectItem key={l.value} value={l.value}>
-                        {biLabel(l.label, locale)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </SettingRow>
-              <SettingRow label={t("settings.general.dailyGoal")}>
-                <Select
-                  value={String(cfg.dailyGoal)}
-                  onValueChange={(v) => update("dailyGoal", Number(v))}
-                >
-                  <SelectTrigger variant="ghost">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {[5, 10, 20, 30].map((n) => (
-                      <SelectItem key={n} value={String(n)}>
-                        {t("practiceStats.sentencesUnit", { n })}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </SettingRow>
-              <ToggleField
-                label={t("settings.general.autoBilingual")}
-                checked={cfg.autoBilingual}
-                onChange={(v) => update("autoBilingual", v)}
+            <div className="space-y-3">
+              <SettingsGroupHeader
+                title={t("settings.general.learningGroup")}
               />
-              <ToggleField
-                label={t("settings.general.actionLabels")}
-                checked={cfg.actionLabels}
-                onChange={(v) => update("actionLabels", v)}
-              />
-              <ToggleField
-                label={t("settings.general.inputHintsAuto")}
-                checked={cfg.inputHintsAuto}
-                onChange={(v) => update("inputHintsAuto", v)}
-              />
+              <div>
+                <SettingRow label={t("settings.general.nativeLanguage")}>
+                  <Select
+                    value={cfg.nativeLanguage}
+                    onValueChange={(v) => update("nativeLanguage", v)}
+                  >
+                    <SelectTrigger variant="ghost">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {NATIVE_LANGUAGES.map((l) => (
+                        <SelectItem key={l.value} value={l.value}>
+                          {biLabel(l.label, locale)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </SettingRow>
+                <SettingRow label={t("settings.general.targetLanguage")}>
+                  <Select
+                    value={cfg.targetLanguage}
+                    onValueChange={setTargetLanguage}
+                  >
+                    <SelectTrigger variant="ghost">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {TARGET_LANGUAGES.map((l) => (
+                        <SelectItem key={l.value} value={l.value}>
+                          {biLabel(l.label, locale)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </SettingRow>
+                <SettingRow label={t("settings.general.level")}>
+                  <Select
+                    value={cfg.level}
+                    onValueChange={(v) => update("level", v)}
+                  >
+                    <SelectTrigger variant="ghost">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {levelsForLanguage(cfg.targetLanguage).map((l) => (
+                        <SelectItem key={l.value} value={l.value}>
+                          {biLabel(l.label, locale)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </SettingRow>
+                <SettingRow label={t("settings.general.dailyGoal")}>
+                  <Select
+                    value={String(cfg.dailyGoal)}
+                    onValueChange={(v) => update("dailyGoal", Number(v))}
+                  >
+                    <SelectTrigger variant="ghost">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {[5, 10, 20, 30].map((n) => (
+                        <SelectItem key={n} value={String(n)}>
+                          {t("practiceStats.sentencesUnit", { n })}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </SettingRow>
+                <ToggleField
+                  label={t("settings.general.autoBilingual")}
+                  checked={cfg.autoBilingual}
+                  onChange={(v) => update("autoBilingual", v)}
+                />
+                <ToggleField
+                  label={t("settings.general.actionLabels")}
+                  checked={cfg.actionLabels}
+                  onChange={(v) => update("actionLabels", v)}
+                />
+                <ToggleField
+                  label={t("settings.general.inputHintsAuto")}
+                  checked={cfg.inputHintsAuto}
+                  onChange={(v) => update("inputHintsAuto", v)}
+                />
+              </div>
             </div>
 
             <BackupSection />
@@ -2397,18 +2506,16 @@ export function SettingsView({
           </section>
         )}
 
-        {section === "personas" && <PersonaAgentsSettings />}
+        {section === "conversation" && (
+          <ConversationSettings onOpenView={onOpenView} />
+        )}
 
         {section === "llm" && (
-          <section className="space-y-6">
-            <div className="space-y-2 border-b border-border/70 pb-5">
-              <h2 className="mt-0 text-ui-title font-semibold tracking-tight">
-                {t("settings.llm.title")}
-              </h2>
-              <p className="max-w-2xl text-ui-body leading-relaxed text-ui-muted">
-                {t("settings.llm.description")}
-              </p>
-            </div>
+          <section className="space-y-8">
+            <SettingsPageHeader
+              title={t("settings.llm.title")}
+              description={t("settings.llm.description")}
+            />
 
             <div className="flex flex-col">
               {PROVIDER_TYPES.map(renderLlmCard)}
@@ -2421,63 +2528,64 @@ export function SettingsView({
         )}
 
         {section === "tts" && (
-          <section className="space-y-6">
-            <div className="space-y-2 border-b border-border/70 pb-5">
-              <h2 className="mt-0 text-ui-title font-semibold tracking-tight">
-                {t("settings.tts.title")}
-              </h2>
-              <p className="max-w-2xl text-ui-body leading-relaxed text-ui-muted">
-                {t("settings.tts.description")}
-                {ttsCacheCount !== null &&
-                  t("settings.tts.cacheCount", { n: ttsCacheCount })}
-              </p>
-            </div>
+          <section className="space-y-8">
+            <SettingsPageHeader
+              title={t("settings.tts.title")}
+              description={`${t("settings.tts.description")}${
+                ttsCacheCount !== null
+                  ? t("settings.tts.cacheCount", { n: ttsCacheCount })
+                  : ""
+              }`}
+            />
 
-            <div className="border-y border-border/70">
-              <PreferenceRow
-                title={t("settings.tts.autoSpeak")}
-                description={t("settings.tts.autoSpeakHint")}
-              >
-                <Switch
-                  checked={ttsCfg.autoSpeak}
-                  onCheckedChange={(v) => updateTts("autoSpeak", v)}
-                  className="shrink-0"
-                />
-              </PreferenceRow>
-              <PreferenceRow
-                title={t("settings.tts.autoSpeakNatural")}
-                description={t("settings.tts.autoSpeakNaturalHint")}
-              >
-                <Switch
-                  checked={ttsCfg.autoSpeakNatural}
-                  onCheckedChange={(v) => updateTts("autoSpeakNatural", v)}
-                  className="shrink-0"
-                />
-              </PreferenceRow>
-              {ttsCfg.autoSpeak && ttsCfg.autoSpeakNatural && (
+            <div className="space-y-3">
+              <SettingsGroupHeader title={t("settings.tts.playbackGroup")} />
+              <div>
                 <PreferenceRow
-                  title={t("settings.tts.autoSpeakInterval")}
-                  description={t("settings.tts.autoSpeakIntervalHint")}
+                  title={t("settings.tts.autoSpeak")}
+                  description={t("settings.tts.autoSpeakHint")}
                 >
-                  <Input
-                    type="number"
-                    min={0}
-                    max={60}
-                    step={0.5}
-                    className="w-28 text-right"
-                    value={ttsCfg.autoSpeakIntervalSeconds}
-                    onChange={(e) => {
-                      const raw = e.target.value.trim();
-                      updateTts(
-                        "autoSpeakIntervalSeconds",
-                        normalizeAutoSpeakIntervalSeconds(
-                          raw ? Number(raw) : undefined,
-                        ),
-                      );
-                    }}
+                  <Switch
+                    checked={ttsCfg.autoSpeak}
+                    onCheckedChange={(v) => updateTts("autoSpeak", v)}
+                    className="shrink-0"
                   />
                 </PreferenceRow>
-              )}
+                <PreferenceRow
+                  title={t("settings.tts.autoSpeakNatural")}
+                  description={t("settings.tts.autoSpeakNaturalHint")}
+                >
+                  <Switch
+                    checked={ttsCfg.autoSpeakNatural}
+                    onCheckedChange={(v) => updateTts("autoSpeakNatural", v)}
+                    className="shrink-0"
+                  />
+                </PreferenceRow>
+                {ttsCfg.autoSpeak && ttsCfg.autoSpeakNatural && (
+                  <PreferenceRow
+                    title={t("settings.tts.autoSpeakInterval")}
+                    description={t("settings.tts.autoSpeakIntervalHint")}
+                  >
+                    <Input
+                      type="number"
+                      min={0}
+                      max={60}
+                      step={0.5}
+                      className="w-28 text-right"
+                      value={ttsCfg.autoSpeakIntervalSeconds}
+                      onChange={(e) => {
+                        const raw = e.target.value.trim();
+                        updateTts(
+                          "autoSpeakIntervalSeconds",
+                          normalizeAutoSpeakIntervalSeconds(
+                            raw ? Number(raw) : undefined,
+                          ),
+                        );
+                      }}
+                    />
+                  </PreferenceRow>
+                )}
+              </div>
             </div>
 
             {!ttsSupportsLanguage(ttsCfg.ttsProvider, cfg.targetLanguage) && (
@@ -2486,185 +2594,188 @@ export function SettingsView({
               </p>
             )}
 
-            <div className="flex flex-col">
-              <ProviderCard
-                title={t("settings.tts.mimoTitle")}
-                statusText={
-                  hasTtsKey
-                    ? t("settings.llm.statusKeySaved")
-                    : t("settings.llm.statusKeyUnset")
-                }
-                configured={hasTtsKey}
-                active={ttsCfg.ttsProvider === "mimo"}
-                expanded={expandedTts === "mimo"}
-                onToggle={() =>
-                  setExpandedTts((prev) => (prev === "mimo" ? null : "mimo"))
-                }
-                onActivate={() => updateTts("ttsProvider", "mimo")}
-              >
-                <Field
-                  label={t("settings.tts.mimoApiKeyLabel", {
-                    state: hasTtsKey
-                      ? t("settings.llm.apiKeyStateSaved")
-                      : t("settings.llm.apiKeyStateUnset"),
-                  })}
+            <div className="space-y-3">
+              <SettingsGroupHeader title={t("settings.tts.providersGroup")} />
+              <div className="flex flex-col">
+                <ProviderCard
+                  title={t("settings.tts.mimoTitle")}
+                  statusText={
+                    hasTtsKey
+                      ? t("settings.llm.statusKeySaved")
+                      : t("settings.llm.statusKeyUnset")
+                  }
+                  configured={hasTtsKey}
+                  active={ttsCfg.ttsProvider === "mimo"}
+                  expanded={expandedTts === "mimo"}
+                  onToggle={() =>
+                    setExpandedTts((prev) => (prev === "mimo" ? null : "mimo"))
+                  }
+                  onActivate={() => updateTts("ttsProvider", "mimo")}
                 >
-                  <div className="flex flex-wrap items-end gap-2">
-                    <Input
-                      type="password"
-                      className="flex-1"
-                      value={ttsKeyInput}
-                      onChange={(e) => setTtsKeyInput(e.target.value)}
-                      placeholder={
-                        hasTtsKey
-                          ? "••••••••"
-                          : t("settings.tts.mimoKeyPlaceholder")
-                      }
-                    />
-                    <Button
-                      onClick={() => void saveTtsKey()}
-                      disabled={!ttsKeyInput.trim()}
-                    >
-                      {t("settings.tts.saveKey")}
-                    </Button>
-                    {hasTtsKey && (
+                  <Field
+                    label={t("settings.tts.mimoApiKeyLabel", {
+                      state: hasTtsKey
+                        ? t("settings.llm.apiKeyStateSaved")
+                        : t("settings.llm.apiKeyStateUnset"),
+                    })}
+                  >
+                    <div className="flex flex-wrap items-end gap-2">
+                      <Input
+                        type="password"
+                        className="flex-1"
+                        value={ttsKeyInput}
+                        onChange={(e) => setTtsKeyInput(e.target.value)}
+                        placeholder={
+                          hasTtsKey
+                            ? "••••••••"
+                            : t("settings.tts.mimoKeyPlaceholder")
+                        }
+                      />
                       <Button
-                        variant="secondary"
-                        onClick={() => void clearTtsKey()}
+                        onClick={() => void saveTtsKey()}
+                        disabled={!ttsKeyInput.trim()}
                       >
-                        {t("settings.tts.clear")}
+                        {t("settings.tts.saveKey")}
                       </Button>
-                    )}
+                      {hasTtsKey && (
+                        <Button
+                          variant="secondary"
+                          onClick={() => void clearTtsKey()}
+                        >
+                          {t("settings.tts.clear")}
+                        </Button>
+                      )}
+                    </div>
+                  </Field>
+
+                  <Field label={t("settings.tts.stylePrompt")}>
+                    <Textarea
+                      className="min-h-18 resize-y leading-snug"
+                      value={ttsCfg.stylePrompt}
+                      onChange={(e) => updateTts("stylePrompt", e.target.value)}
+                      rows={3}
+                      placeholder={t("settings.tts.stylePromptPlaceholder")}
+                    />
+                  </Field>
+
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label={t("settings.tts.voice")}>
+                      <Select
+                        value={ttsCfg.voice}
+                        onValueChange={(v) => updateTts("voice", v)}
+                      >
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {MIMO_VOICES.map((v) => (
+                            <SelectItem key={v.id} value={v.id}>
+                              {v.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </Field>
+                    <Field label={t("settings.tts.model")}>
+                      <Input
+                        value={ttsCfg.model}
+                        onChange={(e) => updateTts("model", e.target.value)}
+                      />
+                    </Field>
                   </div>
-                </Field>
 
-                <Field label={t("settings.tts.stylePrompt")}>
-                  <Textarea
-                    className="min-h-18 resize-y leading-snug"
-                    value={ttsCfg.stylePrompt}
-                    onChange={(e) => updateTts("stylePrompt", e.target.value)}
-                    rows={3}
-                    placeholder={t("settings.tts.stylePromptPlaceholder")}
-                  />
-                </Field>
-
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <Field label={t("settings.tts.voice")}>
-                    <Select
-                      value={ttsCfg.voice}
-                      onValueChange={(v) => updateTts("voice", v)}
-                    >
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {MIMO_VOICES.map((v) => (
-                          <SelectItem key={v.id} value={v.id}>
-                            {v.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </Field>
-                  <Field label={t("settings.tts.model")}>
+                  <Field label={t("settings.tts.baseUrl")}>
                     <Input
-                      value={ttsCfg.model}
-                      onChange={(e) => updateTts("model", e.target.value)}
+                      value={ttsCfg.baseUrl}
+                      onChange={(e) => updateTts("baseUrl", e.target.value)}
                     />
                   </Field>
-                </div>
 
-                <Field label={t("settings.tts.baseUrl")}>
-                  <Input
-                    value={ttsCfg.baseUrl}
-                    onChange={(e) => updateTts("baseUrl", e.target.value)}
-                  />
-                </Field>
+                  <Button
+                    variant="secondary"
+                    onClick={() => void testTts("mimo")}
+                    disabled={testingTts === "mimo"}
+                  >
+                    {testingTts === "mimo"
+                      ? t("settings.tts.testing")
+                      : t("settings.tts.testTts")}
+                  </Button>
+                  {ttsStatus?.provider === "mimo" && (
+                    <p className="mt-2 break-words text-ui-body text-primary">
+                      {ttsStatus.text}
+                    </p>
+                  )}
+                </ProviderCard>
 
-                <Button
-                  variant="secondary"
-                  onClick={() => void testTts("mimo")}
-                  disabled={testingTts === "mimo"}
+                <ProviderCard
+                  title={t("settings.tts.edgeTitle")}
+                  statusText={t("settings.tts.edgeStatus")}
+                  configured
+                  active={ttsCfg.ttsProvider === "edge"}
+                  expanded={expandedTts === "edge"}
+                  onToggle={() =>
+                    setExpandedTts((prev) => (prev === "edge" ? null : "edge"))
+                  }
+                  onActivate={() => updateTts("ttsProvider", "edge")}
                 >
-                  {testingTts === "mimo"
-                    ? t("settings.tts.testing")
-                    : t("settings.tts.testTts")}
-                </Button>
-                {ttsStatus?.provider === "mimo" && (
-                  <p className="mt-2 break-words text-ui-body text-primary">
-                    {ttsStatus.text}
+                  <p className="text-ui-body leading-relaxed text-ui-muted">
+                    {t("settings.tts.edgeDescription")}
                   </p>
-                )}
-              </ProviderCard>
+                  <div className="grid gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
+                    <Field label={t("settings.tts.voice")}>
+                      <Select
+                        value={ttsCfg.edgeVoice}
+                        onValueChange={(v) => updateTts("edgeVoice", v)}
+                      >
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {EDGE_VOICES.map((v) => (
+                            <SelectItem key={v.id} value={v.id}>
+                              {v.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </Field>
+                    <Field label={t("settings.tts.rate")}>
+                      <Input
+                        value={ttsCfg.edgeRate}
+                        onChange={(e) => updateTts("edgeRate", e.target.value)}
+                        placeholder="+0%"
+                      />
+                    </Field>
+                    <Field label={t("settings.tts.pitch")}>
+                      <Input
+                        value={ttsCfg.edgePitch}
+                        onChange={(e) => updateTts("edgePitch", e.target.value)}
+                        placeholder="+0Hz"
+                      />
+                    </Field>
+                  </div>
 
-              <ProviderCard
-                title={t("settings.tts.edgeTitle")}
-                statusText={t("settings.tts.edgeStatus")}
-                configured
-                active={ttsCfg.ttsProvider === "edge"}
-                expanded={expandedTts === "edge"}
-                onToggle={() =>
-                  setExpandedTts((prev) => (prev === "edge" ? null : "edge"))
-                }
-                onActivate={() => updateTts("ttsProvider", "edge")}
-              >
-                <p className="text-ui-body leading-relaxed text-ui-muted">
-                  {t("settings.tts.edgeDescription")}
-                </p>
-                <div className="grid gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
-                  <Field label={t("settings.tts.voice")}>
-                    <Select
-                      value={ttsCfg.edgeVoice}
-                      onValueChange={(v) => updateTts("edgeVoice", v)}
-                    >
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {EDGE_VOICES.map((v) => (
-                          <SelectItem key={v.id} value={v.id}>
-                            {v.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </Field>
-                  <Field label={t("settings.tts.rate")}>
-                    <Input
-                      value={ttsCfg.edgeRate}
-                      onChange={(e) => updateTts("edgeRate", e.target.value)}
-                      placeholder="+0%"
-                    />
-                  </Field>
-                  <Field label={t("settings.tts.pitch")}>
-                    <Input
-                      value={ttsCfg.edgePitch}
-                      onChange={(e) => updateTts("edgePitch", e.target.value)}
-                      placeholder="+0Hz"
-                    />
-                  </Field>
-                </div>
-
-                <Button
-                  variant="secondary"
-                  onClick={() => void testTts("edge")}
-                  disabled={testingTts === "edge"}
-                >
-                  {testingTts === "edge"
-                    ? t("settings.tts.testing")
-                    : t("settings.tts.testTts")}
-                </Button>
-                {ttsStatus?.provider === "edge" && (
-                  <p className="mt-2 break-words text-ui-body text-primary">
-                    {ttsStatus.text}
-                  </p>
-                )}
-              </ProviderCard>
+                  <Button
+                    variant="secondary"
+                    onClick={() => void testTts("edge")}
+                    disabled={testingTts === "edge"}
+                  >
+                    {testingTts === "edge"
+                      ? t("settings.tts.testing")
+                      : t("settings.tts.testTts")}
+                  </Button>
+                  {ttsStatus?.provider === "edge" && (
+                    <p className="mt-2 break-words text-ui-body text-primary">
+                      {ttsStatus.text}
+                    </p>
+                  )}
+                </ProviderCard>
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
               <Button
-                variant="secondary"
+                variant="ghost"
                 onClick={() => void handleClearTtsCache()}
                 disabled={clearingTtsCache || ttsCacheCount === 0}
               >
@@ -2682,10 +2793,6 @@ export function SettingsView({
         )}
 
         {section === "commands" && <CommandsSettings />}
-
-        {section === "customize" && (
-          <AiCustomizeSettings onOpenView={onOpenView} />
-        )}
       </div>
     </div>
   );

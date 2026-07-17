@@ -38,11 +38,13 @@ export function MicButton({
   onTranscript,
   onPartial,
   onError,
+  onBusyChange,
 }: {
   disabled?: boolean;
   onTranscript: (text: string) => void;
   onPartial: (text: string) => void;
   onError: (message: string) => void;
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const { t } = useTranslation();
   const [state, setState] = useState<"idle" | "recording" | "transcribing">(
@@ -52,6 +54,10 @@ export function MicButton({
     () => loadSttConfig().sttProvider !== null,
   );
   const sessionRef = useRef<LiveSession | null>(null);
+
+  useEffect(() => {
+    onBusyChange?.(state !== "idle");
+  }, [state, onBusyChange]);
 
   useEffect(() => {
     const syncProviderSelection = () => {

@@ -1,4 +1,15 @@
-import { and, count, desc, eq, gt, gte, inArray, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNull,
+  or,
+  sql,
+} from "drizzle-orm";
 import type { HistoryTurn } from "../agents/history-messages";
 import type { TutorAnalysis } from "../agents/schema";
 import { db } from "./client";
@@ -66,6 +77,8 @@ export interface ChatTurn {
   excludeFromContext?: boolean;
   /** Prompt-macro turn (/topic, /learn, /surprise): verbatim command text to render in the bubble instead of userText. */
   displayText?: string;
+  /** History inherited by an edit-created branch; visible context, not fresh practice evidence. */
+  copiedFromTurnId?: string;
   /** Persona-aware replies for this exchange, in speaking order. */
   personaMessages?: {
     id: string;
@@ -142,6 +155,7 @@ export async function loadChatHistory(
       analysisDiagnostic: diagnostic,
       excludeFromContext: t.excludeFromContext === 1,
       displayText: t.displayText ?? undefined,
+      copiedFromTurnId: t.copiedFromTurnId ?? undefined,
     };
   });
 }
@@ -158,7 +172,8 @@ export async function getRecentProductionTurns(limit = 20): Promise<Turn[]> {
     .select({ turn, modifiers: conversation.agentModifiersJson })
     .from(turn)
     .leftJoin(conversation, eq(turn.conversationId, conversation.id))
-    .orderBy(desc(turn.createdAt))
+    .where(isNull(turn.copiedFromTurnId))
+    .orderBy(desc(turn.createdAt), desc(turn.id))
     .limit(limit * 3);
   const picked: Turn[] = [];
   for (const row of rows) {
@@ -189,7 +204,8 @@ export async function getRecentTurns(limit = 6): Promise<Turn[]> {
   const rows = await db
     .select()
     .from(turn)
-    .orderBy(desc(turn.createdAt))
+    .where(isNull(turn.copiedFromTurnId))
+    .orderBy(desc(turn.createdAt), desc(turn.id))
     .limit(limit);
   return rows.reverse(); // chronological order — more natural to feed into prompts
 }
@@ -201,8 +217,8 @@ export async function getTurnsSince(
   const rows = await db
     .select()
     .from(turn)
-    .where(gt(turn.createdAt, sinceMs))
-    .orderBy(desc(turn.createdAt))
+    .where(and(gt(turn.createdAt, sinceMs), isNull(turn.copiedFromTurnId)))
+    .orderBy(desc(turn.createdAt), desc(turn.id))
     .limit(limit);
   return rows.reverse();
 }
@@ -221,7 +237,7 @@ export async function getRecentTurnsForConversation(
     .select()
     .from(turn)
     .where(eq(turn.conversationId, conversationId))
-    .orderBy(desc(turn.createdAt))
+    .orderBy(desc(turn.createdAt), desc(turn.id))
     .limit(limit);
   return rows.reverse(); // chronological order — more natural to feed into prompts
 }
@@ -274,29 +290,40 @@ export async function getTurnsAfterId(
           eq(turn.excludeFromContext, 0),
         ),
       )
-      .orderBy(turn.createdAt);
+      .orderBy(asc(turn.createdAt), asc(turn.id));
   if (!afterId) return all();
 
   const [mark] = await db
     .select({ createdAt: turn.createdAt })
     .from(turn)
-    .where(eq(turn.id, afterId))
+    .where(
+      and(
+        eq(turn.id, afterId),
+        eq(turn.conversationId, conversationId),
+        eq(turn.excludeFromContext, 0),
+      ),
+    )
     .limit(1);
   if (!mark) return all(); // The watermark turn no longer exists → fall back to all, safe.
 
-  // Use createdAt >= watermark then exclude the watermark turn itself by id: no gaps (concurrent same-millisecond turns are kept) and no duplicate of the watermark turn.
-  const rows = await db
+  // createdAt alone is not a total order: multiple exchanges can be committed
+  // in the same millisecond. Match the same (createdAt, id) ordering used by
+  // every conversation read so neither an earlier sibling nor the watermark is
+  // repeated after the summary.
+  return db
     .select()
     .from(turn)
     .where(
       and(
         eq(turn.conversationId, conversationId),
         eq(turn.excludeFromContext, 0),
-        gte(turn.createdAt, mark.createdAt),
+        or(
+          gt(turn.createdAt, mark.createdAt),
+          and(eq(turn.createdAt, mark.createdAt), gt(turn.id, afterId)),
+        ),
       ),
     )
-    .orderBy(turn.createdAt);
-  return rows.filter((t) => t.id !== afterId);
+    .orderBy(asc(turn.createdAt), asc(turn.id));
 }
 
 // Incremental transcript for the maintainer agent: only fetch turns created after the last maintenance run (createdAt > sinceMs),
@@ -312,8 +339,14 @@ export async function formatHistorySince(
   const rows = await db
     .select()
     .from(turn)
-    .where(and(gt(turn.createdAt, sinceMs), eq(turn.excludeFromContext, 0)))
-    .orderBy(desc(turn.createdAt))
+    .where(
+      and(
+        gt(turn.createdAt, sinceMs),
+        eq(turn.excludeFromContext, 0),
+        isNull(turn.copiedFromTurnId),
+      ),
+    )
+    .orderBy(desc(turn.createdAt), desc(turn.id))
     .limit(maxTurns);
   const picked: Turn[] = [];
   let used = 0;
@@ -372,7 +405,10 @@ export async function incrementBilingualCount(id: string): Promise<void> {
 }
 
 export async function getTurnCount(): Promise<number> {
-  const [row] = await db.select({ n: count() }).from(turn);
+  const [row] = await db
+    .select({ n: count() })
+    .from(turn)
+    .where(isNull(turn.copiedFromTurnId));
   return row?.n ?? 0;
 }
 

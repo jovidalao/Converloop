@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "@/i18n";
+import { type DisplayError, describeError } from "@/lib/error-display";
 import {
   exportAgentPackage,
   importAgentPackage,
@@ -31,10 +32,10 @@ import {
 import {
   createCustomLearningAgentFromDescription,
   createLearningProjectFromGoal,
-  MissingApiKeyError,
 } from "../orchestrator";
 import { useConfirm } from "./confirm";
 import { Markdown } from "./Markdown";
+import { AiErrorNotice } from "./ui/ai-error-notice";
 import { Button } from "./ui/button";
 import { Textarea } from "./ui/textarea";
 
@@ -97,7 +98,8 @@ export function LearningAgentsView({
     null,
   );
   const [message, setMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<DisplayError | null>(null);
+  const [retryAction, setRetryAction] = useState<(() => void) | null>(null);
 
   const refreshLocalItems = useCallback(
     () =>
@@ -114,14 +116,9 @@ export function LearningAgentsView({
     void refreshLocalItems();
   }, [refreshLocalItems]);
 
-  function reportError(e: unknown) {
-    setError(
-      e instanceof MissingApiKeyError
-        ? e.message
-        : e instanceof Error
-          ? e.message
-          : String(e),
-    );
+  function reportError(e: unknown, retry?: () => void) {
+    setError(describeError(e, t));
+    setRetryAction(retry ? () => retry : null);
   }
 
   async function generateProject() {
@@ -129,6 +126,7 @@ export function LearningAgentsView({
     if (!text || projectBusy) return;
     setProjectBusy(true);
     setError(null);
+    setRetryAction(null);
     setMessage(null);
     try {
       const result = await createLearningProjectFromGoal(text);
@@ -141,7 +139,7 @@ export function LearningAgentsView({
         }),
       );
     } catch (e) {
-      reportError(e);
+      reportError(e, () => void generateProject());
     } finally {
       setProjectBusy(false);
     }
@@ -152,6 +150,7 @@ export function LearningAgentsView({
     if (!text || lessonBusy) return;
     setLessonBusy(true);
     setError(null);
+    setRetryAction(null);
     setMessage(null);
     try {
       await createCustomLearningAgentFromDescription(text);
@@ -160,7 +159,7 @@ export function LearningAgentsView({
       await onRefresh();
       setMessage(t("learningAgents.lessonCreated"));
     } catch (e) {
-      reportError(e);
+      reportError(e, () => void generateLesson());
     } finally {
       setLessonBusy(false);
     }
@@ -646,9 +645,12 @@ export function LearningAgentsView({
         </div>
       )}
       {error && (
-        <div className="mt-3 rounded-md bg-destructive/15 px-3 py-2 text-ui-body text-destructive">
-          {error}
-        </div>
+        <AiErrorNotice
+          error={error}
+          className="mt-3"
+          onRetry={retryAction ?? undefined}
+          retrying={lessonBusy || projectBusy}
+        />
       )}
     </div>
   );
