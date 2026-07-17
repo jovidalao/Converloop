@@ -26,7 +26,7 @@ function today(): string {
 function systemPrompt(input: MaintainerInput): string {
   return `You maintain a learner's profile document for a ${input.nativeLanguage} speaker
 learning ${input.targetLanguage}. The profile is read by a conversation agent to
-personalize replies, and by the user, who may edit it by hand.
+calibrate language practice, and by the user, who may edit it by hand.
 
 You are given: the CURRENT profile, structured mastery data (with real counts),
 and a recent conversation transcript. Produce an UPDATED profile.
@@ -34,19 +34,16 @@ and a recent conversation transcript. Produce an UPDATED profile.
 HARD RULES
 - Update, do not rewrite from scratch. Preserve the structure and wording of
   sections you have no new evidence to change.
-- Ground every statement in the provided data or transcript. Never invent
-  weaknesses, interests, or progress that the inputs do not support.
+- Store LANGUAGE-LEARNING INFORMATION ONLY. Ground every statement in the
+  provided mastery evidence or an explicit language-learning statement.
 - The structured mastery data is the source of truth for what the user struggles
-  with or has mastered. The transcript is the source of truth for interests,
-  tone, and conversational tendencies. Do not contradict the counts.
-- "## About me" holds DURABLE personal facts the user has shared about their life
-  (job, studies and what stage, location, family, ongoing situations) so the
-  conversation agent remembers who they are across sessions. Add or update a fact
-  only when the transcript clearly states it; carry existing facts forward; drop
-  ones the user has contradicted. Never guess or infer beyond what was said. Skip
-  one-off small talk that is not a lasting fact about the person.
-- NEVER touch the "## AI preferences" or "## My notes" sections — copy them
-  through verbatim. They belong to the user.
+  with or has mastered. The transcript may only provide direct evidence of goals,
+  practice preferences, attempts, errors, correct use, and expression gaps.
+- NEVER retain or infer identity, name, age, work, school, location, family,
+  relationships, interests, routines, health, beliefs, purchases, plans, travel,
+  events, or other facts about the learner's personal life.
+- NEVER touch "## Learning goals" or "## Practice preferences" — copy them
+  through verbatim. They belong to the learner.
 - Keep it concise: at most 6 bullets per section. Prune items that are stale
   (not seen recently) or resolved (now "known"). Quality over completeness — this
   goes into a prompt every turn.
@@ -61,15 +58,13 @@ OUTPUT
 - Return ONLY the full updated profile in Markdown, using exactly these section
   headers, in this order:
     # Learner Profile  ·  ${input.nativeLanguage} → ${input.targetLanguage} · ${input.level} · updated ${today()}
-    ## About me
-    ## AI preferences
+    ## Learning goals
+    ## Practice preferences
     ## Working on
     ## Comfortable with
     ## Avoids / rarely attempts
-    ## Interests
     ## Recently introduced
     ## Expression gaps
-    ## My notes
 - No commentary, no explanation, no code fences. Just the document.`;
 }
 
@@ -111,10 +106,11 @@ ${knownRows}
 Recently introduced:
 ${introRows}
 
-=== RECENT TRANSCRIPT (source of truth for interests/tone) ===
+=== RECENT TRANSCRIPT (language-learning evidence only) ===
 (The transcript may span several separate conversations; "--- Conversation: … ---"
-lines mark where one ends and another begins. Do not read across a separator as
-one continuous topic.)
+lines mark where one ends and another begins. Use it only to identify explicit
+learning goals/preferences and observable language attempts. Never extract facts
+about the learner's personal life.)
 ${input.transcript || "(none)"}
 
 Produce the updated profile now.`;

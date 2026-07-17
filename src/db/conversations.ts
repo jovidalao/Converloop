@@ -580,10 +580,9 @@ export async function forkConversationBeforeTurn(
         });
         await db.insert(chatMessage).values(copiedMessages);
 
-        // Copied transcript is already reflected in relationship memory. Mark
-        // it consumed so the new conversation only maintains genuinely new
-        // messages. The watermark must point at a non-off-record message,
-        // because the maintainer filters off-record rows before locating it.
+        // Keep the legacy watermark aligned for database compatibility. It is
+        // not read as memory; copied turns also remain excluded from fresh
+        // language-learning evidence.
         const copiedMemoryWatermark = [...copiedMessages]
           .reverse()
           .find((message) => message.excludeFromContext === 0)?.id;
@@ -669,9 +668,7 @@ async function repairParticipantMemoryWatermarks(
     .orderBy(desc(chatMessage.sortOrder), desc(chatMessage.id))
     .limit(1);
 
-  // Only repair participants whose processed watermark was actually removed.
-  // Advancing an older watermark would skip messages that have not yet been
-  // folded into relationship memory.
+  // Legacy compatibility only; relationship memory is retired.
   for (let index = 0; index < deletedMessageIds.length; index += 200) {
     await db
       .update(conversationParticipant)

@@ -1,7 +1,5 @@
-//! Per-persona relationship memory Markdown. IDs become file names only after
-//! strict validation; writes use the same atomic temp-file pattern as profile.rs.
+//! Cleanup support for relationship-memory Markdown created by old releases.
 use std::fs;
-use std::io::Write;
 use std::path::PathBuf;
 use tauri::Manager;
 
@@ -32,36 +30,6 @@ fn memory_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 fn memory_path(app: &tauri::AppHandle, id: &str) -> Result<PathBuf, String> {
     validate_id(id)?;
     Ok(memory_dir(app)?.join(format!("{id}.md")))
-}
-
-#[tauri::command]
-pub fn read_persona_memory(
-    app: tauri::AppHandle,
-    id: String,
-) -> Result<Option<String>, String> {
-    let path = memory_path(&app, &id)?;
-    match fs::read_to_string(path) {
-        Ok(content) => Ok(Some(content)),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error.to_string()),
-    }
-}
-
-#[tauri::command]
-pub fn write_persona_memory(
-    app: tauri::AppHandle,
-    id: String,
-    content: String,
-) -> Result<(), String> {
-    let path = memory_path(&app, &id)?;
-    let temp = path.with_extension("md.tmp");
-    {
-        let mut file = fs::File::create(&temp).map_err(|error| error.to_string())?;
-        file.write_all(content.as_bytes())
-            .map_err(|error| error.to_string())?;
-        file.sync_all().map_err(|error| error.to_string())?;
-    }
-    fs::rename(temp, path).map_err(|error| error.to_string())
 }
 
 #[tauri::command]

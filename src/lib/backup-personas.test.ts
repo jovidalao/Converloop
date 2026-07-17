@@ -21,7 +21,7 @@ describe("persona backup format", () => {
     });
   });
 
-  it("accepts v2 backups containing persona memories", () => {
+  it("decodes old v2 relationship-memory fields for migration compatibility", () => {
     expect(parseBackupBundle(bundle(2)).bundle.personaMemories).toEqual({
       maya: "# Relationship memory",
     });
@@ -97,6 +97,7 @@ describe("persona backup format", () => {
       conversationId: "conversation-1",
       reply: "I bought a book.",
     });
-    expect(parsed.bundle.profileMd).toBe("# Learner");
+    expect(parsed.bundle.profileMd).toContain("# Learner Profile");
+    expect(parsed.bundle.profileMd).toContain("## Learning goals");
   });
 });

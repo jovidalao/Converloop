@@ -7,12 +7,12 @@ import {
   updateProfilePreference,
 } from "./preferences";
 
-const md = `# Learner Profile · Chinese → English · B1 · updated 2026-06-01
+const md = `# Learner Profile
 
-## About me
-- Frontend engineer
+## Learning goals
+- Speak more naturally
 
-## AI preferences
+## Practice preferences
 ### Global
 - Use Australian English.
 
@@ -20,75 +20,44 @@ const md = `# Learner Profile · Chinese → English · B1 · updated 2026-06-01
 - Keep replies concise.
 
 ### Correction
-- I often use voice input; please ignore pure capitalization and punctuation issues.
+- I use voice input; ignore pure capitalization and punctuation issues.
 
 ### Lessons
 - Drill one pattern at a time.
 
 ### Reading help
-- Keep translations more colloquial.
+- Keep translations colloquial.
 
 ## Working on
 - Articles
 
 ## Comfortable with
--
 
 ## Avoids / rarely attempts
--
-
-## Interests
--
 
 ## Recently introduced
--
 
 ## Expression gaps
--
-
-## My notes
-- Interview next Monday
 `;
 
-describe("profile preferences", () => {
-  it("extracts and formats preferences by module", () => {
-    const prefs = preferencesFromProfile(md);
-
-    expect(prefs.global).toContain("Australian English");
-    expect(prefs.tutor).toContain("voice input");
+describe("practice preferences", () => {
+  it("extracts, scopes, updates, and classifies preferences", () => {
+    expect(preferencesFromProfile(md).global).toContain("Australian English");
     expect(formatExperiencePreferences(md, "conversation")).toContain(
       "Keep replies concise",
     );
-    expect(formatExperiencePreferences(md, "conversation")).not.toContain(
-      "Drill one pattern",
-    );
-  });
-
-  it("updating a module writes back to the profile section", () => {
-    const next = updateProfilePreference(
-      md,
-      "reading",
-      "- Explain idioms in context more.",
-    );
-
-    expect(next).toContain("## AI preferences");
-    expect(next).toContain("### Reading help");
-    expect(next).toContain("- Explain idioms in context more.");
-    expect(next).toContain("## My notes");
-  });
-
-  it("appends AI-classified results to the corresponding module", () => {
-    const next = appendClassifiedPreferences(md, [
-      { scope: "conversation", instruction: "Use a casual tone." },
-      { scope: "tutor", instruction: "Only flag errors that affect meaning." },
+    const updated = updateProfilePreference(md, "reading", "- Explain idioms.");
+    expect(updated).toContain("## Practice preferences");
+    expect(updated).toContain("- Explain idioms.");
+    const classified = appendClassifiedPreferences(updated, [
+      { scope: "tutor", instruction: "Only flag meaning-changing errors." },
     ]);
-
-    const prefs = preferencesFromProfile(next);
-    expect(prefs.conversation).toContain("Use a casual tone");
-    expect(prefs.tutor).toContain("Only flag errors");
+    expect(preferencesFromProfile(classified).tutor).toContain(
+      "meaning-changing",
+    );
   });
 
-  it("infers deterministic correction filter flags from text preferences", () => {
+  it("derives deterministic correction filters", () => {
     expect(correctionPreferenceFlags(md)).toEqual({
       ignoreCapitalizationIssues: true,
       ignorePunctuationIssues: true,

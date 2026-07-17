@@ -24,7 +24,7 @@ Every activity belongs to the same learning loop:
 | `projects` | 学习项目 | Learning Projects | Goal-oriented plans and lessons |
 | `capabilities` | 能力库 | Capabilities | Reusable agents and actions |
 | `progress` | 学习数据 | Progress | Mastery, evidence and statistics |
-| `profile` | 个人档案 | Profile | Learner preferences and durable context |
+| `profile` | 学习档案 | Learning Profile | Goals, practice preferences and learning evidence only |
 
 ## Canonical training IDs
 
@@ -63,6 +63,12 @@ canonical data plus a lossless platform extension. The canonical subset is:
 - persona definitions, participants and messages;
 - learning projects.
 
+Profiles and exports must use the canonical learning-only sections: `Learning
+goals`, `Practice preferences`, `Working on`, `Comfortable with`, `Avoids /
+rarely attempts`, `Recently introduced`, and `Expression gaps`. Legacy personal
+or persona relationship-memory fields may be decoded for migration, but must
+not be restored, exported, or injected into prompts.
+
 The following remain device-local and are not part of cross-device continuity:
 
 - API keys, OAuth tokens and credentials;
@@ -83,6 +89,18 @@ Approved public wording:
 > sent only to the model or speech provider you choose. Credentials stay in the
 > operating system's secure storage and are never included in backups.
 
+Approved memory wording:
+
+> Converloop remembers language-learning progress, not personal life. It keeps
+> goals, practice preferences, errors, correct use, expression gaps, mastery and
+> review state. It does not build a durable profile of identity, work, location,
+> relationships, interests, routines, health, beliefs, plans or life events.
+
+Conversation messages may remain in user-visible history and may be used inside
+that conversation for continuity. They must not be promoted into cross-session
+personal memory. Persona definitions keep identity and speaking style only;
+personas share learning memory and never keep separate relationship memory.
+
 Do not claim that nothing leaves the device when a remote model, transcription
 or speech service is configured. Do not claim that the full local database is
 encrypted unless application-level database encryption is implemented and
@@ -99,4 +117,3 @@ discoverable suggestion chips instead of requiring slash syntax.
 
 iPad uses adaptive two- or three-column navigation and supports hardware
 keyboard shortcuts. It must not be a stretched phone drawer.
-

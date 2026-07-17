@@ -10,7 +10,7 @@ export const SECTION_TITLES = REQUIRED_SECTIONS.map((h) =>
 );
 
 export interface ProfileSection {
-  title: string; // without "## ", e.g. "About me"
+  title: string; // without "## ", e.g. "Learning goals"
   body: string; // body text between this title line and the next heading (leading/trailing blank lines stripped)
 }
 

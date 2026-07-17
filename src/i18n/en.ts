@@ -427,7 +427,7 @@ export const en = {
     createPersona: "Create a partner",
     groupTitle: "Start a group chat",
     groupDescription:
-      "Choose 2–4 conversation partners. Each one follows the chat and forms their own relationship memory.",
+      "Choose 2–4 conversation partners. Each follows the same chat and shares only learning goals, preferences, and mastery.",
     groupName: "Group name (optional)",
     groupNamePlaceholder: "e.g. Weekend English Corner",
     groupSelected: "{n} selected · choose 2–4",
@@ -694,12 +694,12 @@ export const en = {
     conversation: {
       title: "Conversation settings",
       description:
-        "Set how the AI should work with you, then choose who you talk with. Your AI preferences are shared across every partner and learning tool; each partner keeps their own identity, voice, and relationship memory.",
+        "Set how practice should work, then choose who you talk with. Learning goals, preferences, and mastery are shared across every partner; personal facts and relationship histories are never retained.",
     },
     personas: {
       title: "Conversation partners",
       description:
-        "Create people you want to keep talking with. The default partner is only preselected for new chats; existing conversations keep their original participants and memories.",
+        "Create distinct speaking partners. Existing conversations keep their original participants, while every partner uses the same learning-only memory.",
       create: "New partner",
       newTitle: "New partner",
       defaultBadge: "Default",
@@ -728,10 +728,9 @@ export const en = {
       mimoVoice: "MiMo voice",
       globalVoice: "Use global voice",
       speechRate: "Speed %",
-      memory: "Independent relationship memory",
-      memoryHint:
-        "This Markdown belongs only to this partner. The app updates it from conversations; edit My notes for facts or requests you want this partner to retain.",
-      saved: "Partner and memory saved.",
+      learningMemoryHint:
+        "Partners keep their identity, voice, register, and pace. They share learning goals, practice preferences, and mastery; none keeps a private relationship or personal-life memory.",
+      saved: "Partner saved.",
       duplicated: "Partner copied.",
       defaultUpdated: "Default partner updated.",
       deleteTitle: "Delete {name}?",
@@ -777,7 +776,7 @@ export const en = {
       importConfirmDesc:
         "This {source} backup contains {conversations} conversations · {turns} turns · {masteryItems} learning items, exported {date}. Restoring replaces everything currently in the app and cannot be undone.",
       importConfirmPortableDesc:
-        "This {source} cross-platform backup contains {conversations} conversations · {turns} turns · {masteryItems} learning items, exported {date}. It replaces shared learning data while preserving desktop-only capabilities, settings, and relationship memories. This cannot be undone.",
+        "This {source} cross-platform backup contains {conversations} conversations · {turns} turns · {masteryItems} learning items, exported {date}. It replaces shared learning data but never restores legacy personal or relationship memory. This cannot be undone.",
       note: "Export one readable JSON file to move your learning progress between Converloop on iPhone, iPad, macOS, Windows, and Linux.",
       portableTitle: "One learning history, adapted to every device",
       portableDesc:
@@ -1148,15 +1147,15 @@ export const en = {
   },
   profile: {
     description:
-      "The conversation AI reads this profile for personalized replies. You can write custom preferences here; AI-maintained learning status sections are read-only.",
+      "A learning-only profile shared across devices and conversation partners. It stores goals, practice preferences, mastery, and expression gaps—not identity or personal-life facts.",
     loading: "Loading profile…",
     sections: "Profile sections",
     modulesCount: "{n} section(s)",
-    aiCustomTitle: "AI preferences",
+    aiCustomTitle: "Practice preferences",
     aiCustomDesc:
       "Describe your preferences in natural language; the system will write them to your profile and distribute to the corresponding modules.",
     aiPreferenceBadge: "Your settings · preserved when AI maintains profile",
-    aiCustomAriaLabel: "Describe AI preferences in one sentence",
+    aiCustomAriaLabel: "Describe practice preferences in one sentence",
     smartDraftPlaceholder:
       "e.g. Use Australian English in conversation; I often dictate, don't fuss over capitalization and punctuation when grading; use Chinese analogies in explanations.",
     aiClassifying: "Classifying…",
@@ -1170,18 +1169,15 @@ export const en = {
       reading: "Reading, translation, and bilingual view",
     },
     section: {
-      aboutMe: "About me",
-      aiPreferences: "AI preferences",
+      learningGoals: "Learning goals",
+      practicePreferences: "Practice preferences",
       workingOn: "Working on",
       comfortableWith: "Comfortable with",
       avoids: "Avoids / rarely attempts",
-      interests: "Interests",
       recentlyIntroduced: "Recently introduced",
       expressionGaps: "Expression gaps",
-      myNotes: "My notes",
     },
-    badgeUser: "Your notes · AI never edits",
-    badgeShared: "You and AI co-maintain",
+    badgeUser: "Your learning settings · AI never edits",
     badgeAi: "AI auto-maintains",
     prefGlobalPlaceholder:
       "Applies to all modules, e.g. use Australian English; keep it concise by default",
@@ -1204,13 +1200,7 @@ export const en = {
     editRawMarkdown: "Edit raw Markdown",
     editSectionLabel: "Edit {name}",
     userSectionPlaceholder:
-      "Write something you want AI to remember: reminders, long-term preferences, facts about you… (AI will never edit this)",
-    aboutMePlaceholder:
-      "Tell the AI who you are so conversations feel personal — e.g. your job and field, what you're studying, where you live, hobbies, and why you're learning this language. One fact per line.",
-    aboutMeCalloutTitle: "Introduce yourself",
-    aboutMeCalloutDesc:
-      "Your conversation partner replies more personally when it knows a bit about you — your work, studies, interests, and why you're learning. Takes a minute and you only do it once.",
-    aboutMeCalloutCta: "Fill in About me",
+      "Add a language-learning goal or practice preference. Do not add personal-life facts.",
     perLineHint: "One item per line",
     clickToAdd: "Click to add…",
     emptySection: "Empty",
@@ -1565,7 +1555,7 @@ export const en = {
       },
       md: {
         title: "MD profile is the narrative layer",
-        body: "Stores user persona, interests, what's being practiced, what's mastered, what's avoided, and personal notes. It lets the conversation agent know who this person is.",
+        body: "Stores language-learning goals, practice preferences, current focus, strengths, avoided language moves, recent items, and expression gaps. It never stores a personal-life profile.",
       },
       layers: {
         title: "Neither layer replaces the other",
@@ -1583,7 +1573,7 @@ export const en = {
     scopeDetail: {
       profile: {
         source: "The learner's MD profile written by the maintainer agent.",
-        use: "Best for letting capabilities know your interests, preferences, long-term goals, and recent practice direction.",
+        use: "Best for letting capabilities know your practice preferences, language goals, and recent learning direction.",
         caution:
           "It's the narrative layer — not suitable for accurate counts or sorting.",
       },

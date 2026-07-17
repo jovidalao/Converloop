@@ -2,16 +2,24 @@
 // Any failing check → discard the new result and keep the old MD.
 
 export const REQUIRED_SECTIONS = [
-  "## About me",
-  "## AI preferences",
+  "## Learning goals",
+  "## Practice preferences",
   "## Working on",
   "## Comfortable with",
   "## Avoids / rarely attempts",
-  "## Interests",
   "## Recently introduced",
   "## Expression gaps",
-  "## My notes",
 ] as const;
+
+const LEGACY_LEARNING_SECTION: Record<string, string[]> = {
+  "Learning goals": ["Learning goals"],
+  "Practice preferences": ["Practice preferences", "AI preferences"],
+  "Working on": ["Working on", "Current focus"],
+  "Comfortable with": ["Comfortable with", "Strengths"],
+  "Avoids / rarely attempts": ["Avoids / rarely attempts"],
+  "Recently introduced": ["Recently introduced"],
+  "Expression gaps": ["Expression gaps"],
+};
 
 function escapeRegex(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -28,9 +36,31 @@ export function extractSectionBlock(md: string, title: string): string {
     : md.slice(start);
 }
 
-// Verbatim text from "## My notes" to the end of the file (including the title line). User-authored section; agents must preserve it verbatim.
-export function extractMyNotes(md: string): string {
-  return extractSectionBlock(md, "My notes");
+function sectionBody(md: string, title: string): string {
+  return extractSectionBlock(md, title)
+    .replace(/^##\s+.+?\s*$/m, "")
+    .trim();
+}
+
+/** Convert current and legacy profiles to the privacy-safe learning-only shape. */
+export function learningOnlyProfile(
+  md: string,
+  fallbackHeader = "# Learner Profile",
+): string {
+  const header =
+    md
+      .split("\n")
+      .map((line) => line.trim())
+      .find((line) => /^#\s+Learner Profile\b/i.test(line)) ?? fallbackHeader;
+  const blocks = REQUIRED_SECTIONS.map((required) => {
+    const title = required.replace(/^##\s+/, "");
+    const aliases = LEGACY_LEARNING_SECTION[title] ?? [title];
+    const body = aliases
+      .map((alias) => sectionBody(md, alias))
+      .find((value) => value.length > 0);
+    return `${required}\n${body ?? ""}`.trimEnd();
+  });
+  return `${header}\n\n${blocks.join("\n\n")}\n`;
 }
 
 function replaceOrInsertSection(
@@ -54,18 +84,10 @@ export function applyPreservedUserSections(
   newMd: string,
 ): string {
   let next = newMd;
-  const preferences = extractSectionBlock(oldMd, "AI preferences");
-  if (preferences) {
-    next = replaceOrInsertSection(
-      next,
-      "AI preferences",
-      preferences,
-      "Working on",
-    );
-  }
-  const notes = extractMyNotes(oldMd);
-  if (notes) {
-    next = replaceOrInsertSection(next, "My notes", notes);
+  for (const title of ["Learning goals", "Practice preferences"]) {
+    const preserved = extractSectionBlock(oldMd, title);
+    if (!preserved) continue;
+    next = replaceOrInsertSection(next, title, preserved, "Working on");
   }
   return next;
 }
@@ -91,24 +113,28 @@ export function sanityCheck(oldMd: string, newMd: string): SanityResult {
       return { ok: false, reason: `Missing required section: ${header}` };
     }
   }
-  const oldPreferences = extractSectionBlock(oldMd, "AI preferences");
+  const actualSections = [...newMd.matchAll(/^##\s+(.+?)\s*$/gm)].map(
+    (match) => `## ${match[1]}`,
+  );
   if (
-    oldPreferences &&
-    extractSectionBlock(newMd, "AI preferences") !== oldPreferences
+    actualSections.length !== REQUIRED_SECTIONS.length ||
+    actualSections.some(
+      (section, index) => section !== REQUIRED_SECTIONS[index],
+    )
   ) {
     return {
       ok: false,
-      reason: "## AI preferences was modified (must be preserved verbatim)",
+      reason: "Profile contains unknown or reordered sections",
     };
   }
-  if (
-    extractMyNotes(oldMd) &&
-    extractMyNotes(newMd) !== extractMyNotes(oldMd)
-  ) {
-    return {
-      ok: false,
-      reason: "## My notes was modified (must be preserved verbatim)",
-    };
+  for (const title of ["Learning goals", "Practice preferences"]) {
+    const oldBlock = extractSectionBlock(oldMd, title);
+    if (oldBlock && extractSectionBlock(newMd, title) !== oldBlock) {
+      return {
+        ok: false,
+        reason: `## ${title} was modified (must be preserved verbatim)`,
+      };
+    }
   }
   if (oldMd.length > 0 && newMd.length < oldMd.length * 0.3) {
     return {

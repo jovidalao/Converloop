@@ -6,7 +6,7 @@ import {
   serializeProfile,
 } from "./parse";
 
-export const PREFERENCES_SECTION_TITLE = "AI preferences";
+export const PREFERENCES_SECTION_TITLE = "Practice preferences";
 
 export type PreferenceScope =
   | "global"

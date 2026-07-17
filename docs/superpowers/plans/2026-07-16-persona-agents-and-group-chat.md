@@ -1,5 +1,10 @@
 # Persona Agents and Group Chat Implementation Plan
 
+> Superseded in part on 2026-07-17: all relationship-memory storage, prompting,
+> maintenance, UI and backup steps are retired. See
+> `../specs/2026-07-17-language-learning-memory-design.md`. Persona identity,
+> voice, fixed participants and group routing remain current.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add persistent persona agents, fixed single/group conversation participants, named multi-agent messages, relationship memory, per-persona voices, and the complete settings/new-chat/group-chat UI.

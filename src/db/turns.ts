@@ -327,9 +327,9 @@ export async function getTurnsAfterId(
 }
 
 // Incremental transcript for the maintainer agent: only fetch turns created after the last maintenance run (createdAt > sinceMs),
-// to avoid re-digesting old content (repeated rewrites of "About me" cause slow drift). Not scoped per conversation (profile is global),
+// to avoid re-digesting old content and repeatedly rewriting the same learning evidence. Not scoped per conversation (profile is global),
 // so turns from different conversations interleave — each switch is marked with a "--- Conversation: {title} ---" separator so the
-// maintainer doesn't misread two unrelated chats as one topic thread when extracting interests/tone.
+// maintainer doesn't misread two unrelated chats as one learning session.
 // Truncated from the most recent turn down to the character budget, a rough proxy for the token budget, to prevent long turns from blowing up the context.
 export async function formatHistorySince(
   sinceMs: number,

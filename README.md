@@ -45,7 +45,7 @@ Use realistic but non-sensitive learning content; avoid settings, onboarding, or
 
 ## Practice that remembers
 
-Most AI tutors can answer the sentence in front of them. Converloop also remembers what that sentence revealed, then uses the evidence to shape what comes next.
+Most AI tutors can answer the sentence in front of them. Converloop also remembers what that sentence revealed about your language learning—not your personal life—then uses the evidence to shape what comes next.
 
 | 1. Converse | 2. Correct | 3. Remember | 4. Revisit |
 |---|---|---|---|
@@ -59,7 +59,7 @@ The conversation agent responds to what you meant while the tutor works in paral
 
 ### Evidence, not mysterious AI memory
 
-Converloop keeps structured mastery records and the evidence behind them in local SQLite. Your readable learner profile lives in Markdown. The model can observe and propose; deterministic code owns counts, state changes, review selection, and persistence.
+Converloop keeps structured mastery records and the evidence behind them in local SQLite. Its readable Markdown profile is deliberately learning-only: goals, practice preferences, current focus, strengths, avoided language moves, recent items, and expression gaps. It does not retain identity, work, location, relationships, interests, routines, or life events. The model can observe and propose; deterministic code owns counts, state changes, review selection, and persistence.
 
 <!--
 README SCREENSHOT 02 — CORRECTION DETAIL
@@ -74,7 +74,7 @@ full correction, natural alternative, and explanation readable without opening t
 
 ### Practice with conversation partners, not blank chatbots
 
-Choose a persistent conversation partner for an ordinary conversation or bring 2–4 partners into a group chat. Partners keep separate relationship memories and voices, while sharing the same learner profile and mastery evidence so teaching stays consistent.
+Choose a distinct conversation partner for an ordinary conversation or bring 2–4 partners into a group chat. Partners keep their own identity, voice, accent, register, and pace, while sharing the same learning-only profile and mastery evidence. No partner builds a private relationship history or personal profile.
 
 ### Turn weak spots into the next activity
 
@@ -111,9 +111,9 @@ shows how a conversation becomes future practice.
 
 ### Conversation partners and group chat
 
-- Editable built-in partners plus user-created partners with persistent identity, voice, and relationship memory.
+- Editable built-in partners plus user-created partners with persistent identity, voice, accent, register, and pace.
 - Named 2–4 member group conversations with `@Name` routing, a primary speaker, optional second perspective, mute, and leave controls.
-- Shared learning memory across partners; isolated relationship memory and conversation identity per partner.
+- Shared learning goals, preferences, and mastery across partners; no retained personal facts or relationship history.
 
 ### Learning memory and review
 
@@ -136,7 +136,7 @@ shows how a conversation becomes future practice.
 ### Desktop and local data
 
 - English and Chinese UI, onboarding, themes, accent colors, command palette, editable shortcuts, and update checks.
-- Readable JSON backup and restore for conversations, learning data, profile, and non-secret settings.
+- Readable JSON backup and restore for conversations, learning-only data, profile, and non-secret settings; retired personal and relationship memories are never exported or restored.
 - Device-bound encrypted secret storage; API keys and OAuth tokens are excluded from backups.
 
 </details>

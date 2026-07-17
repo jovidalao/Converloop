@@ -32,8 +32,6 @@ import { emitAppEvent } from "../lib/app-events";
 import { createHintDeltaGate, splitReplyTrailer } from "../lib/hint-trailer";
 import { logError } from "../lib/log";
 import { rankMasteryItemsForInput } from "../lib/mastery-relevance";
-import { personaMemorySlice, readPersonaMemory } from "../persona/memory";
-import { markPersonaMemoryDirty } from "../persona/memory-runner";
 import {
   correctionPreferenceFlags,
   formatExperiencePreferences,
@@ -229,24 +227,17 @@ export async function runPersonaTurn(
     throw new Error("Routed persona is unavailable");
   }
 
-  const [verbatimTurns, contextMessages, primaryMemory, secondaryMemory] =
-    await Promise.all([
-      getTurnsAfterId(conversationId, summaryData.throughId).then((turns) =>
+  const [verbatimTurns, contextMessages] = await Promise.all([
+    getTurnsAfterId(conversationId, summaryData.throughId).then((turns) =>
+      opts.regeneratePrimaryId ? turns.filter((turn) => turn.id !== id) : turns,
+    ),
+    getPersonaMessagesAfterTurn(conversationId, summaryData.throughId).then(
+      (messages) =>
         opts.regeneratePrimaryId
-          ? turns.filter((turn) => turn.id !== id)
-          : turns,
-      ),
-      getPersonaMessagesAfterTurn(conversationId, summaryData.throughId).then(
-        (messages) =>
-          opts.regeneratePrimaryId
-            ? messages.filter((message) => message.turnId !== id)
-            : messages,
-      ),
-      readPersonaMemory(primaryParticipant.personaAgentId),
-      secondaryParticipant
-        ? readPersonaMemory(secondaryParticipant.personaAgentId)
-        : Promise.resolve(""),
-    ]);
+          ? messages.filter((message) => message.turnId !== id)
+          : messages,
+    ),
+  ]);
   const isGroup = participants.length > 1;
   const namedHistory = isGroup
     ? tailText(
@@ -318,7 +309,6 @@ export async function runPersonaTurn(
 
   const toIdentity = (
     participant: typeof primaryParticipant,
-    memory: string,
   ): PersonaConversationIdentity => ({
     id: participant.personaAgentId,
     name: participant.persona.name,
@@ -327,7 +317,6 @@ export async function runPersonaTurn(
     accent: participant.persona.accent,
     register: participant.persona.register,
     conversationPace: participant.persona.conversationPace,
-    relationshipMemory: personaMemorySlice(memory),
   });
   const groupMembers = isGroup
     ? participants
@@ -368,7 +357,7 @@ export async function runPersonaTurn(
     includeHintTrailer: config.inputHintsAuto && !opts.offRecord,
     callbacks: cb,
     turnPersisted,
-    persona: toIdentity(primaryParticipant, primaryMemory),
+    persona: toIdentity(primaryParticipant),
     namedHistory,
     groupMembers,
   };
@@ -385,12 +374,11 @@ export async function runPersonaTurn(
         if (!participant) throw new Error("Persona is unavailable");
         cb.onPersonaReplyStart?.(personaId);
         const secondary = role.kind === "secondary";
-        const memory = secondary ? secondaryMemory : primaryMemory;
         const replyCtx: PracticeContext = {
           ...baseCtx,
           callbacks: secondary ? { ...cb, onContext: undefined } : cb,
           includeHintTrailer: secondary ? false : baseCtx.includeHintTrailer,
-          persona: toIdentity(participant, memory),
+          persona: toIdentity(participant),
           responseRole: secondary
             ? {
                 kind: "secondary",
@@ -477,7 +465,6 @@ export async function runPersonaTurn(
     }
   }
 
-  markPersonaMemoryDirty(conversationId);
   void maybeCompressPersonaConversation(
     conversationId,
     estimateNonHistoryTokens(profileSlice, comfortableItems, reviewItems),

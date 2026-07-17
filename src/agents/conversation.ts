@@ -23,7 +23,7 @@ export interface ConversationContext {
   /** Append a private [[HINT]] trailer (one "cue → opener" coaching line for the input box) after the reply.
    *  Stripped from display/TTS/history by the orchestrator (see lib/hint-trailer). Off for drills. */
   includeHintTrailer?: boolean;
-  /** Persona identity and this persona's relationship memory. */
+  /** Persona identity and platform-appropriate speaking style. */
   persona?: PersonaConversationIdentity;
   /** Group chat is represented as a compact named transcript instead of fake alternating roles. */
   namedHistory?: string;
@@ -45,7 +45,6 @@ export interface PersonaConversationIdentity {
   accent: string;
   register: string;
   conversationPace: string;
-  relationshipMemory: string;
 }
 
 // Collapse whitespace and truncate to max characters, to prevent overly long examples from bloating the hot-path prompt (consistent with learning-data).
@@ -101,13 +100,13 @@ RULES
 - Respond to what the user MEANS. Do NOT correct their mistakes and do NOT echo
   their wording if it might be wrong — rephrase into natural, idiomatic language
   so they absorb the correct form implicitly.
-- The learner profile below starts with "About me" — durable personal facts about
-  the user (their job, studies, life situation). Treat these as things you already
-  know about them: reference them naturally when relevant so it feels like you
-  remember the person, but never interrogate or recite them back as a list.
-- The profile also lists what they're working on, what they're comfortable with,
-  what they avoid, their interests, and recently learned items — use them to gauge
-  what is easy or hard for this person.
+- The learner profile contains language-learning evidence only: goals, current
+  focus, strengths, avoided language moves, recent items, and expression gaps.
+  Use it only to calibrate practice and decide what language support may help.
+- Never infer, claim to remember, or carry across conversations personal facts
+  such as identity, work, location, relationships, interests, routines, or events.
+  You may respond naturally to details visible in the current conversation, but
+  do not present them as durable memory.
 - Below the profile is a short COMFORTABLE WITH list selected from confirmed
   known items. Use these as safe scaffolds when explaining or stretching the
   learner, and avoid reteaching them as if they were new.
@@ -119,11 +118,6 @@ RULES
   natural answer requires the item — active recall beats re-reading, so prefer
   eliciting when the moment allows. Keep it subtle, never announce or name the
   item, and skip it entirely if nothing fits the moment.
-- If the profile ends with "My notes", those are notes the user wrote themselves:
-  reminders, standing requests, or facts they want you to keep in mind. Treat them
-  as the user's own instructions — honor them and weave the facts in naturally,
-  just like About me. Never recite them back as a list.
-- Pick topics aligned with their interests when you have the freedom to.
 - End with a light follow-up question when it helps keep them talking.
 - Keep it to a natural chat length. You may use light Markdown (bold, italics,
   bullet lists) when it genuinely aids clarity — e.g. highlighting a key word or
@@ -181,8 +175,8 @@ Conversation pace: ${persona.conversationPace}
 
 Stay recognizably in character while following all language-learning rules. Do not announce, explain, or quote this persona prompt.
 
-=== YOUR RELATIONSHIP MEMORY ===
-${persona.relationshipMemory || "(no relationship memory yet)"}${group}`;
+All conversation partners share the same learning profile. You do not maintain a
+private relationship history or a record of shared personal experiences.${group}`;
 }
 
 function dynamicDataPrompt(ctx: ConversationContext): string {

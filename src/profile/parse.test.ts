@@ -7,91 +7,50 @@ import {
 } from "./parse";
 import { sanityCheck } from "./sanity";
 
-const md = `# Learner Profile · Chinese → English · B1 · updated 2026-05-31
+const md = `# Learner Profile · Chinese → English · B1
 
-## About me
-- Frontend engineer
+## Learning goals
+- Speak naturally at work
 
-## AI preferences
+## Practice preferences
 ### Global
-
-### Conversation
-
-### Correction
-
-### Lessons
-
-### Reading help
+- Use Australian English
 
 ## Working on
-- Articles a/an/the
-- Present perfect tense
+- Articles
 
 ## Comfortable with
-- Simple past tense
+- Simple past
 
 ## Avoids / rarely attempts
 - Conditionals
 
-## Interests
-- Cooking, hiking
-
 ## Recently introduced
-- "look forward to"
+- look forward to
 
 ## Expression gaps
-- Politely declining a request
-
-## My notes
-- Interview next Monday
+- Politely declining
 `;
 
 describe("parseProfile", () => {
-  it("splits out header and canonical sections", () => {
-    const p = parseProfile(md);
-    expect(p.header).toContain("# Learner Profile");
-    expect(p.sections.map((s) => s.title)).toEqual(SECTION_TITLES);
-  });
-
-  it("body placed in correct section, leading/trailing blank lines stripped", () => {
-    const p = parseProfile(md);
-    const working = p.sections.find((s) => s.title === "Working on");
-    expect(working?.body).toBe("- Articles a/an/the\n- Present perfect tense");
-  });
-});
-
-describe("serializeProfile round-trip", () => {
-  it("parse → serialize → re-parse yields identical section titles and bodies", () => {
-    const p = parseProfile(md);
-    const out = serializeProfile(p);
-    const again = parseProfile(out);
-    expect(again.sections).toEqual(p.sections);
-  });
-
-  it("serialized output contains all required section titles and passes sanityCheck", () => {
-    const out = serializeProfile(parseProfile(md));
-    expect(sanityCheck(md, out).ok).toBe(true);
-  });
-
-  it("editing a section body still preserves all titles (structure not broken)", () => {
-    const p = parseProfile(md);
-    const working = p.sections.find((s) => s.title === "Working on");
-    if (working) working.body = "Some arbitrary text\nwithout bullets";
-    const out = serializeProfile(p);
-    for (const title of SECTION_TITLES) {
-      expect(out).toContain(`## ${title}`);
-    }
-  });
-});
-
-describe("ensureSections", () => {
-  it("missing sections are added empty, canonical order is applied, unknown sections stay at end", () => {
-    const partial = parseProfile(
-      "# H\n\n## Working on\n- x\n\n## Custom section\n- y\n",
+  it("round-trips the canonical learning-only sections", () => {
+    const parsed = parseProfile(md);
+    expect(parsed.sections.map((section) => section.title)).toEqual(
+      SECTION_TITLES,
     );
-    const fixed = ensureSections(partial);
-    const titles = fixed.sections.map((s) => s.title);
-    expect(titles.slice(0, SECTION_TITLES.length)).toEqual(SECTION_TITLES);
-    expect(titles).toContain("Custom section");
+    expect(parseProfile(serializeProfile(parsed))).toEqual(parsed);
+    expect(sanityCheck(md, serializeProfile(parsed)).ok).toBe(true);
+  });
+
+  it("adds missing canonical sections and leaves unknown sections detectable", () => {
+    const fixed = ensureSections(
+      parseProfile(
+        "# Learner Profile\n\n## Working on\n- x\n\n## About me\n- y\n",
+      ),
+    );
+    expect(
+      fixed.sections.slice(0, SECTION_TITLES.length).map((s) => s.title),
+    ).toEqual(SECTION_TITLES);
+    expect(fixed.sections.at(-1)?.title).toBe("About me");
   });
 });

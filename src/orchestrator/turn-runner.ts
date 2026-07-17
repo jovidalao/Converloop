@@ -878,8 +878,8 @@ async function runLearningTurn(
   });
   resolvePersisted(id);
   cb.onReplyComplete?.(reply);
-  // Lesson chat also feeds the profile: personal facts and interests said in class should reach
-  // the maintainer just like practice turns (its transcript already includes lesson turns).
+  // Lesson chat also feeds learning-only profile maintenance: explicit goals,
+  // preferences, attempts, and language evidence may be observed here too.
   // Kickoff turns carry no learner speech; off-record turns are excluded from context.
   if (!offRecord && userInput.trim()) void maybeRunMaintainer();
   // Auto-compression: when approaching the context limit, fold the oldest verbatim turns into the rolling summary in the background. Does not block the next turn's input.

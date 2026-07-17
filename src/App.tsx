@@ -95,6 +95,7 @@ import {
 import { isWindows } from "./lib/platform";
 import { withViewTransition } from "./lib/view-transition";
 import { flushMaintainerSoon } from "./profile/maintainer-runner";
+import { enforceLearningOnlyMemory } from "./profile/privacy-migration";
 import { reloadCustomRuntimeAgents } from "./runtime";
 
 const SIDEBAR_MIN = 200;
@@ -663,6 +664,10 @@ function App() {
     void (async () => {
       try {
         setStartupError(null);
+        await runStartupStep(
+          "upgrading private learning memory",
+          enforceLearningOnlyMemory,
+        );
         await runStartupStep(
           "preparing learning capabilities",
           ensureBuiltInLearningAgents,

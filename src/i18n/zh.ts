@@ -399,7 +399,7 @@ export const zh: Messages = {
     createPersona: "新建对话伙伴",
     groupTitle: "发起群聊",
     groupDescription:
-      "选择 2–4 位对话伙伴。每位伙伴都会看到群聊，并形成各自独立的关系记忆。",
+      "选择 2–4 位对话伙伴。每位伙伴都会看到群聊，并只共享学习目标、偏好和掌握证据。",
     groupName: "群聊名称（选填）",
     groupNamePlaceholder: "例如：周末英语角",
     groupSelected: "已选择 {n} 人 · 请选择 2–4 人",
@@ -657,12 +657,12 @@ export const zh: Messages = {
     conversation: {
       title: "对话设置",
       description:
-        "先设置 AI 应该怎样配合你，再选择你想和谁对话。AI 偏好会在所有对话伙伴和学习工具间共享；每位伙伴则保留独立的身份、声音和关系记忆。",
+        "先设置练习方式，再选择你想和谁对话。学习目标、偏好和掌握证据在所有伙伴间共享；个人事实和关系经历不会被长期保留。",
     },
     personas: {
       title: "对话伙伴",
       description:
-        "创建你愿意长期交谈的伙伴。默认伙伴只会预选到新对话；已有对话始终保留原参与者和记忆。",
+        "创建说话风格鲜明的伙伴。已有对话保留原参与者，所有伙伴都只读取同一份学习记忆。",
       create: "新建伙伴",
       newTitle: "新伙伴",
       defaultBadge: "默认",
@@ -690,10 +690,9 @@ export const zh: Messages = {
       mimoVoice: "MiMo 音色",
       globalVoice: "跟随全局音色",
       speechRate: "语速 %",
-      memory: "独立关系记忆",
-      memoryHint:
-        "这份 Markdown 只属于当前伙伴，应用会根据对话更新。可在 My notes 中写下希望这位伙伴长期记住的事实或要求。",
-      saved: "对话伙伴与记忆已保存。",
+      learningMemoryHint:
+        "伙伴会保留各自的人设、声音、语域和节奏，但只共享学习目标、练习偏好与掌握证据；不会建立独立关系记忆或个人生活档案。",
+      saved: "对话伙伴已保存。",
       duplicated: "已复制对话伙伴。",
       defaultUpdated: "默认伙伴已更新。",
       deleteTitle: "删除 {name}?",
@@ -735,7 +734,7 @@ export const zh: Messages = {
       importConfirmDesc:
         "这个 {source} 备份包含 {conversations} 个会话 · {turns} 轮 · {masteryItems} 个学习项，导出于 {date}。恢复后会替换当前应用里的全部数据，此操作无法撤销。",
       importConfirmPortableDesc:
-        "这个 {source} 跨平台备份包含 {conversations} 个会话 · {turns} 轮 · {masteryItems} 个学习项，导出于 {date}。它会替换共享学习数据，但保留本机的桌面专属能力、设置和关系记忆。此操作无法撤销。",
+        "这个 {source} 跨平台备份包含 {conversations} 个会话 · {turns} 轮 · {masteryItems} 个学习项，导出于 {date}。它会替换共享学习数据，但不会恢复旧版个人记忆或关系记忆。此操作无法撤销。",
       note: "导出一个可读的 JSON 文件，可在 iPhone、iPad、macOS、Windows 与 Linux 版 Converloop 间迁移学习进度。",
       portableTitle: "同一份学习进度，适配每台设备",
       portableDesc:
@@ -1095,15 +1094,15 @@ export const zh: Messages = {
   },
   profile: {
     description:
-      "对话 AI 会读取此档案以实现个性化回复，你可以在这里写入自定义偏好；AI 维护的学习状态板块只读。",
+      "这是一份跨设备、跨对话伙伴共享的纯学习档案，只保存学习目标、练习偏好、掌握情况和表达盲区，不保存身份或个人生活事实。",
     loading: "加载档案中…",
     sections: "档案板块",
     modulesCount: "{n} 个板块",
-    aiCustomTitle: "AI 偏好设置",
+    aiCustomTitle: "练习偏好",
     aiCustomDesc:
       "用自然语言描述你的偏好，系统会将其写入档案并分发到对应模块。",
     aiPreferenceBadge: "你的设置 · AI 维护档案时保留",
-    aiCustomAriaLabel: "一句话描述 AI 偏好",
+    aiCustomAriaLabel: "一句话描述练习偏好",
     smartDraftPlaceholder:
       "例如：对话请用澳式英语；我经常口述，批改时别纠结大小写和标点；解释时用中文类比。",
     aiClassifying: "分类中…",
@@ -1117,18 +1116,15 @@ export const zh: Messages = {
       reading: "阅读、翻译与双语对照",
     },
     section: {
-      aboutMe: "关于我",
-      aiPreferences: "AI 偏好",
+      learningGoals: "学习目标",
+      practicePreferences: "练习偏好",
       workingOn: "正在练习",
       comfortableWith: "已掌握",
       avoids: "回避 / 很少尝试",
-      interests: "兴趣爱好",
       recentlyIntroduced: "近期引入",
       expressionGaps: "表达盲区",
-      myNotes: "我的笔记",
     },
-    badgeUser: "你的笔记 · AI 从不编辑",
-    badgeShared: "你与 AI 共同维护",
+    badgeUser: "你的学习设置 · AI 从不编辑",
     badgeAi: "AI 自动维护",
     prefGlobalPlaceholder: "对所有模块生效，例如使用澳式英语；默认简洁",
     prefConversationPlaceholder:
@@ -1150,13 +1146,7 @@ export const zh: Messages = {
     editRawMarkdown: "编辑原始 Markdown",
     editSectionLabel: "编辑{name}",
     userSectionPlaceholder:
-      "写下你希望 AI 记住的内容：提醒、长期偏好、关于你的事实…（AI 永远不会编辑这里）",
-    aboutMePlaceholder:
-      "告诉 AI 你是谁，让对话更贴合你——比如你的职业和领域、正在学什么、住在哪、兴趣爱好，以及为什么学这门语言。每行一条。",
-    aboutMeCalloutTitle: "介绍一下你自己",
-    aboutMeCalloutDesc:
-      "对话搭档了解你之后，回复会更贴合你——你的工作、学习、兴趣，以及学这门语言的原因。花一分钟，只需填一次。",
-    aboutMeCalloutCta: "填写「关于我」",
+      "添加语言学习目标或练习偏好；请不要写入个人生活事实。",
     perLineHint: "每行一条",
     clickToAdd: "点击添加…",
     emptySection: "空",
@@ -1491,7 +1481,7 @@ export const zh: Messages = {
       },
       md: {
         title: "MD 档案是叙事层",
-        body: "存储用户人格、兴趣、正在练习什么、已掌握什么、回避什么、个人笔记。让对话 Agent 知道这个人是谁。",
+        body: "只存储语言学习目标、练习偏好、当前重点、已掌握项、很少尝试的语言动作、近期内容和表达盲区，不建立个人生活画像。",
       },
       layers: {
         title: "两层各不可缺",
@@ -1509,7 +1499,7 @@ export const zh: Messages = {
     scopeDetail: {
       profile: {
         source: "维护者 Agent 写入的学习者 MD 档案。",
-        use: "最适合让能力了解你的兴趣、偏好、长期目标和近期练习方向。",
+        use: "最适合让能力了解你的练习偏好、语言目标和近期学习方向。",
         caution: "这是叙事层，不适合精确计数或排序。",
       },
       comfortable: {

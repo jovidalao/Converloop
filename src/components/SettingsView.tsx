@@ -1685,7 +1685,7 @@ function CommandsSettings() {
 
 // Self-contained host for the shared AI-preferences panel inside Conversation
 // settings (the same panel also lives in the Profile page). Loads the profile MD,
-// edits only its "AI preferences" section, and persists on blur / smart-apply.
+// edits only its "Practice preferences" section, and persists on blur / smart-apply.
 function AiCustomizeSettings({
   onOpenView,
 }: {

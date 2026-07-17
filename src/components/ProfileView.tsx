@@ -4,8 +4,6 @@ import {
   RefreshCwIcon,
   RotateCcwIcon,
   SaveIcon,
-  SparklesIcon,
-  UserRoundIcon,
   XIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -32,29 +30,27 @@ import {
   snapshotProfile,
   writeProfile,
 } from "../profile/profile";
+import { learningOnlyProfile } from "../profile/sanity";
 import { PreferencesPanel } from "./PreferencesPanel";
 import { Button } from "./ui/button";
 import { Textarea } from "./ui/textarea";
 
-type Owner = "user" | "shared" | "ai";
+type Owner = "user" | "ai";
 type ProfileDiffItem = { title: string; before: string; after: string };
 
 // Section title → ownership. Ownership determines badge, hint, and editability (ai = read-only).
 const SECTION_META: Record<string, { key: string; owner: Owner }> = {
-  "About me": { key: "aboutMe", owner: "shared" },
-  "AI preferences": { key: "aiPreferences", owner: "user" },
+  "Learning goals": { key: "learningGoals", owner: "user" },
+  "Practice preferences": { key: "practicePreferences", owner: "user" },
   "Working on": { key: "workingOn", owner: "ai" },
   "Comfortable with": { key: "comfortableWith", owner: "ai" },
   "Avoids / rarely attempts": { key: "avoids", owner: "ai" },
-  Interests: { key: "interests", owner: "ai" },
   "Recently introduced": { key: "recentlyIntroduced", owner: "ai" },
   "Expression gaps": { key: "expressionGaps", owner: "ai" },
-  "My notes": { key: "myNotes", owner: "user" },
 };
 
 const BADGE_CLS: Record<Owner, string> = {
   user: "bg-primary/10 text-primary",
-  shared: "bg-muted text-ui-muted",
   ai: "bg-muted text-ui-muted",
 };
 
@@ -69,15 +65,13 @@ function sectionLabel(title: string, t: TFunction): string {
   return t(`profile.section.${key}` as Parameters<TFunction>[0]);
 }
 
-// Editable = user-owned or shared; AI-maintained sections are read-only.
+// Learning goals are user-owned; AI-maintained evidence sections are read-only.
 function isEditable(title: string): boolean {
   return ownerOf(title) !== "ai";
 }
 
-// Strip placeholder HTML comments from "My notes" body for display.
 function displayBody(s: ProfileSection): string {
-  if (s.title !== "My notes") return s.body;
-  return s.body.replace(/<!--[\s\S]*?-->/g, "").trim();
+  return s.body;
 }
 
 // A section body that is only the template placeholder (a lone "-" / bullets /
@@ -87,7 +81,9 @@ function isEffectivelyEmpty(body: string): boolean {
 }
 
 function normalizeProfileMd(md: string): string {
-  return serializeProfile(ensureSections(parseProfile(md)));
+  return serializeProfile(
+    ensureSections(parseProfile(learningOnlyProfile(md))),
+  );
 }
 
 function profileDiff(beforeMd: string, afterMd: string): ProfileDiffItem[] {
@@ -102,32 +98,6 @@ function profileDiff(beforeMd: string, afterMd: string): ProfileDiffItem[] {
       ? []
       : [{ title: section.title, before: beforeBody, after: afterBody }];
   });
-}
-
-// Cold-start nudge: shown only while "About me" is still empty. The maintainer
-// rarely fills this on its own (durable personal facts seldom surface verbatim
-// in chat), so a personal conversation partner benefits from the user seeding it.
-function AboutMeCallout({ onFill }: { onFill: () => void }) {
-  const { t } = useTranslation();
-  return (
-    <div className="mb-4 flex flex-col gap-2 rounded-md border border-primary/30 bg-primary/5 p-4">
-      <div className="flex items-center gap-2">
-        <UserRoundIcon size={16} className="shrink-0 text-primary" />
-        <h3 className="m-0 text-ui-body font-semibold text-foreground">
-          {t("profile.aboutMeCalloutTitle")}
-        </h3>
-      </div>
-      <p className="m-0 text-ui-body leading-snug text-ui-muted">
-        {t("profile.aboutMeCalloutDesc")}
-      </p>
-      <div>
-        <Button type="button" size="sm" onClick={onFill}>
-          <SparklesIcon size={14} />
-          {t("profile.aboutMeCalloutCta")}
-        </Button>
-      </div>
-    </div>
-  );
 }
 
 // Read-only card: content height adapts to its body; no inner scrollbar.
@@ -146,11 +116,7 @@ function SectionCard({
   const editable = !!onEdit;
   const label = sectionLabel(section.title, t);
   const badgeText =
-    owner === "user"
-      ? t("profile.badgeUser")
-      : owner === "shared"
-        ? t("profile.badgeShared")
-        : t("profile.badgeAi");
+    owner === "user" ? t("profile.badgeUser") : t("profile.badgeAi");
 
   const header = (
     <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
@@ -259,11 +225,9 @@ function EditOverlay({
   const owner = ownerOf(section.title);
   const label = sectionLabel(section.title, t);
   const placeholder =
-    section.title === "About me"
-      ? t("profile.aboutMePlaceholder")
-      : owner === "user"
-        ? t("profile.userSectionPlaceholder")
-        : t("profile.perLineHint");
+    owner === "user"
+      ? t("profile.userSectionPlaceholder")
+      : t("profile.perLineHint");
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -476,7 +440,7 @@ export function ProfileView() {
   const [loaded, setLoaded] = useState(false);
 
   const load = useCallback((md: string) => {
-    const p = ensureSections(parseProfile(md));
+    const p = ensureSections(parseProfile(learningOnlyProfile(md)));
     setHeader(p.header);
     setSections(p.sections);
     setSavedMd(serializeProfile(p));
@@ -709,11 +673,6 @@ export function ProfileView() {
     (section) => !isPreferenceSection(section),
   );
   const columns = distribute(displaySections, colCount);
-  const aboutMeEmpty = useMemo(() => {
-    const s = sections.find((x) => x.title === "About me");
-    return !!s && isEffectivelyEmpty(s.body);
-  }, [sections]);
-
   return (
     <div className="h-full overflow-y-auto px-6 pt-14 pb-6">
       <div className="flex w-full max-w-7xl flex-col gap-6">
@@ -765,9 +724,6 @@ export function ProfileView() {
         ) : (
           <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
             <main className="min-w-0">
-              {aboutMeEmpty && (
-                <AboutMeCallout onFill={() => setEditingTitle("About me")} />
-              )}
               <div className="mb-3 flex items-center justify-between gap-3">
                 <h3 className="m-0 text-ui-body font-semibold">
                   {t("profile.sections")}

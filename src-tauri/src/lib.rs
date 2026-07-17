@@ -780,8 +780,6 @@ pub fn run() {
             profile::write_profile,
             profile::snapshot_profile,
             profile::restore_profile,
-            persona_memory::read_persona_memory,
-            persona_memory::write_persona_memory,
             persona_memory::delete_persona_memory,
             persona_memory::list_persona_memory_ids,
             backup::export_backup,

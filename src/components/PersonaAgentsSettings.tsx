@@ -23,11 +23,6 @@ import {
   setPersonaAgentEnabled,
   updatePersonaAgent,
 } from "../db/persona-agents";
-import {
-  defaultPersonaMemory,
-  readPersonaMemory,
-  writeUserPersonaMemory,
-} from "../persona/memory";
 import { EDGE_VOICES, MIMO_VOICES } from "../tts/config";
 import { useConfirm } from "./confirm";
 import { emptyPersonaDraft, personaDraftFromAgent } from "./persona-agent-form";
@@ -88,7 +83,6 @@ export function PersonaAgentsSettings({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState<PersonaAgentDraft>(emptyPersonaDraft);
-  const [memory, setMemory] = useState(defaultPersonaMemory);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
 
@@ -126,11 +120,6 @@ export function PersonaAgentsSettings({
     if (!selected) return;
     setDraft(personaDraftFromAgent(selected));
     setStatus(null);
-    void readPersonaMemory(selected.id)
-      .then(setMemory)
-      .catch((error) =>
-        setStatus(error instanceof Error ? error.message : String(error)),
-      );
   }, [creating, selected]);
 
   function patch<K extends keyof PersonaAgentDraft>(
@@ -144,7 +133,6 @@ export function PersonaAgentsSettings({
     setCreating(true);
     setSelectedId(null);
     setDraft(emptyPersonaDraft());
-    setMemory(defaultPersonaMemory());
     setStatus(null);
   }
 
@@ -156,7 +144,6 @@ export function PersonaAgentsSettings({
       if (creating) id = await createPersonaAgent(draft);
       else if (id) await updatePersonaAgent(id, draft);
       if (!id) return;
-      await writeUserPersonaMemory(id, memory);
       setCreating(false);
       await reload(id);
       setStatus(t("settings.personas.saved"));
@@ -522,21 +509,8 @@ export function PersonaAgentsSettings({
               </div>
             </div>
 
-            <div className="space-y-4">
-              <SectionLabel>{t("settings.personas.memory")}</SectionLabel>
-              <p className="m-0 max-w-2xl text-ui-caption leading-relaxed text-ui-muted">
-                {t("settings.personas.memoryHint")}
-              </p>
-              <Textarea
-                rows={12}
-                aria-label={t("settings.personas.memory")}
-                className={cn(
-                  QUIET_TEXTAREA,
-                  "resize-y font-mono text-ui-caption leading-relaxed",
-                )}
-                value={memory}
-                onChange={(event) => setMemory(event.target.value)}
-              />
+            <div className="rounded-xl bg-muted/20 px-4 py-3 text-ui-caption leading-relaxed text-ui-muted">
+              {t("settings.personas.learningMemoryHint")}
             </div>
 
             <div className="flex items-center gap-3 pt-1">

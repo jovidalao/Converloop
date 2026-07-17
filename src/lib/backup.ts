@@ -17,13 +17,9 @@ import {
   turn,
   turnAnnotation,
 } from "../db/schema";
-import {
-  deletePersonaMemory,
-  listPersonaMemoryIds,
-  readPersonaMemory,
-  restorePersonaMemory,
-} from "../persona/memory";
+import { deletePersonaMemory, listPersonaMemoryIds } from "../persona/memory";
 import { readProfileRaw, writeProfile } from "../profile/profile";
+import { learningOnlyProfile } from "../profile/sanity";
 
 // One-file learning-data backup: every SQLite table + the Markdown profile +
 // the mirrored user settings, as a single human-readable JSON bundle. Secrets
@@ -185,7 +181,7 @@ function portableDataFromLegacy(
           ),
           targetLanguage: stringValue(config.targetLanguage, "English"),
           level: stringValue(config.level, "B1"),
-          profileMarkdown: bundle.profileMd ?? "",
+          profileMarkdown: learningOnlyProfile(bundle.profileMd ?? ""),
           createdAt: isoDate(bundle.exportedAt),
           updatedAt: isoDate(bundle.exportedAt),
         }
@@ -495,7 +491,7 @@ function legacyBundleFromPortable(
     tables,
     profileMd:
       typeof profile.profileMarkdown === "string"
-        ? profile.profileMarkdown
+        ? learningOnlyProfile(profile.profileMarkdown)
         : null,
     settings: {},
     restoreScope: "portable",
@@ -569,17 +565,13 @@ export async function buildBackupBundle(): Promise<{
     const value = localStorage.getItem(key);
     if (value !== null) settings[key] = value;
   }
-  const personaMemories: Record<string, string> = {};
-  for (const id of await listPersonaMemoryIds()) {
-    personaMemories[id] = await readPersonaMemory(id);
-  }
+  const rawProfile = await readProfileRaw();
   const bundle: BackupBundle = {
     kind: BACKUP_KIND,
     version: BACKUP_VERSION,
     exportedAt: Date.now(),
     tables,
-    profileMd: await readProfileRaw(),
-    personaMemories,
+    profileMd: rawProfile ? learningOnlyProfile(rawProfile) : null,
     settings,
   };
   const portable: PortableBackupEnvelope = {
@@ -727,18 +719,10 @@ export async function importBackupBundle(bundle: BackupBundle): Promise<void> {
   await ensureBuiltInPersonaAgents();
   if (bundle.version < 2) await backfillLegacyPersonaChat();
 
-  // Relationship-memory Markdown is a desktop-native extension. A portable
-  // import from iOS must not silently erase it while replacing shared data.
-  if (bundle.restoreScope !== "portable") {
-    for (const id of await listPersonaMemoryIds()) {
-      await deletePersonaMemory(id);
-    }
-    if (bundle.personaMemories && typeof bundle.personaMemories === "object") {
-      for (const [id, content] of Object.entries(bundle.personaMemories)) {
-        if (typeof content === "string")
-          await restorePersonaMemory(id, content);
-      }
-    }
+  // Old backups may contain relationship-memory Markdown. It is intentionally
+  // ignored, and local legacy files are purged for every restore scope.
+  for (const id of await listPersonaMemoryIds()) {
+    await deletePersonaMemory(id);
   }
   if (typeof bundle.profileMd === "string") {
     await writeProfile(bundle.profileMd);

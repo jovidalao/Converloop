@@ -6,7 +6,7 @@ const base: ConversationContext = {
   nativeLanguage: "Chinese",
   targetLanguage: "English",
   level: "B1",
-  profileSlice: "The learner enjoys hiking.",
+  profileSlice: "## Working on\n- Conditionals",
   experiencePreferences: "",
   comfortableItems: [],
   reviewItems: [],
@@ -23,7 +23,6 @@ const base: ConversationContext = {
     accent: "British English",
     register: "casual",
     conversationPace: "brisk",
-    relationshipMemory: "## Shared context\n- We discussed changing careers.",
   },
   groupMembers: ["Maya — warm", "Alex — curious"],
   namedHistory:
@@ -44,7 +43,7 @@ function capture(calls: GenerateOptions[]): ModelProvider {
 }
 
 describe("persona conversation prompt", () => {
-  it("injects identity, relationship memory and named group history", async () => {
+  it("injects identity and current group history without relationship memory", async () => {
     const calls: GenerateOptions[] = [];
     await converse(capture(calls), base, () => {});
 
@@ -55,9 +54,10 @@ describe("persona conversation prompt", () => {
     expect(system).toContain("You are Alex");
     expect(system).toContain("Challenge ideas kindly");
     expect(system).toContain("British English");
-    expect(system).toContain("changing careers");
     expect(system).toContain("Maya: What attracts you");
     expect(system).toContain("Maya — warm");
+    expect(system).toContain("do not maintain a");
+    expect(system).not.toContain("YOUR RELATIONSHIP MEMORY");
     expect(
       calls[0].messages.filter((message) => message.role === "user"),
     ).toEqual([{ role: "user", content: "What would you do?" }]);
