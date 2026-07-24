@@ -6,7 +6,7 @@ import {
   UploadIcon,
   WandSparklesIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "@/i18n";
 import { type DisplayError, describeError } from "@/lib/error-display";
 import {
@@ -14,6 +14,12 @@ import {
   importAgentPackage,
   reviewAgentPackage,
 } from "../agent-package";
+import {
+  type CanDoGoal,
+  canDoEvidence,
+  listCanDoGoals,
+  recordCanDoEvidence,
+} from "../db/can-do-goals";
 import {
   DATA_SCOPE_LABELS,
   LEARNING_DATA_SCOPES,
@@ -29,6 +35,11 @@ import {
   setLearningProjectLessonDone,
   updateLearningProject,
 } from "../db/learning-projects";
+import {
+  type ImportedMaterial,
+  importLearningMaterial,
+  materialProjectRequest,
+} from "../materials/import";
 import {
   createCustomLearningAgentFromDescription,
   createLearningProjectFromGoal,
@@ -89,7 +100,11 @@ export function LearningAgentsView({
   const [lessonBusy, setLessonBusy] = useState(false);
   const [projectRequest, setProjectRequest] = useState("");
   const [projectBusy, setProjectBusy] = useState(false);
+  const [material, setMaterial] = useState<ImportedMaterial | null>(null);
+  const [materialTask, setMaterialTask] = useState("");
+  const [materialBusy, setMaterialBusy] = useState(false);
   const [projects, setProjects] = useState<LearningProject[]>([]);
+  const [canDoGoals, setCanDoGoals] = useState<CanDoGoal[]>([]);
   const [lessons, setLessons] = useState<LearningAgentMeta[]>([]);
   const [packageText, setPackageText] = useState("");
   const [packageBusy, setPackageBusy] = useState(false);
@@ -100,21 +115,31 @@ export function LearningAgentsView({
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<DisplayError | null>(null);
   const [retryAction, setRetryAction] = useState<(() => void) | null>(null);
+  const materialInputRef = useRef<HTMLInputElement>(null);
 
   const refreshLocalItems = useCallback(
     () =>
-      Promise.all([listLearningProjects(), listLearningAgents()]).then(
-        ([projectRows, lessonRows]) => {
-          setProjects(projectRows);
-          setLessons(lessonRows);
-        },
-      ),
+      Promise.all([
+        listLearningProjects(),
+        listLearningAgents(),
+        listCanDoGoals(),
+      ]).then(([projectRows, lessonRows, goalRows]) => {
+        setProjects(projectRows);
+        setLessons(lessonRows);
+        setCanDoGoals(goalRows);
+      }),
     [],
   );
 
   useEffect(() => {
     void refreshLocalItems();
   }, [refreshLocalItems]);
+
+  useEffect(() => {
+    return () => {
+      if (material?.kind === "image") URL.revokeObjectURL(material.previewUrl);
+    };
+  }, [material]);
 
   function reportError(e: unknown, retry?: () => void) {
     setError(describeError(e, t));
@@ -145,6 +170,51 @@ export function LearningAgentsView({
     }
   }
 
+  async function chooseMaterial(file: File | undefined) {
+    if (!file) return;
+    setError(null);
+    try {
+      const next = await importLearningMaterial(file);
+      setMaterial((previous) => {
+        if (previous?.kind === "image")
+          URL.revokeObjectURL(previous.previewUrl);
+        return next;
+      });
+    } catch (e) {
+      reportError(e);
+    }
+  }
+
+  async function generateMaterialProject() {
+    if (!material || materialBusy) return;
+    if (material.kind === "image" && !materialTask.trim()) {
+      setError(t("learningAgents.imageDescriptionRequired"));
+      return;
+    }
+    setMaterialBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const result = await createLearningProjectFromGoal(
+        materialProjectRequest({ material, userTask: materialTask }),
+      );
+      await refreshLocalItems();
+      await onRefresh();
+      setMessage(
+        t("learningAgents.projectCreated", {
+          n: result.createdLearningAgentIds.length,
+        }),
+      );
+      if (material.kind === "image") URL.revokeObjectURL(material.previewUrl);
+      setMaterial(null);
+      setMaterialTask("");
+    } catch (e) {
+      reportError(e);
+    } finally {
+      setMaterialBusy(false);
+    }
+  }
+
   async function generateLesson() {
     const text = lessonRequest.trim();
     if (!text || lessonBusy) return;
@@ -162,6 +232,28 @@ export function LearningAgentsView({
       reportError(e, () => void generateLesson());
     } finally {
       setLessonBusy(false);
+    }
+  }
+
+  async function recordGoalAttempt(
+    goal: CanDoGoal,
+    stage: "baseline" | "transfer",
+  ) {
+    setError(null);
+    try {
+      await recordCanDoEvidence(
+        goal.id,
+        stage,
+        stage === "baseline" ? goal.baselineTask : goal.transferTask,
+      );
+      await refreshLocalItems();
+      setMessage(
+        stage === "baseline"
+          ? t("learningAgents.baselineRecorded")
+          : t("learningAgents.transferRecorded"),
+      );
+    } catch (e) {
+      reportError(e);
     }
   }
 
@@ -305,6 +397,84 @@ export function LearningAgentsView({
         </Button>
       </div>
 
+      <div className="mt-4 rounded-lg border bg-card p-3">
+        <div className="mb-1 text-ui-body font-semibold">
+          {t("learningAgents.materialTitle")}
+        </div>
+        <p className="m-0 mb-2 text-ui-caption leading-relaxed text-ui-muted">
+          {t("learningAgents.materialDescription")}
+        </p>
+        <input
+          ref={materialInputRef}
+          type="file"
+          accept=".txt,.md,.csv,.json,.pdf,text/*,application/pdf,image/*"
+          className="hidden"
+          onChange={(event) => {
+            void chooseMaterial(event.target.files?.[0]);
+            event.currentTarget.value = "";
+          }}
+        />
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => materialInputRef.current?.click()}
+        >
+          <UploadIcon size={15} />
+          {material
+            ? t("learningAgents.replaceMaterial")
+            : t("learningAgents.chooseMaterial")}
+        </Button>
+        {material && (
+          <div className="mt-2 rounded-md border bg-background p-2.5">
+            <div className="text-ui-caption font-medium text-foreground">
+              {material.name}
+            </div>
+            {material.kind === "image" ? (
+              <img
+                src={material.previewUrl}
+                alt=""
+                className="mt-2 max-h-48 max-w-full rounded border object-contain"
+              />
+            ) : (
+              <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-muted p-2 text-ui-caption text-ui-muted">
+                {material.text.slice(0, 3000)}
+              </pre>
+            )}
+            <Textarea
+              value={materialTask}
+              onChange={(event) => setMaterialTask(event.target.value)}
+              placeholder={
+                material.kind === "image"
+                  ? t("learningAgents.imageTaskPlaceholder")
+                  : t("learningAgents.materialTaskPlaceholder")
+              }
+              className="mt-2 min-h-20 resize-none"
+            />
+            {material.kind === "image" && (
+              <p className="m-0 mt-1 text-ui-caption text-warning">
+                {t("learningAgents.imageCapabilityNote")}
+              </p>
+            )}
+            <Button
+              type="button"
+              size="sm"
+              className="mt-2"
+              disabled={
+                materialBusy ||
+                (material.kind === "image" && !materialTask.trim())
+              }
+              onClick={() => void generateMaterialProject()}
+            >
+              <ListChecksIcon size={15} />
+              {materialBusy
+                ? t("learningAgents.planning")
+                : t("learningAgents.createFromMaterial")}
+            </Button>
+          </div>
+        )}
+      </div>
+
       {projects.length > 0 && (
         <div className="mt-4 border-y py-3">
           <div className="mb-2 text-ui-body font-semibold">
@@ -322,6 +492,9 @@ export function LearningAgentsView({
               const doneCount = projectLessons.filter((lesson) =>
                 completedIds.has(lesson.id),
               ).length;
+              const projectGoals = canDoGoals.filter(
+                (goal) => goal.projectId === project.id,
+              );
               return (
                 <div
                   key={project.id}
@@ -362,6 +535,93 @@ export function LearningAgentsView({
                   </button>
                   {open && (
                     <div className="border-t px-3 py-3">
+                      {projectGoals.length > 0 && (
+                        <div className="mb-3 flex flex-col gap-2">
+                          <div className="text-ui-caption font-medium text-ui-muted">
+                            {t("learningAgents.canDoGoals")}
+                          </div>
+                          {projectGoals.map((goal) => {
+                            const evidence = canDoEvidence(goal);
+                            const baselineDone = evidence.some(
+                              (item) => item.stage === "baseline",
+                            );
+                            const transferDone = evidence.some(
+                              (item) => item.stage === "transfer",
+                            );
+                            return (
+                              <div
+                                key={goal.id}
+                                className="rounded-md border bg-background p-2.5"
+                              >
+                                <div className="flex items-start gap-2">
+                                  <CheckCircle2Icon
+                                    size={17}
+                                    className={
+                                      goal.status === "achieved"
+                                        ? "mt-0.5 shrink-0 text-success"
+                                        : "mt-0.5 shrink-0 text-ui-muted"
+                                    }
+                                  />
+                                  <div className="min-w-0 flex-1">
+                                    <div className="font-medium text-foreground">
+                                      {goal.title}
+                                    </div>
+                                    <p className="m-0 mt-0.5 text-ui-caption text-ui-muted">
+                                      {goal.description}
+                                    </p>
+                                  </div>
+                                </div>
+                                <div className="mt-2 grid gap-1.5">
+                                  <div className="rounded bg-muted px-2 py-1.5 text-ui-caption">
+                                    <span className="font-medium">
+                                      {t("learningAgents.baselineTask")}:
+                                    </span>{" "}
+                                    {goal.baselineTask}
+                                  </div>
+                                  <div className="rounded bg-muted px-2 py-1.5 text-ui-caption">
+                                    <span className="font-medium">
+                                      {t("learningAgents.transferTask")}:
+                                    </span>{" "}
+                                    {goal.transferTask}
+                                  </div>
+                                </div>
+                                <div className="mt-2 flex gap-1.5">
+                                  <Button
+                                    type="button"
+                                    variant={
+                                      baselineDone ? "secondary" : "outline"
+                                    }
+                                    size="sm"
+                                    disabled={baselineDone}
+                                    onClick={() =>
+                                      void recordGoalAttempt(goal, "baseline")
+                                    }
+                                  >
+                                    {baselineDone
+                                      ? t("learningAgents.baselineDone")
+                                      : t("learningAgents.recordBaseline")}
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    variant={
+                                      transferDone ? "secondary" : "outline"
+                                    }
+                                    size="sm"
+                                    disabled={transferDone}
+                                    onClick={() =>
+                                      void recordGoalAttempt(goal, "transfer")
+                                    }
+                                  >
+                                    {transferDone
+                                      ? t("learningAgents.transferDone")
+                                      : t("learningAgents.recordTransfer")}
+                                  </Button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
                       {details.nextActions.length > 0 && (
                         <div className="mb-3">
                           <div className="mb-1 text-ui-caption font-medium text-ui-muted">

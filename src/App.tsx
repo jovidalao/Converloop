@@ -388,6 +388,11 @@ function App() {
     setCoachOpen((c) => !c);
   }, []);
 
+  const openFullCoach = useCallback(() => {
+    setSmallWindow(false);
+    setCoachOpen(true);
+  }, []);
+
   const toggleSmallWindow = useCallback(() => {
     setSmallWindow((c) => !c);
   }, []);
@@ -725,6 +730,8 @@ function App() {
     await createConversation(undefined, id);
     setActiveConversationId(id);
     setDraftId((current) => (current === id ? crypto.randomUUID() : current));
+    setDraftKind("chat");
+    await refresh();
   }
 
   // Materialize a drill draft into a real drill conversation seeded with the chosen params. Called by
@@ -1199,6 +1206,25 @@ function App() {
                         {coachToggleShortcut}
                       </kbd>
                     )}
+                  </TooltipContent>
+                </Tooltip>
+              )}
+              {smallWindow && coachEligible && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="codex-chrome-button"
+                      onClick={openFullCoach}
+                      aria-label={t("app.openFullCoach")}
+                    >
+                      <GraduationCapIcon />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom" align="end">
+                    <span>{t("app.openFullCoach")}</span>
                   </TooltipContent>
                 </Tooltip>
               )}

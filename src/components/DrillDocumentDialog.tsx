@@ -1,11 +1,12 @@
 import {
   CheckIcon,
   ClipboardCopyIcon,
+  FileUpIcon,
   SaveIcon,
   SparklesIcon,
   XIcon,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "@/i18n";
 import { buildDrillAuthoringSpec } from "../drills/authoring-spec";
 import { parseDrillDocument } from "../drills/format";
@@ -14,6 +15,29 @@ import { generateDrillDocumentFromDescription } from "../orchestrator";
 import { Button } from "./ui/button";
 import { Spinner } from "./ui/spinner";
 import { Textarea } from "./ui/textarea";
+
+const EXAMPLE_DRILL_MD = `---
+format: converloop/drill@1
+name: Oral Translation
+description: Translate native-language sentences aloud.
+locales:
+  zh-CN: { name: 口头翻译, description: 看母语句子,口头说出目标语。 }
+icon: languages
+interaction: chat
+setup: topic
+grading: tutor
+mastery: production
+hints: off
+---
+
+# Task
+
+Each turn, give the learner ONE {{native_language}} sentence themed around "{{setup}}" to translate aloud into {{target_language}}, calibrated to {{level}}. After they answer, give a one-line natural reference translation, then the next sentence. Do not correct — another agent handles grading.
+
+# Opening
+
+Present the first sentence immediately. No greeting.
+`;
 
 // Create/edit a training mode as what it really is: one drill@1 Markdown document. The same surface
 // covers all three creation paths — describe-to-AI (fills the textarea), paste from an external AI
@@ -37,6 +61,7 @@ export function DrillDocumentDialog({
   const [generateError, setGenerateError] = useState<string | null>(null);
   const [specCopied, setSpecCopied] = useState(false);
   const [saving, setSaving] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -55,6 +80,11 @@ export function DrillDocumentDialog({
     await navigator.clipboard.writeText(buildDrillAuthoringSpec());
     setSpecCopied(true);
     window.setTimeout(() => setSpecCopied(false), 2500);
+  }
+
+  async function importMarkdown(file: File) {
+    setDoc(await file.text());
+    if (fileRef.current) fileRef.current.value = "";
   }
 
   async function generate() {
@@ -153,21 +183,49 @@ export function DrillDocumentDialog({
               </div>
               <div className="flex items-center justify-between gap-2 text-ui-caption text-ui-muted">
                 <span className="min-w-0">{t("drillDialog.externalHint")}</span>
-                <button
-                  type="button"
-                  className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-primary hover:bg-accent"
-                  onClick={() => void copySpec()}
-                >
-                  {specCopied ? (
-                    <CheckIcon size={13} />
-                  ) : (
-                    <ClipboardCopyIcon size={13} />
-                  )}
-                  {specCopied
-                    ? t("drillDialog.specCopied")
-                    : t("drillDialog.copySpec")}
-                </button>
+                <div className="flex shrink-0 flex-wrap justify-end gap-1">
+                  <button
+                    type="button"
+                    className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-primary hover:bg-accent"
+                    onClick={() => setDoc(EXAMPLE_DRILL_MD)}
+                  >
+                    <SparklesIcon size={13} />
+                    {t("drillDialog.insertExample")}
+                  </button>
+                  <button
+                    type="button"
+                    className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-primary hover:bg-accent"
+                    onClick={() => fileRef.current?.click()}
+                  >
+                    <FileUpIcon size={13} />
+                    {t("drillDialog.importMarkdown")}
+                  </button>
+                  <button
+                    type="button"
+                    className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-primary hover:bg-accent"
+                    onClick={() => void copySpec()}
+                  >
+                    {specCopied ? (
+                      <CheckIcon size={13} />
+                    ) : (
+                      <ClipboardCopyIcon size={13} />
+                    )}
+                    {specCopied
+                      ? t("drillDialog.specCopied")
+                      : t("drillDialog.copySpec")}
+                  </button>
+                </div>
               </div>
+              <input
+                ref={fileRef}
+                type="file"
+                accept=".md,.markdown,.txt,text/markdown,text/plain"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void importMarkdown(file);
+                }}
+              />
               {generateError && (
                 <p
                   className="m-0 text-ui-caption text-destructive"

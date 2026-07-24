@@ -24,6 +24,9 @@ export const masteryItem = sqliteTable("mastery_item", {
   seenCount: integer("seen_count").notNull().default(0),
   errorCount: integer("error_count").notNull().default(0),
   lastSeenAt: integer("last_seen_at").notNull(),
+  // Last active-retrieval time (correct/error/gap), as opposed to lastSeenAt which also moves on passive
+  // exposure. Existing rows are migration-backfilled; NULL means a new item has never been retrieved.
+  lastRetrievedAt: integer("last_retrieved_at"),
   example: text("example"),
   notes: text("notes"),
 });
@@ -221,6 +224,26 @@ export const learningProject = sqliteTable("learning_project", {
 
 export type LearningProject = typeof learningProject.$inferSelect;
 export type NewLearningProject = typeof learningProject.$inferInsert;
+
+export const canDoGoal = sqliteTable("can_do_goal", {
+  id: text("id").primaryKey(),
+  projectId: text("project_id"),
+  title: text("title").notNull(),
+  description: text("description").notNull(),
+  baselineTask: text("baseline_task").notNull(),
+  transferTask: text("transfer_task").notNull(),
+  status: text("status", {
+    enum: ["active", "achieved", "archived"],
+  })
+    .notNull()
+    .default("active"),
+  evidenceJson: text("evidence_json").notNull().default("[]"),
+  createdAt: integer("created_at").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+});
+
+export type CanDoGoal = typeof canDoGoal.$inferSelect;
+export type NewCanDoGoal = typeof canDoGoal.$inferInsert;
 
 // Internal application continuity markers. Not user preferences; must be backed up / migrated with the database.
 export const appState = sqliteTable("app_state", {

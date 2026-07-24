@@ -63,6 +63,7 @@ export function DrillStartScreen({
       description={drill.intro}
       recommendedLabel={t("drill.recommendedTopics")}
       refreshLabel={t("drill.refresh")}
+      emptyLabel={t("drill.noRecommendedTopics")}
       topics={topics}
       refreshing={refreshing}
       error={error}

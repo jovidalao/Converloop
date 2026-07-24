@@ -63,26 +63,21 @@ describe("segmentDictationSentences", () => {
     expect(segmentDictationSentences("Sure!")).toEqual([]);
   });
 
-  it("does not split an over-long sentence at commas", () => {
+  it("breaks an over-long sentence on clause punctuation", () => {
     const long =
-      "Actually, I have a lot of favorites, but since they're Chinese teas, I usually go for jasmine or oolong after dinner.";
-    expect(segmentDictationSentences(long)).toEqual([long]);
-  });
-
-  it("breaks an over-long sentence on stronger clause punctuation", () => {
-    const long =
-      "I went to the market this morning; then I cooked a big lunch for everyone; finally I cleaned the whole kitchen before dark.";
+      "I went to the market this morning, then I cooked a big lunch for everyone, and finally I cleaned the whole kitchen before dark.";
     const out = segmentDictationSentences(long);
     expect(out.length).toBeGreaterThan(1);
-    expect(out.every((s) => s.split(/\s+/).filter(Boolean).length <= 18)).toBe(
+    expect(out.every((s) => s.split(/\s+/).filter(Boolean).length <= 12)).toBe(
       true,
     );
+    // No words are lost — joined pieces equal the original word sequence.
     expect(out.join(" ")).toBe(long);
   });
 
-  it("leaves a long sentence whole when it has no safe clause punctuation", () => {
+  it("leaves a long sentence whole when it has no clause punctuation to break on", () => {
     const runOn =
-      "the quick brown fox jumped over the lazy sleeping dog again and again all day without taking a single quiet break";
+      "the quick brown fox jumped over the lazy sleeping dog again and again all day";
     expect(segmentDictationSentences(runOn)).toEqual([runOn]);
   });
 

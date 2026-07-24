@@ -37,6 +37,7 @@ describe("Task Agent", () => {
     expect(name).toBe("GeneratedLearningProject");
     expect(schema.$schema).toBeUndefined();
     expect((schema as any).properties).toHaveProperty("suggested_lessons");
+    expect((schema as any).properties).toHaveProperty("can_do_goals");
   });
 
   it("maps generated lessons into bounded learning agent drafts", async () => {
@@ -59,6 +60,17 @@ describe("Task Agent", () => {
           },
         ],
         next_actions: ["Start the project walkthrough lesson"],
+        can_do_goals: [
+          {
+            title: "Can explain one frontend project",
+            description:
+              "Give a clear two-minute overview and handle one follow-up question.",
+            baseline_task:
+              "Record a first project walkthrough without preparation.",
+            transfer_task:
+              "Explain a different project to a non-technical interviewer.",
+          },
+        ],
       });
     });
 
@@ -80,6 +92,11 @@ describe("Task Agent", () => {
       dataScopes: ["profile", "weak_all", "proficiency"],
       allowedTools: ["read_learning_data"],
       writebackPolicy: "none",
+    });
+    expect(plan.canDoGoals[0]).toMatchObject({
+      title: "Can explain one frontend project",
+      transferTask:
+        "Explain a different project to a non-technical interviewer.",
     });
   });
 });

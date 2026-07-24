@@ -18,6 +18,43 @@ export interface Signal {
   example?: string;
   note?: string; // additionally stored in mastery_item.notes (e.g. the idiomatic phrasing for an expression gap)
   payload?: unknown; // raw structured evidence, written to mastery_event for auditing / recomputation
+  evidenceContext?: EvidenceContext;
+}
+
+export type EvidenceModality = "writing" | "speaking" | "listening" | "reading";
+export type EvidenceAssistance =
+  | "none"
+  | "intent"
+  | "keyword"
+  | "replay"
+  | "sentence_starter"
+  | "model"
+  | "copy";
+export type EvidenceElicitation = "spontaneous" | "targeted" | "review_task";
+export type EvidenceOutcome =
+  | "correct"
+  | "partial"
+  | "error"
+  | "self_repaired"
+  | "introduced";
+
+export interface EvidenceContext {
+  modality: EvidenceModality;
+  assistance: EvidenceAssistance;
+  elicitation: EvidenceElicitation;
+  outcome: EvidenceOutcome;
+  contextId?: string;
+  responseLatencyMs?: number;
+}
+
+export type EvidenceContextInput = Omit<EvidenceContext, "outcome"> & {
+  outcome?: EvidenceOutcome;
+};
+
+export function evidenceOutcomeForSignal(kind: SignalKind): EvidenceOutcome {
+  if (kind === "correct") return "correct";
+  if (kind === "introduced") return "introduced";
+  return "error";
 }
 
 export interface MasteryCounters {
@@ -32,6 +69,13 @@ export interface RetentionInput {
   errorCount: number;
   status: MasteryStatus;
   lastSeenAt: number;
+  // Optional event-derived recall stability. When present, scheduling uses it instead of the older
+  // count-derived heuristic; the fallback keeps legacy callers/test fixtures simple.
+  stabilityDays?: number | null;
+  difficulty?: number | null;
+  // When the learner last actively retrieved this item (correct/error/gap). Existing rows are migration-
+  // backfilled from lastSeenAt; null means the item has only been exposed and has no retrieval strength.
+  lastRetrievedAt?: number | null;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -78,7 +122,7 @@ export function effectiveMasteryStatus(
   return statusOverride ?? computedStatus;
 }
 
-export function retentionStrengthDays(input: RetentionInput): number {
+function countBasedRetentionStrengthDays(input: RetentionInput): number {
   const correctCount = Math.max(0, input.seenCount - input.errorCount);
   const accuracy = input.seenCount > 0 ? correctCount / input.seenCount : 0;
   const statusBoost =
@@ -92,12 +136,27 @@ export function retentionStrengthDays(input: RetentionInput): number {
   return clamp(raw, 0.75, 30);
 }
 
+export function retentionStrengthDays(input: RetentionInput): number {
+  if (
+    typeof input.stabilityDays === "number" &&
+    Number.isFinite(input.stabilityDays) &&
+    input.stabilityDays > 0
+  ) {
+    return clamp(input.stabilityDays, 0.75, 60);
+  }
+  return countBasedRetentionStrengthDays(input);
+}
+
 export function retentionScore(
   input: RetentionInput,
   now: number = Date.now(),
 ): number {
-  if (!Number.isFinite(input.lastSeenAt) || input.lastSeenAt <= 0) return 0;
-  const elapsedDays = Math.max(0, (now - input.lastSeenAt) / DAY_MS);
+  // Decay from the last active retrieval; passive exposure (which only moves lastSeenAt) must not reset
+  // the forgetting clock. NULL is an explicit "never retrieved", so retention starts at zero.
+  const anchor = input.lastRetrievedAt;
+  if (typeof anchor !== "number" || !Number.isFinite(anchor) || anchor <= 0)
+    return 0;
+  const elapsedDays = Math.max(0, (now - anchor) / DAY_MS);
   return clamp(Math.exp(-elapsedDays / retentionStrengthDays(input)), 0, 1);
 }
 
@@ -108,13 +167,49 @@ export function dueReviewScore(
   const retention = retentionScore(input, now);
   const errorRate =
     input.seenCount > 0 ? input.errorCount / input.seenCount : 0.5;
+  const difficulty =
+    typeof input.difficulty === "number" && Number.isFinite(input.difficulty)
+      ? clamp(input.difficulty, 0, 1)
+      : errorRate;
   const statusNeed =
     input.status === "struggling"
       ? 1.25
       : input.status === "learning"
         ? 1
         : 0.7;
-  return (1 - retention) * statusNeed + errorRate * 0.35;
+  return (1 - retention) * statusNeed + errorRate * 0.3 + difficulty * 0.1;
+}
+
+// A "known" item is re-surfaced for review only once its predicted recall has decayed below this. Fresh
+// known items stay retired; genuinely-faded ones come back — the forgetting curve the app already models
+// (getReviewDueList previously excluded ALL known items, so decayed-known were never reviewed again, and
+// dueReviewScore's known→0.7 branch could never fire). Non-known items are always review-eligible.
+// Tunable: higher = re-review known material sooner / more often; lower = only clearly-forgotten items.
+export const KNOWN_REVIEW_RETENTION = 0.6;
+
+// Rank review candidates by how overdue they are (dueReviewScore), keeping only items worth surfacing:
+// every non-known item, plus known items whose retention has decayed past KNOWN_REVIEW_RETENTION. Pure +
+// tested; getReviewDueList is the thin DB wrapper that feeds it rows. Ties break toward lower retention,
+// then label, for a stable order.
+export function rankReviewDue<T extends RetentionInput & { label: string }>(
+  candidates: T[],
+  now: number,
+  limit: number,
+): (T & { retention: number; dueScore: number })[] {
+  return candidates
+    .map((c) => ({
+      ...c,
+      retention: retentionScore(c, now),
+      dueScore: dueReviewScore(c, now),
+    }))
+    .filter((c) => c.status !== "known" || c.retention < KNOWN_REVIEW_RETENTION)
+    .sort(
+      (a, b) =>
+        b.dueScore - a.dueScore ||
+        a.retention - b.retention ||
+        (a.label > b.label ? 1 : -1),
+    )
+    .slice(0, limit);
 }
 
 // Formulas can be tuned later; the key is that they live in code and are testable.
@@ -140,6 +235,276 @@ export function applySignal(
     prev.errorCount + (kind === "error" || kind === "gap" ? 1 : 0);
   const status = statusFromCounts(seenCount, errorCount);
   return { seenCount, errorCount, status, lastSeenAt: now };
+}
+
+export function signalCountsAsRetrieval(
+  kind: SignalKind,
+  context?: EvidenceContext | null,
+): boolean {
+  if (kind === "introduced") return false;
+  if (kind !== "correct") return true;
+  return !["sentence_starter", "model", "copy"].includes(
+    context?.assistance ?? "none",
+  );
+}
+
+export function applyEvidenceSignal(
+  prev: Pick<MasteryCounters, "seenCount" | "errorCount">,
+  kind: SignalKind,
+  context: EvidenceContext | null | undefined,
+  now: number = Date.now(),
+): MasteryCounters {
+  return applySignal(
+    prev,
+    signalCountsAsRetrieval(kind, context) ? kind : "introduced",
+    now,
+  );
+}
+
+// Minimum seen_count that makes an item read as "known" given its errors: error rate lands just under the
+// 0.15 "known" threshold, and never below the 3-seen learning floor. Shared by markMasteryKnown (the live
+// path) and foldMasteryAccounting (replay) so the bump is computed in exactly one place.
+export function minSeenForKnown(errorCount: number): number {
+  return errorCount === 0 ? 3 : Math.floor(errorCount / 0.149) + 1;
+}
+
+// Minimal projection of a mastery_event row needed to recompute accounting. Pure — no DB.
+export interface MasteryEventLike {
+  createdAt: number;
+  kind: SignalKind;
+  source: "tutor" | "review" | "manual";
+  payloadJson: string | null;
+}
+
+interface ManualActionPayload {
+  manual_action?: string;
+  status?: MasteryStatus;
+  seenCount?: number;
+  errorCount?: number;
+  lastSeenAt?: number;
+  lastRetrievedAt?: number | null;
+}
+
+function parseManualAction(
+  payloadJson: string | null,
+): ManualActionPayload | null {
+  if (!payloadJson) return null;
+  try {
+    const value: unknown = JSON.parse(payloadJson);
+    if (value && typeof value === "object" && "manual_action" in value) {
+      return value as ManualActionPayload;
+    }
+  } catch {
+    // Malformed payload — treat as an audit-only manual event.
+  }
+  return null;
+}
+
+export function evidenceContextFromPayload(
+  payloadJson: string | null,
+): EvidenceContext | null {
+  if (!payloadJson) return null;
+  try {
+    const value = JSON.parse(payloadJson) as {
+      evidence_context?: EvidenceContext;
+    };
+    return value.evidence_context ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export interface MasteryAccounting extends MasteryCounters {
+  // Last active-retrieval time across the timeline (correct/error/gap signals, or an explicit manual-known
+  // override); null if the item has only ever been passively exposed. Feeds the row's decay anchor.
+  lastRetrievedAt: number | null;
+}
+
+export interface RetentionModel {
+  // FSRS-lite state derived from the event ledger. This is intentionally small: no dependency, no optimizer,
+  // no 1-4 grade assumption. It only needs to distinguish spaced success, failure/lapse, and assistance.
+  stabilityDays: number;
+  difficulty: number;
+  lastRetrievedAt: number | null;
+}
+
+function retentionSeedFromSnapshot(
+  action: ManualActionPayload,
+): RetentionModel {
+  const seenCount = action.seenCount ?? 0;
+  const errorCount = action.errorCount ?? 0;
+  const status = action.status ?? statusFromCounts(seenCount, errorCount);
+  const stabilityDays = countBasedRetentionStrengthDays({
+    seenCount,
+    errorCount,
+    status,
+    lastSeenAt: action.lastSeenAt ?? 0,
+    lastRetrievedAt: action.lastRetrievedAt,
+  });
+  const accuracy =
+    seenCount > 0 ? Math.max(0, seenCount - errorCount) / seenCount : 0.5;
+  return {
+    stabilityDays,
+    difficulty: clamp(0.85 - accuracy * 0.45 + errorCount * 0.03, 0.15, 0.95),
+    lastRetrievedAt: action.lastRetrievedAt ?? null,
+  };
+}
+
+function applyRetentionAttempt(
+  prev: RetentionModel,
+  kind: SignalKind,
+  createdAt: number,
+): RetentionModel {
+  const elapsedDays =
+    prev.lastRetrievedAt == null
+      ? 0
+      : Math.max(0, (createdAt - prev.lastRetrievedAt) / DAY_MS);
+  const success = kind === "correct";
+
+  if (success) {
+    const base = prev.stabilityDays > 0 ? prev.stabilityDays : 1;
+    const spacingRatio = elapsedDays > 0 ? elapsedDays / base : 0;
+    const spacingGain = clamp(spacingRatio, 0.2, 2.5);
+    const nextDifficulty = clamp(prev.difficulty - 0.07, 0.1, 0.95);
+    return {
+      stabilityDays: clamp(base * (1.15 + spacingGain * 0.28), 0.75, 60),
+      difficulty: nextDifficulty,
+      lastRetrievedAt: createdAt,
+    };
+  }
+
+  const base = prev.stabilityDays > 0 ? prev.stabilityDays : 1;
+  return {
+    stabilityDays: clamp(
+      Math.min(base * 0.55, Math.max(0.75, elapsedDays * 0.35)),
+      0.75,
+      60,
+    ),
+    difficulty: clamp(prev.difficulty + 0.13, 0.1, 0.95),
+    lastRetrievedAt: createdAt,
+  };
+}
+
+function applyManualKnownRetention(
+  prev: RetentionModel,
+  createdAt: number,
+): RetentionModel {
+  return {
+    stabilityDays: Math.max(prev.stabilityDays, 4),
+    difficulty: clamp(prev.difficulty - 0.05, 0.1, 0.95),
+    lastRetrievedAt: createdAt,
+  };
+}
+
+export function foldRetentionModel(events: MasteryEventLike[]): RetentionModel {
+  let model: RetentionModel = {
+    stabilityDays: 0,
+    difficulty: 0.5,
+    lastRetrievedAt: null,
+  };
+  const ordered = [...events].sort((a, b) => a.createdAt - b.createdAt);
+  for (const ev of ordered) {
+    if (ev.source !== "manual") {
+      const context = evidenceContextFromPayload(ev.payloadJson);
+      if (signalCountsAsRetrieval(ev.kind, context)) {
+        model = applyRetentionAttempt(model, ev.kind, ev.createdAt);
+      }
+      continue;
+    }
+
+    const action = parseManualAction(ev.payloadJson);
+    switch (action?.manual_action) {
+      case "create_mastery_item":
+      case "projection_baseline":
+        model = retentionSeedFromSnapshot(action);
+        break;
+      case "mark_known":
+        model = applyManualKnownRetention(model, ev.createdAt);
+        break;
+      case "set_status":
+        if (action.status === "known") {
+          model = applyManualKnownRetention(model, ev.createdAt);
+        }
+        break;
+    }
+  }
+  return model;
+}
+
+// PROJECTOR: deterministically recompute an item's accounting snapshot (counts/status/lastSeenAt and the
+// retrieval anchor) from its full event timeline. Signal events fold through the SAME applySignal the live
+// write uses, so replay and the incremental path can never diverge; manual events (create / set_status /
+// mark_known / merge) replay from their payloads. This is what makes a scoring-formula change safe: tweak
+// the formula, then rebuild from events. It recomputes ONLY the code-owned accounting — user-owned fields
+// (notes / label / example, some edited via paths that write no event) live on the row and are left as-is.
+export function foldMasteryAccounting(
+  events: MasteryEventLike[],
+): MasteryAccounting {
+  let state: MasteryCounters = {
+    seenCount: 0,
+    errorCount: 0,
+    status: "learning",
+    lastSeenAt: 0,
+  };
+  // Only active retrievals (correct/error/gap) advance this — passive exposure (introduced) and manual
+  // edits do not, so the forgetting clock isn't reset by merely showing the item again.
+  let lastRetrievedAt: number | null = null;
+  const ordered = [...events].sort((a, b) => a.createdAt - b.createdAt);
+  for (const ev of ordered) {
+    if (ev.source !== "manual") {
+      const context = evidenceContextFromPayload(ev.payloadJson);
+      state = applyEvidenceSignal(
+        { seenCount: state.seenCount, errorCount: state.errorCount },
+        ev.kind,
+        context,
+        ev.createdAt,
+      );
+      if (signalCountsAsRetrieval(ev.kind, context))
+        lastRetrievedAt = ev.createdAt;
+      continue;
+    }
+    const action = parseManualAction(ev.payloadJson);
+    switch (action?.manual_action) {
+      case "create_mastery_item":
+      case "projection_baseline":
+        state = {
+          seenCount: action.seenCount ?? state.seenCount,
+          errorCount: action.errorCount ?? state.errorCount,
+          status: action.status ?? state.status,
+          lastSeenAt: action.lastSeenAt ?? ev.createdAt,
+        };
+        lastRetrievedAt =
+          action.lastRetrievedAt === undefined
+            ? lastRetrievedAt
+            : action.lastRetrievedAt;
+        break;
+      case "set_status":
+        state = {
+          ...state,
+          status: action.status ?? state.status,
+          lastSeenAt: ev.createdAt,
+        };
+        if (action.status === "known") lastRetrievedAt = ev.createdAt;
+        break;
+      case "mark_known":
+        state = {
+          seenCount: Math.max(
+            state.seenCount,
+            minSeenForKnown(state.errorCount),
+          ),
+          errorCount: state.errorCount,
+          status: "known",
+          lastSeenAt: ev.createdAt,
+        };
+        lastRetrievedAt = ev.createdAt;
+        break;
+      default:
+        // merge_mastery_items and any other audit-only manual event: the count changes already arrive via
+        // the (key-rewritten) signal events folded above — just advance the recency clock.
+        state = { ...state, lastSeenAt: ev.createdAt };
+    }
+  }
+  return { ...state, lastRetrievedAt };
 }
 
 // issues[] → error signals (span_original treated as real error evidence);

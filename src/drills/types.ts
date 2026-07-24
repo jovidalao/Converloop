@@ -81,6 +81,25 @@ export interface ReviewDrillItem {
   type: string;
   example: string | null;
   notes: string | null;
+  retrievalStage?: "cued" | "free" | "transfer";
+  assistance?:
+    | "none"
+    | "intent"
+    | "keyword"
+    | "replay"
+    | "sentence_starter"
+    | "model"
+    | "copy";
+  contextStrategy?:
+    | "practical_scenario"
+    | "contrast"
+    | "new_scenario"
+    | "cross_topic";
+  reason?:
+    | "needs_first_retrieval"
+    | "repeated_errors"
+    | "scheduled_recall"
+    | "known_decay";
 }
 
 /** What a drill conversation carries in agent_modifiers_json: a live reference (modeId) plus a full

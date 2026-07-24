@@ -123,9 +123,12 @@ import {
 } from "../tts/config";
 import { synthesizeEdge } from "../tts/edge";
 import { synthesizeMimo } from "../tts/mimo";
+import { playSpeech } from "../tts/playback";
 import { clearTtsCache, getTtsCacheCount } from "../tts/speak";
 import { useConfirm } from "./confirm";
+import { MicButton } from "./MicButton";
 import { PreferencesPanel } from "./PreferencesPanel";
+import { CREDENTIALS_CHANGED_EVENT } from "./ProviderStatus";
 import { ShortcutsEditor } from "./ShortcutsEditor";
 import type { MainView } from "./Sidebar";
 import { type Accent, type Theme, useTheme } from "./theme-provider";
@@ -212,6 +215,10 @@ function SettingsGroupHeader({
       {action}
     </div>
   );
+}
+
+function notifyCredentialsChanged() {
+  window.dispatchEvent(new Event(CREDENTIALS_CHANGED_EVENT));
 }
 
 // A form field: label + control. Inside a row, flex-1 makes fields share width.
@@ -331,6 +338,7 @@ function ProviderButtonGroup({ children }: { children: ReactNode }) {
 // its own key account so switching does not lose credentials.
 function SttSettings({ targetLanguage }: { targetLanguage: string }) {
   const { t } = useTranslation();
+  const confirm = useConfirm();
   const [cfg, setCfg] = useState<SttConfig>(() => loadSttConfig());
   const [expandedStt, setExpandedStt] = useState<SttProvider | null>(
     () => loadSttConfig().sttProvider,
@@ -410,12 +418,21 @@ function SttSettings({ targetLanguage }: { targetLanguage: string }) {
     await setSecret(sttKeyAccount(provider), value);
     setKeyInputs((prev) => ({ ...prev, [provider]: "" }));
     setKeyStatus((prev) => ({ ...prev, [provider]: true }));
+    notifyCredentialsChanged();
     setStatus({ provider, text: t("settings.stt.keySaved") });
   }
 
   async function clearKey(provider: CloudSttProvider) {
+    if (
+      !(await confirm({
+        title: t("settings.stt.clearKeyConfirmTitle"),
+        description: t("settings.stt.clearKeyConfirmDesc"),
+      }))
+    )
+      return;
     await deleteSecret(sttKeyAccount(provider));
     setKeyStatus((prev) => ({ ...prev, [provider]: false }));
+    notifyCredentialsChanged();
     setStatus({ provider, text: t("settings.stt.keyCleared") });
   }
 
@@ -447,6 +464,44 @@ function SttSettings({ targetLanguage }: { targetLanguage: string }) {
           )}
         </div>
       </SettingsPageHeader>
+
+      <div className="flex flex-wrap items-center gap-3 rounded-md bg-accent/50 px-3 py-2">
+        <MicButton
+          disabled={!cfg.sttProvider}
+          onPartial={(text) => {
+            setStatus({
+              provider: cfg.sttProvider ?? "openai",
+              text: text
+                ? t("settings.stt.testPartial", { text })
+                : t("settings.stt.testRecording"),
+            });
+          }}
+          onTranscript={(text) => {
+            setStatus({
+              provider: cfg.sttProvider ?? "openai",
+              text: text
+                ? t("settings.stt.testResult", { text })
+                : t("settings.stt.testEmpty"),
+            });
+          }}
+          onError={(message) => {
+            setStatus({
+              provider: cfg.sttProvider ?? "openai",
+              text: message,
+            });
+          }}
+        />
+        <div className="min-w-0">
+          <p className="m-0 text-ui-body font-medium">
+            {t("settings.stt.testTitle")}
+          </p>
+          <p className="m-0 text-ui-caption leading-snug text-ui-muted">
+            {cfg.sttProvider
+              ? t("settings.stt.testHint")
+              : t("settings.stt.testNeedsProvider")}
+          </p>
+        </div>
+      </div>
 
       {cfg.sttProvider &&
         !sttSupportsLanguage(cfg.sttProvider, targetLanguage) && (
@@ -846,8 +901,10 @@ function BackupSection() {
         confirmText: t("settings.backup.importButton"),
       });
       if (!ok) return;
+      await snapshotSettingsToMirror().catch(() => {});
+      const safety = await exportBackupToDownloads();
       await importBackupBundle(bundle);
-      setStatus(t("settings.backup.imported"));
+      setStatus(t("settings.backup.imported", { safetyPath: safety.path }));
       window.setTimeout(() => window.location.reload(), 1200);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -1831,6 +1888,7 @@ export function SettingsView({
   onOpenView?: (view: MainView) => void;
 }) {
   const { t, locale } = useTranslation();
+  const confirm = useConfirm();
   const [cfg, setCfg] = useState<AppConfig>(loadConfig);
   const [ttsCfg, setTtsCfg] = useState<TtsConfig>(loadTtsConfig());
 
@@ -1964,7 +2022,16 @@ export function SettingsView({
     updateProvider(type, { model: value });
   }
 
-  function resetToPreset(type: ProviderType) {
+  async function resetToPreset(type: ProviderType) {
+    if (
+      !(await confirm({
+        title: t("settings.llm.restorePresetConfirmTitle", {
+          provider: PROVIDER_PRESETS[type].shortLabel,
+        }),
+        description: t("settings.llm.restorePresetConfirmDesc"),
+      }))
+    )
+      return;
     const p = PROVIDER_PRESETS[type];
     setCustomModel((prev) => ({ ...prev, [type]: false }));
     updateProvider(type, {
@@ -1982,12 +2049,23 @@ export function SettingsView({
     await setSecret(apiKeyAccount(type), v);
     setKeyInputs((prev) => ({ ...prev, [type]: "" }));
     setKeyStatus((prev) => ({ ...prev, [type]: true }));
+    notifyCredentialsChanged();
     setLlmStatus({ type, text: t("settings.llm.keySaved") });
   }
 
   async function clearKey(type: ProviderType) {
+    if (
+      !(await confirm({
+        title: t("settings.llm.clearKeyConfirmTitle", {
+          provider: PROVIDER_PRESETS[type].shortLabel,
+        }),
+        description: t("settings.llm.clearKeyConfirmDesc"),
+      }))
+    )
+      return;
     await deleteSecret(apiKeyAccount(type));
     setKeyStatus((prev) => ({ ...prev, [type]: false }));
+    notifyCredentialsChanged();
     setLlmStatus({ type, text: t("settings.llm.keyCleared") });
   }
 
@@ -2004,6 +2082,7 @@ export function SettingsView({
       const tokens = await loginForProvider(type);
       await setTokens(oauthAccount(type), tokens);
       setOauthTokens((prev) => ({ ...prev, [type]: tokens }));
+      notifyCredentialsChanged();
       setLlmStatus({ type, text: t("settings.llm.loginSuccess") });
     } catch (e) {
       setLlmStatus({
@@ -2016,8 +2095,18 @@ export function SettingsView({
   }
 
   async function handleOauthLogout(type: ProviderType) {
+    if (
+      !(await confirm({
+        title: t("settings.llm.logoutConfirmTitle", {
+          provider: PROVIDER_PRESETS[type].shortLabel,
+        }),
+        description: t("settings.llm.logoutConfirmDesc"),
+      }))
+    )
+      return;
     await clearTokens(oauthAccount(type));
     setOauthTokens((prev) => ({ ...prev, [type]: null }));
+    notifyCredentialsChanged();
     setLlmStatus({ type, text: t("settings.llm.loggedOut") });
   }
 
@@ -2083,6 +2172,7 @@ export function SettingsView({
     await setSecret(MIMO_TTS_KEY_ACCOUNT, ttsKeyInput.trim());
     setTtsKeyInput("");
     setHasTtsKey(true);
+    notifyCredentialsChanged();
     setTtsStatus({
       provider: "mimo",
       text: t("settings.tts.mimoKeySaved"),
@@ -2090,8 +2180,16 @@ export function SettingsView({
   }
 
   async function clearTtsKey() {
+    if (
+      !(await confirm({
+        title: t("settings.tts.clearKeyConfirmTitle"),
+        description: t("settings.tts.clearKeyConfirmDesc"),
+      }))
+    )
+      return;
     await deleteSecret(MIMO_TTS_KEY_ACCOUNT);
     setHasTtsKey(false);
+    notifyCredentialsChanged();
     setTtsStatus({ provider: "mimo", text: t("settings.tts.mimoKeyCleared") });
   }
 
@@ -2122,6 +2220,7 @@ export function SettingsView({
           text: "Hello, this is a test.",
         });
       }
+      await playSpeech(audio, `settings-tts-test:${provider}`);
       setTtsStatus({
         provider,
         text: t("settings.tts.ttsOk", { bytes: audio.byteLength }),
@@ -2137,6 +2236,15 @@ export function SettingsView({
   }
 
   async function handleClearTtsCache() {
+    if (
+      !(await confirm({
+        title: t("settings.tts.clearCacheConfirmTitle"),
+        description: t("settings.tts.clearCacheConfirmDesc", {
+          n: ttsCacheCount ?? 0,
+        }),
+      }))
+    )
+      return;
     setClearingTtsCache(true);
     setCacheStatus(null);
     try {
@@ -2380,7 +2488,7 @@ export function SettingsView({
               variant="ghost"
               size="sm"
               className="h-7 rounded-sm px-2.5 text-ui-caption text-ui-muted hover:text-foreground"
-              onClick={() => resetToPreset(type)}
+              onClick={() => void resetToPreset(type)}
             >
               <RotateCcwIcon className="size-3.5" />
               {t("settings.llm.restorePreset")}

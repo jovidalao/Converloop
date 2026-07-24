@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 import {
   agentJob,
   appState,
+  canDoGoal,
   conversation,
   learningAgent,
   learningProject,
@@ -34,6 +35,7 @@ const TABLES: [string, Table][] = [
   ["memory_proposal", memoryProposal],
   ["agent_job", agentJob],
   ["learning_project", learningProject],
+  ["can_do_goal", canDoGoal],
   ["app_state", appState],
   ["turn", turn],
 ];

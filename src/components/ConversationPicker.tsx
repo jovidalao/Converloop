@@ -6,10 +6,11 @@ import {
   ListMusicIcon,
   ListXIcon,
   MessageSquareIcon,
+  SearchIcon,
   TargetIcon,
   ZapIcon,
 } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useMemo, useRef, useState } from "react";
 import { useTranslation } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { type ConversationMeta, conversationType } from "../db/conversations";
@@ -52,12 +53,19 @@ export function ConversationPickerPopover({
   itemsByConv: Record<string, ListeningItem[]>;
   loadingIds: Set<string>;
   onToggle: (id: string) => void;
-  onSelectAll: () => void;
+  onSelectAll: (ids: string[]) => void;
   onClear: () => void;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
   const triggerRef = useRef<HTMLButtonElement>(null);
+
+  const filteredConversations = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return conversations;
+    return conversations.filter((c) => c.title.toLowerCase().includes(q));
+  }, [conversations, query]);
 
   return (
     <>
@@ -100,13 +108,19 @@ export function ConversationPickerPopover({
             {t("listening.selectConversations")}
           </span>
           <div className="flex items-center gap-1">
-            <button
-              type="button"
-              className="rounded px-1.5 py-0.5 text-ui-caption text-primary hover:bg-accent"
-              onClick={onSelectAll}
-            >
-              {t("listening.selectAll")}
-            </button>
+            {filteredConversations.length > 0 && (
+              <button
+                type="button"
+                className="rounded px-1.5 py-0.5 text-ui-caption text-primary hover:bg-accent"
+                onClick={() =>
+                  onSelectAll(filteredConversations.map((c) => c.id))
+                }
+              >
+                {t("listening.selectVisible", {
+                  n: filteredConversations.length,
+                })}
+              </button>
+            )}
             <button
               type="button"
               className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-ui-caption text-ui-muted hover:bg-accent disabled:opacity-40"
@@ -118,13 +132,26 @@ export function ConversationPickerPopover({
             </button>
           </div>
         </div>
+        <label className="flex shrink-0 items-center gap-2 border-b px-3 py-2 text-ui-caption text-ui-muted">
+          <SearchIcon className="size-3.5 shrink-0" />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={t("listening.searchConversations")}
+            className="min-w-0 flex-1 border-none bg-transparent outline-none placeholder:text-muted-foreground"
+          />
+        </label>
         <div className="min-h-0 flex-1 overflow-y-auto">
           {conversations.length === 0 ? (
             <div className="px-3 py-8 text-center text-ui-caption text-ui-muted">
               {t("sidebar.noConversations")}
             </div>
+          ) : filteredConversations.length === 0 ? (
+            <div className="px-3 py-8 text-center text-ui-caption text-ui-muted">
+              {t("commandPalette.noResults")}
+            </div>
           ) : (
-            conversations.map((c) => {
+            filteredConversations.map((c) => {
               const checked = selectedIds.includes(c.id);
               const itemList = itemsByConv[c.id];
               const loading = loadingIds.has(c.id);

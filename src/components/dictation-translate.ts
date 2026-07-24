@@ -1,10 +1,11 @@
 import { getProvider, loadConfig } from "../config";
 import { getAppState, setAppState } from "../db/app-state";
 
-// Native-language prompt for the by-meaning dictation mode: the learner reads this and reproduces the
+// Native-language prompt for the by-meaning replay mode: the learner reads this and reproduces the
 // original target sentence. Most cached lines have no stored translation, so we translate them on
 // demand and cache the result — keyed by language pair + sentence — so a sentence always shows the
-// same prompt and repeats are instant (and survive restarts/backups). Expression-gap lines never reach
+// same prompt and repeats are instant. The cache lives in SQLite app_state (not localStorage) so it
+// travels with backups, matching where review progress is stored. Expression-gap lines never reach
 // here: their native source is already on the ListeningItem (see tts/listening.ts).
 
 // Thrown when no LLM provider is configured — the view maps this to a friendly, localized message.

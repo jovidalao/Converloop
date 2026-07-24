@@ -70,7 +70,10 @@ describe("renderDrillInstructions (built-in drill documents)", () => {
     expect(text.indexOf("grammar:article_usage")).toBeLessThan(
       text.indexOf("gap:decline_request_politely"),
     );
-    expect(text).toContain("never reveal");
+    expect(text).toContain("help=none → reveal nothing");
+    expect(text).toContain(
+      "personalized variation rather than a verbatim copy",
+    );
     // Chat-interaction drill: no say contract.
     expect(text).not.toContain("[[SAY]]");
   });

@@ -30,6 +30,9 @@ export function formatReviewItemsList(items: ReviewDrillItem[]): string {
       const details = [
         item.example ? `it came up as "${oneLine(item.example)}"` : null,
         item.notes ? `note: "${oneLine(item.notes)}"` : null,
+        item.retrievalStage ? `stage=${item.retrievalStage}` : null,
+        item.assistance ? `help=${item.assistance}` : null,
+        item.contextStrategy ? `vary=${item.contextStrategy}` : null,
       ].filter(Boolean);
       return `    ${i + 1}. [${item.type}] ${item.label} (${item.key})${
         details.length ? ` — ${details.join("; ")}` : ""

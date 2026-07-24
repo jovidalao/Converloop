@@ -3,6 +3,7 @@ import { db } from "../db/client";
 import {
   agentJob,
   appState,
+  canDoGoal,
   conversation,
   learningAgent,
   learningProject,
@@ -39,6 +40,7 @@ const TABLES = {
   agent_job: agentJob,
   learning_project: learningProject,
   app_state: appState,
+  can_do_goal: canDoGoal,
 } as const;
 
 type TableName = keyof typeof TABLES;
@@ -58,6 +60,8 @@ const SETTINGS_KEYS = [
   "disabledAgents",
   "hiddenAgents",
   "builtinAgentOverrides",
+  "lang-agent.listening",
+  "lang-agent.dictation-review",
 ] as const;
 
 interface BackupBundle {
@@ -588,10 +592,8 @@ export async function importBackupBundle(bundle: BackupBundle): Promise<void> {
     }
     const rows = bundle.tables[name as TableName];
     await db.delete(table);
-    const sanitizedRows = withoutRetiredPronunciationData(
-      name,
-      Array.isArray(rows) ? rows : [],
-    );
+    if (!Array.isArray(rows)) continue; // older bundle without this table — restore as empty, not stale current data
+    const sanitizedRows = withoutRetiredPronunciationData(name, rows);
     for (let i = 0; i < sanitizedRows.length; i += 50) {
       const chunk = sanitizedRows
         .slice(i, i + 50)
@@ -610,6 +612,7 @@ export async function importBackupBundle(bundle: BackupBundle): Promise<void> {
     for (const key of SETTINGS_KEYS) {
       const value = bundle.settings[key];
       if (typeof value === "string") localStorage.setItem(key, value);
+      else localStorage.removeItem(key);
     }
   }
 }

@@ -86,6 +86,7 @@ export const en = {
     testOk: "Connected — the model replied “{sample}”.",
     loginOk: "Signed in. Subscription token saved.",
     noCredential: "No key or login found for this provider yet.",
+    savedCredentialFound: "Saved credential found. Test it to continue.",
     next: "Next",
     finish: "Start learning",
     skip: "Skip for now",
@@ -283,6 +284,28 @@ export const en = {
     statusCompleted: "Completed",
     statusArchived: "Archived",
     projectStatusUpdated: "Project status updated.",
+    canDoGoals: "Can-do goals",
+    baselineTask: "First attempt",
+    transferTask: "Transfer task",
+    recordBaseline: "Record first attempt",
+    baselineDone: "First attempt recorded",
+    recordTransfer: "Record transfer evidence",
+    transferDone: "Transfer demonstrated",
+    baselineRecorded: "First-attempt evidence recorded.",
+    transferRecorded: "Transfer evidence recorded; goal achieved.",
+    materialTitle: "Learn from desktop material",
+    materialDescription:
+      "Import text, Markdown, CSV, JSON, or a PDF. Images can be previewed, but need your written description because the current cross-provider interface is text-only.",
+    chooseMaterial: "Choose material",
+    replaceMaterial: "Replace material",
+    materialTaskPlaceholder:
+      "What should you be able to do with this material? e.g. summarize it for a colleague or reply to it.",
+    imageTaskPlaceholder:
+      "Describe what the image shows and the real task you want to practise.",
+    imageCapabilityNote:
+      "The image is kept only as a local preview; its pixels are not sent to the language model.",
+    imageDescriptionRequired: "Describe the image before creating a project.",
+    createFromMaterial: "Create project from material",
     packageSection: "Import / export lessons",
     packageNote:
       "A share package only contains the prompt, permissions, and lesson structure — not your learning data, conversation history, or keys.",
@@ -331,9 +354,9 @@ export const en = {
     listening: "Listening replay",
     listeningTooltip:
       "Play the lines from your past conversations in order, on repeat — for ear training",
-    dictationReview: "Dictation replay",
+    dictationReview: "Replay review",
     dictationReviewTooltip:
-      "Replay sentences from your past conversations and type what you hear — served from cache, offline",
+      "Replay the real sentences you've chatted and type them back — served from cache, offline",
     group: {
       pinned: "Pinned",
       today: "Today",
@@ -408,6 +431,8 @@ export const en = {
     externalHint:
       "Prefer your own AI? Copy the authoring guide, paste it into ChatGPT/Claude with your idea, then paste the result here.",
     copySpec: "Copy AI authoring guide",
+    insertExample: "Insert example",
+    importMarkdown: "Import .md",
     specCopied: "Copied",
     documentPlaceholder:
       "Paste or write a converloop/drill@1 Markdown document…",
@@ -421,6 +446,8 @@ export const en = {
     startHint: "Use the Start button above to begin",
     recommendedTopics: "Recommended topics",
     refresh: "Regenerate",
+    noRecommendedTopics:
+      "No recommendations are available yet. Type your own topic below, or set up an LLM provider and try regenerating.",
     themePlaceholder: "Describe a topic… or pick one above",
   },
   newChat: {
@@ -444,11 +471,16 @@ export const en = {
     refresh: "Regenerate",
     focusGrammar: "Your most frequent grammar miss",
     learnInChat: "Learn in chat",
+    noRecommendedTopics:
+      "No recommended topics are available yet. Type a first message below, or set up an LLM provider and regenerate.",
     providerLlm: "Model",
     providerTts: "Read aloud",
     providerStt: "Voice input",
     providerNotSet: "Not set",
     providerLocal: "On-device",
+    providerChecking: "Checking connection",
+    providerConnected: "Connected",
+    providerDisconnected: "Set up required",
     ttsEdge: "Microsoft Edge",
     ttsMimo: "MiMo",
     sttSoniox: "Soniox",
@@ -521,6 +553,8 @@ export const en = {
     settingsLabel: "Playback settings",
     selectConversations: "Conversations",
     selectAll: "All",
+    selectVisible: "Shown ({n})",
+    searchConversations: "Search conversations",
     clear: "Clear",
     sentenceCount: "{n} lines",
     noSelection: "Pick conversations to start listening",
@@ -549,22 +583,33 @@ export const en = {
     shortcutHint: "Space play/pause · ← → previous/next",
   },
   dictationReview: {
-    title: "Conversation replay · Dictation",
+    title: "Replay review",
     modeAudio: "By ear",
     modeMeaning: "By meaning",
     typeAi: "AI replies",
     typeUser: "Your polished lines",
+    sourceAi: "AI reply",
+    sourceUser: "Your polished line",
+    sourceConversation: "from “{title}”",
+    defaultRecentSource: "Using your {n} most recent conversation(s).",
+    customSource: "Using {n} selected conversation(s).",
+    resetToRecent: "Use recent",
     autoplay: "Autoplay",
-    noSelection: "Pick conversations to start dictation",
+    noSelection: "Pick conversations to start replay review",
     noSelectionHint:
-      "Their AI replies and the polished version of your own lines are replayed from cache — listen and type each one.",
+      "Replay the real sentences you've chatted — AI replies and the polished version of your own lines, all served from cache. Listen and type each one back.",
     noItems:
       "No matching lines in the selected conversations — try enabling another type.",
-    allDone: "You have completed every matching line in this mode.",
+    allDone: "You have mastered every line in this mode.",
     allDoneHint:
-      "Switch modes or select another conversation to keep training.",
-    settingsLabel: "Dictation settings",
-    contentLabel: "Lines to dictate",
+      "Switch modes, pick another conversation, or practice them all again.",
+    resetMastery: "Practice all again",
+    resetConfirmTitle: "Practice these lines again?",
+    resetConfirmDesc:
+      "This clears mastery for the current replay queue and mode only. Conversation history stays unchanged.",
+    settingsLabel: "Replay settings",
+    contentLabel: "Lines to replay",
+    revealShape: "Show word count & length",
     inputPlaceholder: "Type what you hear…",
     inputPlaceholderMeaning: "Write the original sentence…",
     slow: "Slow",
@@ -574,6 +619,7 @@ export const en = {
     skip: "Skip",
     correct: "All correct",
     missedWords: "Missed {n} word(s)",
+    masteredOtherMode: "{n} mastered in the other mode",
     translation: "Meaning",
     yourAnswer: "Your answer",
     playPronunciation: "Play pronunciation",
@@ -581,9 +627,14 @@ export const en = {
     resumePronunciation: "Resume pronunciation",
     playbackSpeed: "Playback speed",
     hint: "Hint",
+    hintRule:
+      "Hints fill one missing word; a correct answer after a hint does not advance mastery.",
+    hintUsedNote:
+      "Hint used — this answer is still checked, but a correct result will not advance mastery.",
     tryAgain: "Try again",
     submit: "Submit",
     showAnswer: "Show answer",
+    meaningNeedsLlm: "By-meaning mode needs an LLM provider",
     translateNeedsLlm:
       "Showing the meaning needs an AI model — set one up in settings.",
     translateFailed: "Couldn't translate this line — try again.",
@@ -634,6 +685,8 @@ export const en = {
     search: "Search",
     showCoach: "Show coach panel",
     hideCoach: "Hide coach panel",
+    openFullCoach: "Open full view with coach",
+    deriveFailed: "Failed to derive conversation: {error}",
     customLearningFallback: "Practice Center",
     smallWindow: "Small window",
     exitSmallWindow: "Exit small window",
@@ -685,7 +738,7 @@ export const en = {
     learning: "Create lesson",
     customLearning: "Practice Center",
     listening: "Conversation replay · Listen",
-    dictationReview: "Conversation replay · Dictation",
+    dictationReview: "Replay review",
     design: "Design notes",
     agents: "Capabilities",
     logs: "Logs",
@@ -778,23 +831,12 @@ export const en = {
       importLabel: "Restore from a backup",
       importButton: "Import backup",
       importing: "Importing…",
-      imported: "Backup restored. Reloading…",
+      imported:
+        "Backup restored. Current data was first saved to {safetyPath}. Reloading…",
       importConfirmTitle: "Replace all learning data?",
       importConfirmDesc:
-        "This {source} backup contains {conversations} conversations · {turns} turns · {masteryItems} learning items, exported {date}. Restoring replaces everything currently in the app and cannot be undone.",
-      importConfirmPortableDesc:
-        "This {source} cross-platform backup contains {conversations} conversations · {turns} turns · {masteryItems} learning items, exported {date}. It replaces shared learning data but never restores legacy personal or relationship memory. This cannot be undone.",
-      note: "Export one readable JSON file to move your learning progress between Converloop on iPhone, iPad, macOS, Windows, and Linux.",
-      portableTitle: "One learning history, adapted to every device",
-      portableDesc:
-        "Cross-platform import moves conversations, correction memory, your learner profile, conversation partners, and projects. Desktop shortcuts, appearance, local capabilities, caches, and diagnostics stay on this device. API keys and login tokens never enter the backup.",
-      platforms: {
-        ios: "iPhone / iPad",
-        macos: "macOS",
-        windows: "Windows",
-        linux: "Linux",
-        unknown: "Converloop",
-      },
+        "This restores the backup ({conversations} conversations · {turns} turns · {masteryItems} learning items, exported {date}) and OVERWRITES everything currently in the app. Converloop will first export your current data to Downloads so you have a rollback file.",
+      note: "The backup is one readable JSON file: conversations, learning data, your profile, and settings. API keys and login tokens are never included.",
     },
     shortcuts: {
       title: "Keyboard shortcuts",
@@ -842,9 +884,15 @@ export const en = {
         "Stored in a device-bound encrypted file (no master password — protects against casual reads, not someone with full disk access). Never sent anywhere except the provider.",
       saveKey: "Save key",
       clear: "Clear",
+      clearKeyConfirmTitle: "Clear {provider} API key?",
+      clearKeyConfirmDesc:
+        "You will need to paste the key again before this provider can be used.",
       testing: "Testing…",
       testConnection: "Test connection",
       restorePreset: "Restore preset",
+      restorePresetConfirmTitle: "Restore {provider} preset?",
+      restorePresetConfirmDesc:
+        "This resets the base URL, model, context window override, JSON fallback override, and custom model list for this provider.",
       statusSignedIn: "Signed in · subscription token",
       statusSignedOut: "Not signed in · browser subscription login required",
       statusKeySaved: "API key saved",
@@ -866,6 +914,9 @@ export const en = {
       reLogin: "Sign in again",
       loginWithBrowser: "Sign in with browser",
       logout: "Sign out",
+      logoutConfirmTitle: "Sign out of {provider}?",
+      logoutConfirmDesc:
+        "The saved subscription token will be removed from this device.",
       tokenRefresh: "The access token will auto-refresh before {date}.",
       subscriptionWarning:
         "⚠️ Using subscription tokens (claude.ai / ChatGPT) in third-party apps may violate the relevant terms of service and risk your account being flagged; for your own account, proceed at your own discretion.",
@@ -892,6 +943,14 @@ export const en = {
       noProviderSelected:
         "No STT provider is selected. The chat microphone button will explain how to set one up when clicked.",
       disableVoiceInput: "Disable voice input",
+      testTitle: "Test voice input",
+      testHint:
+        "Click the mic, say a short sentence, then click again to transcribe.",
+      testNeedsProvider: "Choose an STT provider before testing.",
+      testRecording: "Recording… click the mic again to stop.",
+      testPartial: "Live transcript: {text}",
+      testResult: "Transcript: {text}",
+      testEmpty: "No speech was transcribed.",
       onlineGroup: "Online",
       onlineGroupHint:
         "Requires an API key and network — transcription runs in the cloud.",
@@ -930,6 +989,9 @@ export const en = {
       qwen3ModelLabel: "Model (~1 GB, downloaded once)",
       keySaved: "STT API key encrypted and saved locally.",
       keyCleared: "STT API key cleared from local storage.",
+      clearKeyConfirmTitle: "Clear STT API key?",
+      clearKeyConfirmDesc:
+        "Voice input for this cloud STT provider will stop working until you save a key again.",
     },
     tts: {
       title: "Read aloud",
@@ -967,10 +1029,16 @@ export const en = {
       saveKey: "Save key",
       clear: "Clear",
       clearCache: "Clear reading cache",
+      clearKeyConfirmTitle: "Clear MiMo TTS API key?",
+      clearKeyConfirmDesc:
+        "MiMo speech synthesis will stop working until you save a key again.",
+      clearCacheConfirmTitle: "Clear reading cache?",
+      clearCacheConfirmDesc:
+        "This removes {n} cached audio item(s). They can be synthesized again later.",
       clearing: "Clearing…",
       mimoKeySaved: "MiMo TTS API key encrypted and saved locally.",
       mimoKeyCleared: "MiMo TTS API key cleared from local storage.",
-      ttsOk: "✓ TTS OK — received {bytes} bytes of audio",
+      ttsOk: "✓ TTS OK — played {bytes} bytes of audio",
       testFailed: "✗ Failed: {error}",
       noMimoKey: "No MiMo TTS API key yet.",
       cacheCleared: "✓ Cleared reading cache ({n} item(s))",
@@ -1136,12 +1204,42 @@ export const en = {
     markKnown: "Mark as mastered",
     startLesson: "Learn this point in a conversation",
     lessonTitle: "Focused lesson · {label}",
+    markKnownTitle: 'Mark "{label}" as mastered?',
+    markKnownDesc:
+      "This resets its active error counters. The evidence timeline stays available.",
     history: {
       toggle: "Evidence timeline",
       empty: "No recorded observations for this item yet.",
       source: {
         review: "lesson write-back",
         manual: "added manually",
+      },
+      modality: {
+        writing: "writing",
+        speaking: "speaking",
+        listening: "listening",
+        reading: "reading",
+      },
+      assistance: {
+        none: "no help",
+        intent: "intent cue",
+        keyword: "keyword hint",
+        replay: "replay",
+        sentence_starter: "sentence starter",
+        model: "model answer",
+        copy: "copied model",
+      },
+      elicitation: {
+        spontaneous: "spontaneous",
+        targeted: "targeted",
+        review_task: "review task",
+      },
+      outcome: {
+        correct: "correct",
+        partial: "partial",
+        error: "error",
+        self_repaired: "self-repaired",
+        introduced: "introduced",
       },
     },
     searchPlaceholder: "Search key, label, example",
@@ -1153,6 +1251,39 @@ export const en = {
       known: "Mastered",
     },
     empty: "No matching items",
+    naturalEditTitle: "Edit data with natural language",
+    naturalEditPlaceholder:
+      'e.g. Mark grammar:article_usage as mastered; delete the duplicate make/do collocation; add an expression gap "politely decline a request".',
+    naturalEditNote:
+      "The system converts the request to a limited set of data operations before code executes it; it does not directly modify counts.",
+    processing: "Processing…",
+    apply: "Apply",
+    preview: "Preview",
+    previewTitle: "Preview changes",
+    applyPreview: "Apply preview",
+    applyPreviewTitle: "Apply these learning-data changes?",
+    applyPreviewDesc:
+      "This will apply {n} planned operation(s). Counts are only changed through the app's safe data-edit operations.",
+    applied: "{summary} Applied {n} item(s).{skipped}",
+    skippedSuffix: " Skipped: {items}",
+    operation: {
+      create: 'Create "{label}" ({type}) as {status} with key {key}.',
+      update: "Update {key}: {changes}.",
+      delete: "Delete {key}.",
+      merge: "Merge duplicate {source} into {target}.",
+      setStatus: "set status to {status}",
+      setLabel: 'rename to "{v}"',
+      setExample: 'set example to "{v}"',
+      setNotes: 'set notes to "{v}"',
+      noFieldChanges: "no visible field changes",
+    },
+    mergeSuggestions: "Possible duplicate learning items",
+    mergeSuggestionsNote:
+      "These are local text-similarity suggestions. Nothing is merged automatically.",
+    merge: "Merge",
+    mergeSuggestionTitle: "Merge these learning items?",
+    mergeSuggestionDescription:
+      'Merge "{source}" into "{target}". Counts and evidence will be combined under the target key.',
   },
   profile: {
     description:
@@ -1280,7 +1411,13 @@ export const en = {
     outputModeCoach: "Note in the Coach panel",
     outputModeMemory: "Suggest a learning-data change",
     outputPreviewReplyTransformer:
-      "Output → depends on the mode you pick above (panel / replace / Coach note / confirmed learning-data suggestion).",
+      "Output → depends on the mode you pick above (panel / replace / Coach note / memory proposal).",
+    customImpactObserver:
+      "Impact: runs in the background during practice. If write-back is enabled, it can only create review proposals that you confirm later.",
+    customImpactAction:
+      "Impact: adds a manual action button that starts a derived conversation from the current context.",
+    customImpactReplyTransformer:
+      "Impact: adds a turn-level button, or runs automatically if enabled. Test with a low-risk conversation before using it broadly.",
     createAndEnable: "Create and enable",
     saveChanges: "Save changes",
     custom: "Custom",
@@ -1301,6 +1438,7 @@ export const en = {
       "Supplemental instructions (appended after official settings, does not replace base prompt)",
     supplementalPlaceholder:
       "e.g. Keep explanations shorter; use examples from my industry.",
+    supplementalPreview: "This exact text will be appended",
     tutorWarning:
       'Note: instructions that conflict with the grading system may reduce grading quality. You can "Restore defaults" at any time.',
     restoreDefaults: "Restore defaults",

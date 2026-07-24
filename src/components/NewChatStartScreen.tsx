@@ -120,6 +120,7 @@ export function NewChatStartScreen({
       }
       recommendedLabel={t("newChat.recommendedTopics")}
       refreshLabel={t("newChat.refresh")}
+      emptyLabel={t("newChat.noRecommendedTopics")}
       topics={topics}
       refreshing={refreshing}
       error={error}

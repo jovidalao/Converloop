@@ -1,6 +1,7 @@
 import {
   ArrowRightIcon,
   CheckCircle2Icon,
+  GitMergeIcon,
   GraduationCapIcon,
   HistoryIcon,
   MessagesSquareIcon,
@@ -8,13 +9,15 @@ import {
   RefreshCwIcon,
   SaveIcon,
   SearchIcon,
+  SendIcon,
   Trash2Icon,
   XIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { type Locale, useTranslation } from "@/i18n";
+import { type Locale, type TFunction, useTranslation } from "@/i18n";
 import { type DisplayError, describeError } from "@/lib/error-display";
 import type { MasteryLessonTarget } from "@/lib/mastery-lesson";
+import type { DataEditPreview } from "../data-edit";
 import {
   deleteMasteryItem,
   getAllMastery,
@@ -22,10 +25,21 @@ import {
   listMasteryEvents,
   type MasteryCorrection,
   markMasteryKnown,
+  mergeMasteryItems,
   updateMasteryItem,
 } from "../db/mastery";
+import {
+  type EvidenceContext,
+  evidenceContextFromPayload,
+} from "../db/mastery-logic";
 import type { MasteryEvent, MasteryItem } from "../db/schema";
-import { explainMasteryPoint } from "../orchestrator";
+import { findSimilarMasteryItems } from "../lib/mastery-similarity";
+import {
+  applyLearningDataEditPreview,
+  explainMasteryPoint,
+  MissingApiKeyError,
+  previewLearningDataEditWithInstruction,
+} from "../orchestrator";
 import { useConfirm } from "./confirm";
 import { Markdown } from "./Markdown";
 import { AiErrorNotice } from "./ui/ai-error-notice";
@@ -81,6 +95,49 @@ function Badge({
   );
 }
 
+function statusLabel(status: string | undefined, t: TFunction): string {
+  if (status === "struggling") return t("mastery.status.struggling");
+  if (status === "learning") return t("mastery.status.learning");
+  if (status === "known") return t("mastery.status.known");
+  return status ?? "";
+}
+
+function operationLabel(
+  op: DataEditPreview["operations"][number],
+  t: TFunction,
+): string {
+  if (op.action === "delete") {
+    return t("mastery.operation.delete", { key: op.key });
+  }
+  if (op.action === "merge") {
+    return t("mastery.operation.merge", {
+      source: op.key,
+      target: op.target_key ?? "?",
+    });
+  }
+  if (op.action === "create") {
+    return t("mastery.operation.create", {
+      key: op.key,
+      label: op.label ?? op.key,
+      type: op.type ?? "?",
+      status: statusLabel(op.status, t) || t("mastery.status.learning"),
+    });
+  }
+  const changes: string[] = [];
+  if (op.status)
+    changes.push(
+      t("mastery.operation.setStatus", { status: statusLabel(op.status, t) }),
+    );
+  if (op.label) changes.push(t("mastery.operation.setLabel", { v: op.label }));
+  if (op.example !== undefined)
+    changes.push(t("mastery.operation.setExample", { v: op.example ?? "" }));
+  if (op.notes !== undefined)
+    changes.push(t("mastery.operation.setNotes", { v: op.notes ?? "" }));
+  return t("mastery.operation.update", {
+    key: op.key,
+    changes: changes.join("; ") || t("mastery.operation.noFieldChanges"),
+  });
+}
 // Tones for the evidence timeline, mirroring the coach panel's signal colors.
 const EVENT_KIND_TONE: Record<string, string> = {
   error: "bg-destructive/10 text-destructive",
@@ -88,6 +145,48 @@ const EVENT_KIND_TONE: Record<string, string> = {
   introduced: "bg-muted text-ui-muted",
   gap: "bg-accent text-primary",
 };
+
+function evidenceContextLabel(context: EvidenceContext, t: TFunction): string {
+  const modality =
+    context.modality === "writing"
+      ? t("mastery.history.modality.writing")
+      : context.modality === "speaking"
+        ? t("mastery.history.modality.speaking")
+        : context.modality === "listening"
+          ? t("mastery.history.modality.listening")
+          : t("mastery.history.modality.reading");
+  const assistance =
+    context.assistance === "none"
+      ? t("mastery.history.assistance.none")
+      : context.assistance === "intent"
+        ? t("mastery.history.assistance.intent")
+        : context.assistance === "keyword"
+          ? t("mastery.history.assistance.keyword")
+          : context.assistance === "replay"
+            ? t("mastery.history.assistance.replay")
+            : context.assistance === "sentence_starter"
+              ? t("mastery.history.assistance.sentence_starter")
+              : context.assistance === "model"
+                ? t("mastery.history.assistance.model")
+                : t("mastery.history.assistance.copy");
+  const elicitation =
+    context.elicitation === "spontaneous"
+      ? t("mastery.history.elicitation.spontaneous")
+      : context.elicitation === "targeted"
+        ? t("mastery.history.elicitation.targeted")
+        : t("mastery.history.elicitation.review_task");
+  const outcome =
+    context.outcome === "correct"
+      ? t("mastery.history.outcome.correct")
+      : context.outcome === "partial"
+        ? t("mastery.history.outcome.partial")
+        : context.outcome === "error"
+          ? t("mastery.history.outcome.error")
+          : context.outcome === "self_repaired"
+            ? t("mastery.history.outcome.self_repaired")
+            : t("mastery.history.outcome.introduced");
+  return [modality, assistance, elicitation, outcome].join(" · ");
+}
 
 // Evidence timeline behind one learning item: every mastery_event recorded for
 // its key, newest first. Read-only — this is the audit trail that explains the
@@ -122,34 +221,42 @@ function MasteryHistory({ itemKey }: { itemKey: string }) {
   }
   return (
     <ul className="m-0 mt-2 flex max-h-56 list-none flex-col gap-1 overflow-y-auto border-t p-0 pt-2">
-      {events.map((ev) => (
-        <li key={ev.id} className="flex items-start gap-2 py-0.5">
-          <span
-            className={`mt-px shrink-0 rounded-full px-1.5 py-0.5 text-ui-caption font-semibold ${
-              EVENT_KIND_TONE[ev.kind] ?? "bg-muted text-ui-muted"
-            }`}
-          >
-            {t(
-              `coach.signal.${ev.kind as "error" | "correct" | "introduced" | "gap"}`,
-            )}
-          </span>
-          <span className="min-w-0 flex-1 text-ui-caption leading-snug">
-            {(ev.evidence?.trim() || ev.note?.trim()) && (
-              <span className="block truncate text-foreground">
-                {ev.evidence?.trim() || ev.note?.trim()}
-              </span>
-            )}
-            <span className="text-ui-muted">
-              {new Intl.DateTimeFormat(locale, {
-                dateStyle: "medium",
-                timeStyle: "short",
-              }).format(new Date(ev.createdAt))}
-              {ev.source !== "tutor" &&
-                ` · ${t(`mastery.history.source.${ev.source as "review" | "manual"}`)}`}
+      {events.map((ev) => {
+        const context = evidenceContextFromPayload(ev.payloadJson);
+        return (
+          <li key={ev.id} className="flex items-start gap-2 py-0.5">
+            <span
+              className={`mt-px shrink-0 rounded-full px-1.5 py-0.5 text-ui-caption font-semibold ${
+                EVENT_KIND_TONE[ev.kind] ?? "bg-muted text-ui-muted"
+              }`}
+            >
+              {t(
+                `coach.signal.${ev.kind as "error" | "correct" | "introduced" | "gap"}`,
+              )}
             </span>
-          </span>
-        </li>
-      ))}
+            <span className="min-w-0 flex-1 text-ui-caption leading-snug">
+              {(ev.evidence?.trim() || ev.note?.trim()) && (
+                <span className="block truncate text-foreground">
+                  {ev.evidence?.trim() || ev.note?.trim()}
+                </span>
+              )}
+              <span className="text-ui-muted">
+                {new Intl.DateTimeFormat(locale, {
+                  dateStyle: "medium",
+                  timeStyle: "short",
+                }).format(new Date(ev.createdAt))}
+                {ev.source !== "tutor" &&
+                  ` · ${t(`mastery.history.source.${ev.source as "review" | "manual"}`)}`}
+              </span>
+              {context && (
+                <span className="block text-ui-muted">
+                  {evidenceContextLabel(context, t)}
+                </span>
+              )}
+            </span>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -219,6 +326,13 @@ function MasteryRow({
   }
 
   async function markKnown() {
+    if (
+      !(await confirm({
+        title: t("mastery.markKnownTitle", { label: item.label }),
+        description: t("mastery.markKnownDesc"),
+      }))
+    )
+      return;
     await markMasteryKnown(item.key);
     onRefresh();
   }
@@ -479,6 +593,7 @@ export function MasteryView({
   onStartLesson: (target: MasteryLessonTarget) => void;
 }) {
   const { t } = useTranslation();
+  const confirm = useConfirm();
   const [items, setItems] = useState<MasteryItem[]>([]);
   const [corrections, setCorrections] = useState<
     Map<string, MasteryCorrection>
@@ -486,6 +601,12 @@ export function MasteryView({
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
   const [type, setType] = useState("all");
+  const [editText, setEditText] = useState("");
+  const [editBusy, setEditBusy] = useState(false);
+  const [editPreview, setEditPreview] = useState<DataEditPreview | null>(null);
+  const [editResult, setEditResult] = useState<string | null>(null);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [applyBusy, setApplyBusy] = useState(false);
 
   const refresh = useCallback(async () => {
     const all = await getAllMastery();
@@ -512,7 +633,94 @@ export function MasteryView({
     () => Array.from(new Set(items.map((item) => item.type))).sort(),
     [items],
   );
+  const duplicateSuggestions = useMemo(
+    () =>
+      findSimilarMasteryItems(
+        items.filter((item) => !item.key.startsWith("listening:")),
+      ),
+    [items],
+  );
 
+  async function mergeSuggestion(source: MasteryItem, target: MasteryItem) {
+    if (
+      !(await confirm({
+        title: t("mastery.mergeSuggestionTitle"),
+        description: t("mastery.mergeSuggestionDescription", {
+          source: source.label,
+          target: target.label,
+        }),
+      }))
+    )
+      return;
+    await mergeMasteryItems(source.key, target.key);
+    await refresh();
+  }
+
+  async function previewNaturalEdit() {
+    const text = editText.trim();
+    if (!text || editBusy) return;
+    setEditBusy(true);
+    setEditPreview(null);
+    setEditResult(null);
+    setEditError(null);
+    try {
+      const result = await previewLearningDataEditWithInstruction(text);
+      setEditPreview(result);
+      if (result.operations.length === 0) setEditResult(result.summary);
+    } catch (e) {
+      setEditError(
+        e instanceof MissingApiKeyError
+          ? e.message
+          : e instanceof Error
+            ? e.message
+            : String(e),
+      );
+    } finally {
+      setEditBusy(false);
+    }
+  }
+
+  async function applyNaturalEditPreview() {
+    if (!editPreview || applyBusy) return;
+    if (
+      !(await confirm({
+        title: t("mastery.applyPreviewTitle"),
+        description: t("mastery.applyPreviewDesc", {
+          n: String(editPreview.operations.length),
+        }),
+      }))
+    )
+      return;
+    setApplyBusy(true);
+    setEditResult(null);
+    setEditError(null);
+    try {
+      const result = await applyLearningDataEditPreview(editPreview);
+      await refresh();
+      setEditText("");
+      setEditPreview(null);
+      const skipped = result.skipped.length
+        ? t("mastery.skippedSuffix", { items: result.skipped.join(", ") })
+        : "";
+      setEditResult(
+        t("mastery.applied", {
+          summary: result.summary,
+          n: String(result.applied),
+          skipped,
+        }),
+      );
+    } catch (e) {
+      setEditError(
+        e instanceof MissingApiKeyError
+          ? e.message
+          : e instanceof Error
+            ? e.message
+            : String(e),
+      );
+    } finally {
+      setApplyBusy(false);
+    }
+  }
   return (
     <div className="flex h-full max-w-5xl flex-col overflow-y-auto px-6 pt-14 pb-6">
       <h2 className="mt-0 mb-3 text-ui-title font-semibold tracking-tight">
@@ -555,6 +763,50 @@ export function MasteryView({
         </select>
       </div>
 
+      {duplicateSuggestions.length > 0 && (
+        <div className="mt-3 rounded-lg border border-warning/40 bg-warning/5 p-3">
+          <div className="text-ui-body font-semibold text-foreground">
+            {t("mastery.mergeSuggestions")}
+          </div>
+          <p className="m-0 mt-0.5 text-ui-caption text-ui-muted">
+            {t("mastery.mergeSuggestionsNote")}
+          </p>
+          <div className="mt-2 grid gap-1.5">
+            {duplicateSuggestions.map(({ source, target, score }) => (
+              <div
+                key={`${source.key}->${target.key}`}
+                className="flex items-center gap-2 rounded-md border bg-card px-2.5 py-2"
+              >
+                <span className="min-w-0 flex-1 truncate text-ui-caption text-foreground">
+                  {source.label}{" "}
+                  <span className="font-mono text-ui-muted">
+                    ({source.key})
+                  </span>
+                  {" → "}
+                  {target.label}{" "}
+                  <span className="font-mono text-ui-muted">
+                    ({target.key})
+                  </span>
+                </span>
+                <span className="shrink-0 text-ui-caption tabular-nums text-ui-muted">
+                  {Math.round(score * 100)}%
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 shrink-0"
+                  onClick={() => void mergeSuggestion(source, target)}
+                >
+                  <GitMergeIcon size={13} />
+                  {t("mastery.merge")}
+                </Button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="mt-3 grid gap-2">
         {filtered.map((item) => (
           <MasteryRow
@@ -568,6 +820,84 @@ export function MasteryView({
         {filtered.length === 0 && (
           <div className="rounded-lg border bg-card p-4 text-ui-body text-ui-muted">
             {t("mastery.empty")}
+          </div>
+        )}
+      </div>
+      <div className="mt-5 rounded-lg border bg-card p-3">
+        <div className="mb-2 text-ui-body font-semibold">
+          {t("mastery.naturalEditTitle")}
+        </div>
+        <Textarea
+          value={editText}
+          onChange={(e) => {
+            setEditText(e.target.value);
+            setEditPreview(null);
+            setEditResult(null);
+          }}
+          placeholder={t("mastery.naturalEditPlaceholder")}
+          className="min-h-24 resize-none"
+        />
+        <div className="mt-2 flex items-center justify-between gap-2">
+          <p className="m-0 text-ui-caption leading-snug text-ui-muted">
+            {t("mastery.naturalEditNote")}
+          </p>
+          <Button
+            type="button"
+            onClick={() => void previewNaturalEdit()}
+            disabled={editBusy || !editText.trim()}
+          >
+            <SendIcon size={15} />
+            {editBusy ? t("mastery.processing") : t("mastery.preview")}
+          </Button>
+        </div>
+        {editPreview && editPreview.operations.length > 0 && (
+          <div className="mt-3 rounded-md border bg-background px-3 py-2">
+            <div className="text-ui-body font-medium">
+              {t("mastery.previewTitle")}
+            </div>
+            <p className="mt-1 mb-2 text-ui-caption leading-snug text-ui-muted">
+              {editPreview.summary}
+            </p>
+            <div className="grid max-h-48 gap-1 overflow-y-auto">
+              {editPreview.operations.map((op, i) => (
+                <div
+                  key={`${op.action}:${op.key}:${i}`}
+                  className="rounded bg-muted px-2 py-1.5 text-ui-caption leading-snug text-foreground"
+                >
+                  {operationLabel(op, t)}
+                </div>
+              ))}
+            </div>
+            <div className="mt-2 flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={applyBusy}
+                onClick={() => setEditPreview(null)}
+              >
+                {t("common.cancel")}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={applyBusy}
+                onClick={() => void applyNaturalEditPreview()}
+              >
+                {applyBusy ? <Spinner /> : <CheckCircle2Icon size={14} />}
+                {t("mastery.applyPreview")}
+              </Button>
+            </div>
+          </div>
+        )}
+        {editResult && (
+          <div className="mt-2 rounded-md bg-primary/10 px-3 py-2 text-ui-body text-primary">
+            {editResult}
+          </div>
+        )}
+        {editError && (
+          <div className="mt-2 rounded-md bg-destructive/15 px-3 py-2 text-ui-body text-destructive">
+            {editError}
           </div>
         )}
       </div>

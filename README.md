@@ -45,11 +45,33 @@ Use realistic but non-sensitive learning content; avoid settings, onboarding, or
 
 ## Practice that remembers
 
+- Local SQLite mastery records with evidence timelines; error, correct, introduced, and gap events are all traceable.
+- Evidence records distinguish modality, assistance, elicitation, self-repair, and response latency; heavily assisted success stays auditable without counting as independent mastery.
+- Markdown learner profile for personal facts, interests, long-term preferences, active learning focus, known items, and user-written notes.
+- AI preferences can affect conversation, correction, lessons, and reading help separately.
+- Code selects due review items from weakness and an event-derived FSRS-lite stability/difficulty model, then weaves them into conversation and training.
+- Adaptive practice plans choose cued recall, free recall, or cross-context transfer and fade or strengthen hints from the latest evidence.
+- Known items are reused as scaffolds for explanation and transfer, so the system does not only focus on mistakes.
+- Learning data view supports evidence inspection, manual edits, natural-language edit previews, and confirmed writeback.
+- Learning data view suggests likely duplicate mastery keys using local text similarity; merges always require confirmation.
+- Lesson review and drill writeback preview evidence before the learner confirms it into long-term memory.
+
 Most AI tutors can answer the sentence in front of them. Converloop also remembers what that sentence revealed about your language learning—not your personal life—then uses the evidence to shape what comes next.
 
 | 1. Converse | 2. Correct | 3. Remember | 4. Revisit |
 |---|---|---|---|
 | Speak or type naturally. The reply streams first, so practice still feels like a conversation. | Corrections stay attached to your sentence, with a natural rewrite and an explanation in context. | Errors, correct usage, and expression gaps become traceable local learning signals. | Weak points return through later conversations, focused lessons, dictation, and drills. |
+
+- Built-in training modes: scenario practice, dictation, and weak-item quick drills.
+- Dictation stores misheard words in a separate listening dimension and can adapt future sentences to revisit them.
+- Weak-item quick drills turn due review items into short tasks that require active recall.
+- Custom training modes use `converloop/drill@1` Markdown documents: frontmatter defines mechanics, body sections define prompts.
+- Drills can include topic recommendations, drill observers, session reports, import, and export.
+- Focused lessons open teacher-style sessions around grammar, expression gaps, daily review, or a learner-defined goal.
+- Task Agent can turn broad goals such as interview prep, business email, or a recurring expression need into a learning project and up to three lesson drafts.
+- Projects include observable Can-do goals with a first-attempt task and a different-context transfer task.
+- Text, Markdown, CSV, JSON, and PDF material can be imported locally to create grounded real-task projects. Images are previewed locally and use the learner's written description because the provider-neutral model interface is text-only.
+- Practice stats card shows overview, trends, knowledge points, and recurring weak spots.
 
 ## Made for real language use
 
@@ -204,6 +226,12 @@ Converloop uses Tauri v2, Rust, React 19, TypeScript, Vite, SQLite with Drizzle,
 Its architectural rule is simple:
 
 > Conversation agents read Markdown; tutor agents read SQLite. Code writes SQLite; maintenance agents write Markdown. LLMs observe and propose—code owns the ledger.
+
+| Document | Contents |
+|---|---|
+| [docs/design.md](docs/design.md) | Current product shape, core design principles, and development guidance |
+| [docs/memory-and-recording.md](docs/memory-and-recording.md) | Memory and recording system design, evidence model, and reference principles |
+| [AGENTS.md](AGENTS.md) | Working rules for AI coding agents in this repository |
 
 This keeps `mastery_key` stable across sentences and makes learning-state changes traceable and testable. See [docs/design.md](docs/design.md) for the product shape and long-term design principles. Implementation details live in code and tests.
 

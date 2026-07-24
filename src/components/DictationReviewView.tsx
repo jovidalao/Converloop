@@ -4,8 +4,8 @@ import {
   GaugeIcon,
   LanguagesIcon,
   LightbulbIcon,
-  PencilLineIcon,
   PlayIcon,
+  Repeat2Icon,
   RotateCcwIcon,
   Settings2Icon,
   SkipBackIcon,
@@ -28,8 +28,12 @@ import {
   useKeybindings,
 } from "@/lib/app-actions";
 import { cn } from "@/lib/utils";
+import { getProvider, loadConfig } from "../config";
 import { getAppState, setAppState } from "../db/app-state";
 import type { ConversationMeta } from "../db/conversations";
+import { recordDictationPractice } from "../db/dictation-practice-log";
+import { recordReplayListening } from "../db/mastery";
+import { loadChatHistory } from "../db/turns";
 import { loadTtsConfig } from "../tts/config";
 import {
   type ListeningItem,
@@ -46,16 +50,19 @@ import {
 } from "../tts/playback";
 import { speakText } from "../tts/speak";
 import { ConversationPickerPopover } from "./ConversationPicker";
+import { useConfirm } from "./confirm";
 import { checkDictation, type DictationResult } from "./dictation-diff";
 import {
   createEmptyDictationProgress,
   DICTATION_PROGRESS_KEY,
   type DictationPromptMode,
+  dictationMasteryKey,
   findNextUnmasteredItem,
   getDictationCursor,
   isDictationMastered,
   parseDictationProgress,
   recordDictationAttempt,
+  resetDictationMastery,
   selectionKey,
   setDictationCursor,
 } from "./dictation-progress";
@@ -90,6 +97,8 @@ interface PersistedState {
   includeUser: boolean;
   /** Speak the current line automatically when it appears (by-ear mode only). */
   autoplay: boolean;
+  /** Reveal each word's slot (count + length). Off = unaided single-line dictation. */
+  revealShape: boolean;
 }
 
 const DEFAULTS: PersistedState = {
@@ -97,8 +106,11 @@ const DEFAULTS: PersistedState = {
   customized: false,
   mode: "audio",
   includeAi: true,
-  includeUser: true,
+  // Default to AI replies only — they make for richer listening material than re-typing the polished
+  // version of a line you already wrote. The learner can opt their own lines in from settings.
+  includeUser: false,
   autoplay: true,
+  revealShape: true,
 };
 
 function loadPersisted(): PersistedState {
@@ -322,6 +334,8 @@ function SettingsPopover({
   setIncludeUser,
   autoplay,
   setAutoplay,
+  revealShape,
+  setRevealShape,
 }: {
   mode: DictationPromptMode;
   includeAi: boolean;
@@ -330,6 +344,8 @@ function SettingsPopover({
   setIncludeUser: (v: boolean) => void;
   autoplay: boolean;
   setAutoplay: (v: boolean) => void;
+  revealShape: boolean;
+  setRevealShape: (v: boolean) => void;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -370,6 +386,9 @@ function SettingsPopover({
             <Switch checked={autoplay} onCheckedChange={setAutoplay} />
           </SettingRow>
         )}
+        <SettingRow label={t("dictationReview.revealShape")}>
+          <Switch checked={revealShape} onCheckedChange={setRevealShape} />
+        </SettingRow>
       </AnchoredPopover>
     </div>
   );
@@ -386,6 +405,7 @@ export function DictationReviewView({
   embedded?: boolean;
 }) {
   const { t } = useTranslation();
+  const confirm = useConfirm();
   // Subscribe so the on-screen shortcut hints re-render when a chord is remapped in settings.
   useKeybindings();
   const initial = useRef(loadPersisted()).current;
@@ -395,6 +415,9 @@ export function DictationReviewView({
   const [includeAi, setIncludeAi] = useState(initial.includeAi);
   const [includeUser, setIncludeUser] = useState(initial.includeUser);
   const [autoplay, setAutoplay] = useState(initial.autoplay);
+  const [revealShape, setRevealShape] = useState(initial.revealShape);
+  // By-meaning mode needs an LLM to translate lines on demand; null while we detect a provider.
+  const [llmAvailable, setLlmAvailable] = useState<boolean | null>(null);
 
   const [itemsByConv, setItemsByConv] = useState<
     Record<string, ListeningItem[]>
@@ -458,6 +481,25 @@ export function DictationReviewView({
     );
   }, [progress, progressReady]);
 
+  // Detect whether by-meaning mode is usable (it translates lines on demand). If not, fall back to
+  // by-ear so a persisted "meaning" mode doesn't strand the user on a mode that can't load prompts.
+  useEffect(() => {
+    let cancelled = false;
+    getProvider()
+      .then((p) => {
+        if (cancelled) return;
+        const available = !!p;
+        setLlmAvailable(available);
+        if (!available) setMode((m) => (m === "meaning" ? "audio" : m));
+      })
+      .catch(() => {
+        if (!cancelled) setLlmAvailable(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // The most recently active conversations — the default selection until the learner picks their own.
   const recentIds = useMemo(
     () =>
@@ -482,9 +524,18 @@ export function DictationReviewView({
       includeAi,
       includeUser,
       autoplay,
+      revealShape,
     };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  }, [selectedIds, customized, mode, includeAi, includeUser, autoplay]);
+  }, [
+    selectedIds,
+    customized,
+    mode,
+    includeAi,
+    includeUser,
+    autoplay,
+    revealShape,
+  ]);
 
   // Drop selections whose conversation has since been deleted.
   useEffect(() => {
@@ -519,25 +570,30 @@ export function DictationReviewView({
     [includeAi, includeUser],
   );
 
-  // The source queue: selected conversations' lines, filtered to the enabled types, in order.
+  // The source queue: selected conversations' lines, filtered to the enabled types, in order. Each line
+  // carries a content-based masteryKey so the same sentence (across conversations or a regenerate) is one
+  // unit and duplicates never re-drill.
   const items = useMemo(
     () =>
       selectedIds
         .flatMap((id) => itemsByConv[id] ?? [])
         .filter((it) => includes(it.side))
         .flatMap((item) => {
-          const segments = segmentDictationSentences(
-            toDictationPlainText(item.text),
-          );
+          const plain = toDictationPlainText(item.text);
+          // Split long, multi-sentence lines into per-sentence (and per-clause) items — for AI replies
+          // and the learner's own lines alike, since either can be long.
+          const segments = segmentDictationSentences(plain);
           const split = segments.length > 1;
           return segments.map((text, i) => ({
             ...item,
             id: split ? `${item.id}#${i}` : item.id,
-            text,
+            masteryKey: dictationMasteryKey(text),
+            // A split line's stored native prompt covers the whole line, not each piece — drop it so
+            // by-meaning mode translates each piece on demand instead of showing the wrong prompt.
             nativePrompt: split ? undefined : item.nativePrompt,
           }));
         })
-        .filter((item) => item.text.length > 0),
+        .filter((item) => item.masteryKey.length > 0),
     [selectedIds, itemsByConv, includes],
   );
 
@@ -570,17 +626,18 @@ export function DictationReviewView({
     if (
       !scopeChanged &&
       active &&
-      (answered || !isDictationMastered(progress, active.id, mode))
+      (answered || !isDictationMastered(progress, active.masteryKey, mode))
     ) {
       return;
     }
 
     const savedId = getDictationCursor(progress, selectedKey, mode);
+    const savedItem = savedId
+      ? items.find((item) => item.id === savedId)
+      : undefined;
     const saved =
-      items.find((item) => item.id === savedId) &&
-      savedId &&
-      !isDictationMastered(progress, savedId, mode)
-        ? savedId
+      savedItem && !isDictationMastered(progress, savedItem.masteryKey, mode)
+        ? savedItem.id
         : null;
     const fallback = findNextUnmasteredItem(items, null, progress, mode, 1);
     const nextId = saved ?? fallback?.id ?? null;
@@ -693,12 +750,41 @@ export function DictationReviewView({
   function check() {
     if (!current || answered) return;
     stop();
-    const nextResult = checkDictation(current.text, input);
+    const nextResult = checkDictation(current.text, input, {
+      lenient: mode === "meaning",
+    });
     setResult(nextResult);
+    // Count this attempt toward the global practice streak/trend (replay review creates no chat turns).
+    void recordDictationPractice();
     if (!usedHint || !nextResult.correct) {
       setProgress((previous) =>
-        recordDictationAttempt(previous, current.id, mode, nextResult.correct),
+        recordDictationAttempt(
+          previous,
+          current.masteryKey,
+          mode,
+          nextResult.correct,
+        ),
       );
+      // By-ear only: feed the listening dimension. Reinforces words already tracked there (missed → error,
+      // heard → correct) so dictation weaknesses recover/resurface; never creates new ones (the offline
+      // grader can't tell a mishearing from a typo). By-meaning is production-from-meaning, not listening.
+      if (mode === "audio") {
+        const missedTexts = nextResult.expectedTokens
+          .filter((tk) => tk.status === "miss")
+          .map((tk) => tk.text);
+        void recordReplayListening(
+          current.text,
+          missedTexts,
+          loadConfig().targetLanguage,
+          undefined,
+          {
+            modality: "listening",
+            assistance: usedHint ? "keyword" : "none",
+            elicitation: "review_task",
+            contextId: `dictation-review:${current.id}`,
+          },
+        ).catch(() => {});
+      }
     }
   }
 
@@ -709,6 +795,32 @@ export function DictationReviewView({
     setInput(nextInput);
     setUsedHint(true);
     requestAnimationFrame(() => inputRef.current?.focus());
+  }
+
+  // "Practice all again": clear this mode's mastery for the current queue so a finished set re-opens
+  // instead of dead-ending, then drop back to the first line.
+  async function resetMastery() {
+    if (
+      !(await confirm({
+        title: t("dictationReview.resetConfirmTitle"),
+        description: t("dictationReview.resetConfirmDesc"),
+      }))
+    )
+      return;
+    const keys = items.map((item) => item.masteryKey);
+    const first = items[0] ?? null;
+    setProgress((previous) =>
+      setDictationCursor(
+        resetDictationMastery(previous, keys, mode),
+        selectedKey,
+        mode,
+        first?.id ?? null,
+      ),
+    );
+    setInput("");
+    setResult(null);
+    setUsedHint(false);
+    setCurrentId(first?.id ?? null);
   }
 
   function retryCurrent() {
@@ -793,6 +905,11 @@ export function DictationReviewView({
     setSelectedIds(ids);
   }
 
+  function resetToRecent() {
+    setCustomized(false);
+    setSelectedIds(recentIds);
+  }
+
   function toggleConv(id: string) {
     pickConversations(
       selectedIds.includes(id)
@@ -815,7 +932,13 @@ export function DictationReviewView({
   // Progress is now measured by mastery (answered-correct lines), not cursor position: the queue keeps
   // mastered lines but skips them, so a position counter would jump around and never complete.
   const masteredCount = items.filter((item) =>
-    isDictationMastered(progress, item.id, mode),
+    isDictationMastered(progress, item.masteryKey, mode),
+  ).length;
+  // How many of these lines the learner has already mastered in the other mode — a nudge that switching
+  // modes isn't starting from scratch.
+  const otherMode: DictationPromptMode = mode === "audio" ? "meaning" : "audio";
+  const masteredOtherCount = items.filter((item) =>
+    isDictationMastered(progress, item.masteryKey, otherMode),
   ).length;
   const allMastered =
     queueReady && items.length > 0 && masteredCount === items.length;
@@ -846,12 +969,16 @@ export function DictationReviewView({
   const sourceChip = current && (
     <span className="flex min-w-0 items-center gap-1.5">
       {sourceBadge}
-      <span className="max-w-40 truncate">{convTitle}</span>
+      {convTitle && (
+        <span className="max-w-44 truncate">
+          {t("dictationReview.sourceConversation", { title: convTitle })}
+        </span>
+      )}
     </span>
   );
 
   const audioPromptSource = current && (
-    <span className="flex min-w-0 items-center">{sourceBadge}</span>
+    <span className="flex min-w-0 items-center">{sourceChip}</span>
   );
 
   return (
@@ -864,20 +991,27 @@ export function DictationReviewView({
             <div className="flex min-w-0 items-center gap-4">
               {!embedded && (
                 <h2 className="m-0 flex shrink-0 items-center gap-2.5 text-ui-title font-semibold">
-                  <PencilLineIcon className="size-6 shrink-0 text-primary" />
+                  <Repeat2Icon className="size-6 shrink-0 text-primary" />
                   {t("dictationReview.title")}
                 </h2>
               )}
               <div className="inline-flex shrink-0 rounded-md bg-muted p-0.5 text-ui-caption">
                 {(["audio", "meaning"] as const).map((m) => {
                   const ModeIcon = m === "audio" ? EarIcon : LanguagesIcon;
+                  const blocked = m === "meaning" && llmAvailable === false;
                   return (
                     <button
                       key={m}
                       type="button"
-                      onClick={() => setMode(m)}
+                      onClick={() => !blocked && setMode(m)}
+                      disabled={blocked}
                       data-active={mode === m}
-                      className="inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 font-medium text-ui-muted transition-colors data-[active=true]:bg-background data-[active=true]:text-foreground data-[active=true]:shadow-minimal-flat"
+                      title={
+                        blocked
+                          ? t("dictationReview.meaningNeedsLlm")
+                          : undefined
+                      }
+                      className="inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 font-medium text-ui-muted transition-colors data-[active=true]:bg-background data-[active=true]:text-foreground data-[active=true]:shadow-minimal-flat disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       <ModeIcon className="size-3.5" />
                       {m === "audio"
@@ -887,6 +1021,13 @@ export function DictationReviewView({
                   );
                 })}
               </div>
+              {masteredOtherCount > 0 && (
+                <span className="hidden shrink-0 text-ui-caption text-ui-muted sm:inline">
+                  {t("dictationReview.masteredOtherMode", {
+                    n: masteredOtherCount,
+                  })}
+                </span>
+              )}
             </div>
             <div className="ml-auto flex items-center gap-2">
               <ConversationPickerPopover
@@ -895,9 +1036,7 @@ export function DictationReviewView({
                 itemsByConv={itemsByConv}
                 loadingIds={loadingIds}
                 onToggle={toggleConv}
-                onSelectAll={() =>
-                  pickConversations(conversations.map((c) => c.id))
-                }
+                onSelectAll={pickConversations}
                 onClear={() => pickConversations([])}
               />
               <SettingsPopover
@@ -908,8 +1047,30 @@ export function DictationReviewView({
                 setIncludeUser={setIncludeUser}
                 autoplay={autoplay}
                 setAutoplay={setAutoplay}
+                revealShape={revealShape}
+                setRevealShape={setRevealShape}
               />
             </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-ui-caption text-ui-muted">
+            <span>
+              {customized
+                ? t("dictationReview.customSource", {
+                    n: selectedIds.length,
+                  })
+                : t("dictationReview.defaultRecentSource", {
+                    n: selectedIds.length,
+                  })}
+            </span>
+            {customized && recentIds.length > 0 && (
+              <button
+                type="button"
+                onClick={resetToRecent}
+                className="rounded px-1.5 py-0.5 text-primary hover:bg-accent"
+              >
+                {t("dictationReview.resetToRecent")}
+              </button>
+            )}
           </div>
         </div>
 
@@ -922,7 +1083,7 @@ export function DictationReviewView({
             {allMastered ? (
               <CheckIcon className="mb-3 size-9 text-success" />
             ) : (
-              <PencilLineIcon className="mb-3 size-9 text-ui-muted" />
+              <Repeat2Icon className="mb-3 size-9 text-ui-muted" />
             )}
             <p className="m-0 text-ui-body text-foreground">
               {selectedIds.length === 0
@@ -936,9 +1097,33 @@ export function DictationReviewView({
                 ? t("dictationReview.allDoneHint")
                 : t("dictationReview.noSelectionHint")}
             </p>
+            {allMastered && (
+              <button
+                type="button"
+                onClick={() => void resetMastery()}
+                className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-md bg-primary px-5 text-ui-body font-medium text-primary-foreground shadow-minimal transition-colors hover:bg-primary/90"
+              >
+                <RotateCcwIcon className="size-4" />
+                {t("dictationReview.resetMastery")}
+              </button>
+            )}
           </div>
         ) : (
-          <div className="flex min-h-0 flex-1 flex-col">
+          // While transcribing, keep the answer field focused so clicking play/replay/speed/hint (or
+          // empty space) never pulls the caret out — the learner can play a line and keep typing without
+          // re-clicking the input. preventDefault stops the control from taking focus; the click still
+          // fires. Clicks on the input itself, and the answered (reveal) phase where focus belongs to
+          // Next, are left alone. Scoped to the stage so the header popovers/mode toggle behave normally.
+          // biome-ignore lint/a11y/noStaticElementInteractions: focus guard for the answer field, not a semantic control.
+          <div
+            className="flex min-h-0 flex-1 flex-col"
+            onMouseDown={(e) => {
+              if (answered || !current) return;
+              if ((e.target as HTMLElement).closest("textarea")) return;
+              e.preventDefault();
+              inputRef.current?.focus();
+            }}
+          >
             {/* Stage — the active question. Top-anchored (not centred) so the prompt stays put as the
                 answer grows across lines; the area scrolls if a long prompt + answer overflow. */}
             <div className="flex min-h-0 flex-1 flex-col items-center gap-7 overflow-y-auto px-2 pt-9 pb-6">
@@ -1037,12 +1222,18 @@ export function DictationReviewView({
                     onChange={setInput}
                     onKeyDown={onInputKeyDown}
                     targetText={current.text}
+                    showShape={revealShape}
                     ariaLabel={
                       mode === "meaning"
                         ? t("dictationReview.inputPlaceholderMeaning")
                         : t("dictationReview.inputPlaceholder")
                     }
                   />
+                  <p className="m-0 max-w-lg text-center text-ui-caption leading-snug text-ui-muted">
+                    {usedHint
+                      ? t("dictationReview.hintUsedNote")
+                      : t("dictationReview.hintRule")}
+                  </p>
                 </>
               ) : (
                 /* Reveal — page content, not a nested card. */
@@ -1133,14 +1324,15 @@ export function DictationReviewView({
               )}
             </div>
 
-            {/* Transport */}
-            <div className="grid shrink-0 grid-cols-3 items-center gap-3 pt-2">
+            {/* Transport — the center column sizes to its buttons (auto) so it is never squeezed narrow
+                enough to wrap their labels; the side columns share the rest and keep it centered. */}
+            <div className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 pt-2">
               <button
                 type="button"
                 onClick={() => go(-1)}
-                className="inline-flex h-9 items-center gap-1.5 justify-self-start rounded-md px-3 text-ui-body text-ui-muted transition-colors hover:bg-accent hover:text-foreground"
+                className="inline-flex h-9 items-center gap-1.5 justify-self-start whitespace-nowrap rounded-md px-3 text-ui-body text-ui-muted transition-colors hover:bg-accent hover:text-foreground"
               >
-                <SkipBackIcon className="size-4" />
+                <SkipBackIcon className="size-4 shrink-0" />
                 {t("dictationReview.prev")}
               </button>
               {!answered ? (
@@ -1150,17 +1342,17 @@ export function DictationReviewView({
                     onClick={revealHint}
                     disabled={!hintAvailable}
                     aria-keyshortcuts={actionAriaKeyshortcuts("dictation-hint")}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-md px-3 text-ui-body font-medium text-foreground transition-colors hover:bg-accent disabled:pointer-events-none disabled:opacity-40"
+                    className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-md px-3 text-ui-body font-medium text-foreground transition-colors hover:bg-accent disabled:pointer-events-none disabled:opacity-40"
                   >
-                    <LightbulbIcon className="size-4" />
+                    <LightbulbIcon className="size-4 shrink-0" />
                     {t("dictationReview.hint")}
                   </button>
                   <button
                     type="button"
                     onClick={check}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-md bg-primary px-5 text-ui-body font-medium text-primary-foreground shadow-minimal transition-colors hover:bg-primary/90"
+                    className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-md bg-primary px-5 text-ui-body font-medium text-primary-foreground shadow-minimal transition-colors hover:bg-primary/90"
                   >
-                    <CheckIcon className="size-4" />
+                    <CheckIcon className="size-4 shrink-0" />
                     {t("dictationReview.check")}
                   </button>
                 </div>
@@ -1170,9 +1362,9 @@ export function DictationReviewView({
                     <button
                       type="button"
                       onClick={retryCurrent}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-md px-3 text-ui-body font-medium text-foreground transition-colors hover:bg-accent"
+                      className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-md px-3 text-ui-body font-medium text-foreground transition-colors hover:bg-accent"
                     >
-                      <RotateCcwIcon className="size-4" />
+                      <RotateCcwIcon className="size-4 shrink-0" />
                       {t("dictationReview.tryAgain")}
                     </button>
                   )}
@@ -1180,10 +1372,10 @@ export function DictationReviewView({
                     ref={nextRef}
                     type="button"
                     onClick={() => go(1)}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-md bg-primary px-5 text-ui-body font-medium text-primary-foreground shadow-minimal transition-colors hover:bg-primary/90"
+                    className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-md bg-primary px-5 text-ui-body font-medium text-primary-foreground shadow-minimal transition-colors hover:bg-primary/90"
                   >
                     {t("dictationReview.next")}
-                    <SkipForwardIcon className="size-4" />
+                    <SkipForwardIcon className="size-4 shrink-0" />
                   </button>
                 </div>
               )}
@@ -1197,10 +1389,10 @@ export function DictationReviewView({
                   <button
                     type="button"
                     onClick={() => go(1)}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-md px-3 text-ui-body text-ui-muted transition-colors hover:bg-accent hover:text-foreground"
+                    className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-md px-3 text-ui-body text-ui-muted transition-colors hover:bg-accent hover:text-foreground"
                   >
                     {t("dictationReview.skip")}
-                    <SkipForwardIcon className="size-4" />
+                    <SkipForwardIcon className="size-4 shrink-0" />
                   </button>
                 )}
               </div>

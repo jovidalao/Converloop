@@ -1,18 +1,36 @@
-import { and, asc, desc, eq, inArray, like, notLike, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  like,
+  ne,
+  notLike,
+  sql,
+} from "drizzle-orm";
 import type { TutorAnalysis } from "../agents/schema";
 import type { WeakItem } from "../agents/tutor";
 import { languageToBcp47, segmentWords } from "../lib/language";
+import { buildPracticePlan, type PracticePlan } from "../lib/practice-plan";
 import { db } from "./client";
 import {
-  applySignal,
+  applyEvidenceSignal,
   deriveSignals,
   dueReviewScore,
   effectiveMasteryStatus,
+  type EvidenceContextInput,
+  evidenceContextFromPayload,
+  evidenceOutcomeForSignal,
+  foldMasteryAccounting,
+  foldRetentionModel,
   type MasteryStatus,
   type MasteryType,
+  minSeenForKnown,
   normalizeKey,
-  retentionScore,
+  rankReviewDue,
   type Signal,
+  signalCountsAsRetrieval,
   statusFromCounts,
 } from "./mastery-logic";
 import {
@@ -22,8 +40,19 @@ import {
   masteryItem,
 } from "./schema";
 
-function payloadJson(payload: unknown): string | null {
-  if (payload == null) return null;
+function signalPayloadJson(sig: Signal): string | null {
+  if (sig.payload == null && !sig.evidenceContext) return null;
+  const payload =
+    sig.payload &&
+    typeof sig.payload === "object" &&
+    !Array.isArray(sig.payload)
+      ? { ...sig.payload }
+      : sig.payload == null
+        ? {}
+        : { raw: sig.payload };
+  if (sig.evidenceContext) {
+    Object.assign(payload, { evidence_context: sig.evidenceContext });
+  }
   return JSON.stringify(payload);
 }
 
@@ -79,7 +108,7 @@ async function insertMasteryEvent(
     source,
     evidence: sig.example ?? null,
     note: sig.note ?? null,
-    payloadJson: payloadJson(sig.payload),
+    payloadJson: signalPayloadJson(sig),
   });
 }
 
@@ -91,10 +120,15 @@ async function upsertSignal(sig: Signal, now: number): Promise<void> {
     .where(eq(masteryItem.key, sig.key))
     .limit(1);
 
+  // An active retrieval (correct/error/gap) resets the forgetting clock; passive exposure (introduced)
+  // updates lastSeenAt but leaves lastRetrievedAt, so re-showing an item doesn't fake a recall.
+  const retrieved = signalCountsAsRetrieval(sig.kind, sig.evidenceContext);
+
   if (existing) {
-    const next = applySignal(
+    const next = applyEvidenceSignal(
       { seenCount: existing.seenCount, errorCount: existing.errorCount },
       sig.kind,
+      sig.evidenceContext,
       now,
     );
     await db
@@ -105,6 +139,7 @@ async function upsertSignal(sig: Signal, now: number): Promise<void> {
         errorCount: next.errorCount,
         status: next.status,
         lastSeenAt: now,
+        lastRetrievedAt: retrieved ? now : existing.lastRetrievedAt,
         example: sig.example ?? existing.example,
         // notes is a user-editable field (especially the idiomatic phrasing for expression gaps).
         // Once it has content, don't overwrite it with a new signal — that would erase the user's manual edits; only fill it when empty.
@@ -114,7 +149,12 @@ async function upsertSignal(sig: Signal, now: number): Promise<void> {
       })
       .where(eq(masteryItem.key, sig.key));
   } else {
-    const fresh = applySignal({ seenCount: 0, errorCount: 0 }, sig.kind, now);
+    const fresh = applyEvidenceSignal(
+      { seenCount: 0, errorCount: 0 },
+      sig.kind,
+      sig.evidenceContext,
+      now,
+    );
     await db.insert(masteryItem).values({
       id: crypto.randomUUID(),
       type: sig.type,
@@ -124,6 +164,7 @@ async function upsertSignal(sig: Signal, now: number): Promise<void> {
       seenCount: fresh.seenCount,
       errorCount: fresh.errorCount,
       lastSeenAt: now,
+      lastRetrievedAt: retrieved ? now : null,
       example: sig.example ?? null,
       notes: sig.note ?? null,
     });
@@ -135,9 +176,23 @@ async function recordAnalysisInner(
   analysis: TutorAnalysis,
   turnId?: string,
   source: MasteryEventSource = "tutor",
+  evidenceContext?: EvidenceContextInput,
 ): Promise<void> {
   const now = Date.now();
-  await recordSignalsInner(deriveSignals(analysis), turnId, source, now);
+  const signals = deriveSignals(analysis).map((signal) => ({
+    ...signal,
+    evidenceContext: evidenceContext
+      ? {
+          ...evidenceContext,
+          outcome:
+            evidenceContext.outcome === "self_repaired" &&
+            signal.kind === "correct"
+              ? "self_repaired"
+              : evidenceOutcomeForSignal(signal.kind),
+        }
+      : undefined,
+  }));
+  await recordSignalsInner(signals, turnId, source, now);
 }
 
 async function recordSignalsInner(
@@ -157,19 +212,23 @@ async function recordSignalsInner(
 // Code is the ground truth for counts, must be deterministic — chain all bookkeeping onto a single promise chain, execute one turn at a time.
 let recordQueue: Promise<unknown> = Promise.resolve();
 
+function enqueueMasteryWrite<T>(task: () => Promise<T>): Promise<T> {
+  const next = recordQueue.then(task);
+  recordQueue = next.catch(() => {});
+  return next;
+}
+
 // source: where the evidence comes from — "tutor" for ordinary graded turns; the weak-spot drill passes "review"
 // so its targeted retrieval evidence is distinguishable in the mastery-event audit trail.
 export function recordAnalysis(
   analysis: TutorAnalysis,
   turnId?: string,
   source: MasteryEventSource = "tutor",
+  evidenceContext?: EvidenceContextInput,
 ): Promise<void> {
-  const next = recordQueue.then(() =>
-    recordAnalysisInner(analysis, turnId, source),
+  return enqueueMasteryWrite(() =>
+    recordAnalysisInner(analysis, turnId, source, evidenceContext),
   );
-  // The chain must not break due to one turn throwing (otherwise subsequent bookkeeping is stuck forever); caller still receives the real result.
-  recordQueue = next.catch(() => {});
-  return next;
 }
 
 export function recordSignals(
@@ -181,11 +240,9 @@ export function recordSignals(
     ...sig,
     key: normalizeKey(sig.key),
   }));
-  const next = recordQueue.then(() =>
+  return enqueueMasteryWrite(() =>
     recordSignalsInner(normalized, turnId, source),
   );
-  recordQueue = next.catch(() => {});
-  return next;
 }
 
 // Word tokens of a sentence, lowercased with punctuation stripped — the comparison unit for listening bookkeeping.
@@ -215,10 +272,20 @@ export async function recordDictationAnalysis(
   standardAnswer: string,
   turnId?: string,
   targetLanguage?: string,
+  evidenceContext?: EvidenceContextInput,
 ): Promise<void> {
-  const errorSignals = deriveSignals(analysis).filter(
-    (sig) => sig.kind === "error" && isListeningKey(sig.key),
-  );
+  const withContext = (signal: Signal): Signal => ({
+    ...signal,
+    evidenceContext: evidenceContext
+      ? {
+          ...evidenceContext,
+          outcome: evidenceOutcomeForSignal(signal.kind),
+        }
+      : undefined,
+  });
+  const errorSignals = deriveSignals(analysis)
+    .filter((sig) => sig.kind === "error" && isListeningKey(sig.key))
+    .map(withContext);
   const missedKeys = new Set(errorSignals.map((sig) => normalizeKey(sig.key)));
 
   const tracked = await db
@@ -232,17 +299,87 @@ export async function recordDictationAnalysis(
         !missedKeys.has(item.key) &&
         heardWords.has(item.key.slice(LISTENING_KEY_PREFIX.length)),
     )
-    .map((item) => ({
-      key: item.key,
-      label: item.label,
-      type: "vocab" as const,
-      kind: "correct" as const,
-      example: standardAnswer,
-    }));
+    .map((item) =>
+      withContext({
+        key: item.key,
+        label: item.label,
+        type: "vocab" as const,
+        kind: "correct" as const,
+        example: standardAnswer,
+      }),
+    );
 
   const signals = [...errorSignals, ...correctSignals];
   if (signals.length === 0) return;
   await recordSignals(signals, turnId, "tutor");
+}
+
+// PURE decision for replay-review (DictationReviewView) listening bookkeeping. The offline grader can't
+// tell a mishearing from a typo, so — unlike the LLM path — replay NEVER creates new listening items: it
+// only reinforces words already tracked in the listening dimension (surfaced earlier by the tutor). For
+// each tracked listening word that appears in the spoken sentence: missed this attempt → error signal,
+// otherwise (heard correctly) → correct signal. Words not yet tracked are ignored entirely.
+// `missedTexts` are the raw display words the grader flagged "miss"; both they and the sentence are
+// normalized through sentenceWords so they share one comparison vocabulary with the tracked keys.
+export function deriveReplayListeningSignals(
+  sentence: string,
+  missedTexts: string[],
+  tracked: { key: string; label: string }[],
+  targetLanguage?: string,
+): Signal[] {
+  if (tracked.length === 0) return [];
+  const heardWords = sentenceWords(sentence, targetLanguage);
+  const missedWords = new Set<string>();
+  for (const text of missedTexts) {
+    for (const word of sentenceWords(text, targetLanguage))
+      missedWords.add(word);
+  }
+  return tracked
+    .filter((item) =>
+      heardWords.has(item.key.slice(LISTENING_KEY_PREFIX.length)),
+    )
+    .map((item) => {
+      const word = item.key.slice(LISTENING_KEY_PREFIX.length);
+      return {
+        key: item.key,
+        label: item.label,
+        type: "vocab" as const,
+        kind: missedWords.has(word) ? ("error" as const) : ("correct" as const),
+        example: sentence,
+      };
+    });
+}
+
+// SHELL: load tracked listening items, derive signals (above), persist. Source "review" tags these as
+// targeted replay evidence in the mastery-event audit trail. Caller restricts to audio mode and skips
+// hinted-correct attempts (same guard as sentence progress) — see DictationReviewView.check().
+export async function recordReplayListening(
+  sentence: string,
+  missedTexts: string[],
+  targetLanguage?: string,
+  turnId?: string,
+  evidenceContext?: EvidenceContextInput,
+): Promise<void> {
+  const tracked = await db
+    .select({ key: masteryItem.key, label: masteryItem.label })
+    .from(masteryItem)
+    .where(like(masteryItem.key, `${LISTENING_KEY_PREFIX}%`));
+  const signals = deriveReplayListeningSignals(
+    sentence,
+    missedTexts,
+    tracked,
+    targetLanguage,
+  ).map((signal) => ({
+    ...signal,
+    evidenceContext: evidenceContext
+      ? {
+          ...evidenceContext,
+          outcome: evidenceOutcomeForSignal(signal.kind),
+        }
+      : undefined,
+  }));
+  if (signals.length === 0) return;
+  await recordSignals(signals, turnId, "review");
 }
 
 // Listening words worth re-exposing in the next dictation sentences: tracked listening items that are not yet
@@ -416,6 +553,124 @@ export async function getLatestCorrections(
   return out;
 }
 
+// Recompute one item's accounting (counts / status / lastSeenAt) from its full event timeline and write
+// it back, leaving user-owned fields (notes / label / example) untouched. This is the deterministic
+// projector that makes scoring-formula changes safe and auditable: change the formula in
+// foldMasteryAccounting, then rebuild. A no-op when the key has no item row (e.g. events orphaned by a
+// prior delete) — the update simply matches nothing.
+function projectionBaselinePayload(item: MasteryItem) {
+  return {
+    manual_action: "projection_baseline",
+    status: item.status,
+    seenCount: item.seenCount,
+    errorCount: item.errorCount,
+    lastSeenAt: item.lastSeenAt,
+    lastRetrievedAt: item.lastRetrievedAt,
+  };
+}
+
+function manualTimelineNeedsBaseline(
+  events: Pick<MasteryEventRow, "source" | "payloadJson">[],
+): boolean {
+  return events.some((event) => {
+    if (event.source !== "manual") return false;
+    if (!event.payloadJson) return true;
+    try {
+      const payload = JSON.parse(event.payloadJson) as Record<string, unknown>;
+      if (payload.manual_action === "projection_baseline") return false;
+      if (payload.manual_action === "create_mastery_item") {
+        return (
+          typeof payload.seenCount !== "number" ||
+          typeof payload.errorCount !== "number" ||
+          typeof payload.status !== "string"
+        );
+      }
+      return payload.manual_action === "merge_mastery_items";
+    } catch {
+      return true;
+    }
+  });
+}
+
+async function rebuildMasteryInner(key: string): Promise<void> {
+  const k = normalizeKey(key);
+  const [item] = await db
+    .select()
+    .from(masteryItem)
+    .where(eq(masteryItem.key, k))
+    .limit(1);
+  if (!item) return;
+
+  let events = await db
+    .select({
+      createdAt: masteryEvent.createdAt,
+      kind: masteryEvent.kind,
+      source: masteryEvent.source,
+      payloadJson: masteryEvent.payloadJson,
+    })
+    .from(masteryEvent)
+    .where(eq(masteryEvent.key, k))
+    .orderBy(asc(masteryEvent.createdAt));
+  if (events.length === 0) return;
+
+  // Old manual create/merge events did not contain enough state to replay safely. Establish one explicit
+  // snapshot boundary before rebuilding; later formula changes can still reinterpret every event after it.
+  if (manualTimelineNeedsBaseline(events)) {
+    const now = Date.now();
+    const baseline = projectionBaselinePayload(item);
+    await insertMasteryEvent(
+      {
+        key: item.key,
+        label: item.label,
+        type: item.type,
+        kind: "introduced",
+        example: "Projection baseline for legacy manual history",
+        payload: baseline,
+      },
+      now,
+      undefined,
+      "manual",
+    );
+    events = [
+      ...events,
+      {
+        createdAt: now,
+        kind: "introduced" as const,
+        source: "manual" as const,
+        payloadJson: JSON.stringify(baseline),
+      },
+    ];
+  }
+
+  const acc = foldMasteryAccounting(events);
+  await db
+    .update(masteryItem)
+    .set({
+      seenCount: acc.seenCount,
+      errorCount: acc.errorCount,
+      status: acc.status,
+      lastSeenAt: acc.lastSeenAt,
+      lastRetrievedAt: acc.lastRetrievedAt,
+    })
+    .where(eq(masteryItem.key, k));
+}
+
+export function rebuildMastery(key: string): Promise<void> {
+  return enqueueMasteryWrite(() => rebuildMasteryInner(key));
+}
+
+// Rebuild every item that has events. Use after a scoring-formula change. Returns the number of keys
+// processed. Serialized through the same write chain as ordinary bookkeeping (the DB client queues writes).
+export async function rebuildAllMastery(): Promise<number> {
+  const keys = await db
+    .selectDistinct({ key: masteryEvent.key })
+    .from(masteryEvent);
+  for (const { key } of keys) {
+    await rebuildMastery(key);
+  }
+  return keys.length;
+}
+
 export async function updateMasteryItem(
   key: string,
   patch: { label?: string; notes?: string | null; example?: string | null },
@@ -458,6 +713,12 @@ export async function createManualMasteryItem(input: {
     return;
   }
 
+  // Seed counts that make the chosen status self-consistent. Recorded in the event payload too, so the
+  // projector (foldMasteryAccounting) can replay this manual creation deterministically.
+  const seenCount = status === "known" ? 3 : status === "struggling" ? 1 : 0;
+  const errorCount = status === "struggling" ? 1 : 0;
+  const lastRetrievedAt = status === "known" ? now : null;
+
   await db.insert(masteryItem).values({
     id: crypto.randomUUID(),
     type: input.type,
@@ -468,9 +729,10 @@ export async function createManualMasteryItem(input: {
     statusOverrideAt: status === statusFromCounts(0, 0) ? null : now,
     statusOverrideReason:
       status === statusFromCounts(0, 0) ? null : "manual_create",
-    seenCount: 0,
-    errorCount: 0,
+    seenCount,
+    errorCount,
     lastSeenAt: now,
+    lastRetrievedAt,
     example: input.example?.trim() || null,
     notes: input.notes?.trim() || null,
   });
@@ -482,7 +744,14 @@ export async function createManualMasteryItem(input: {
       type: input.type,
       kind: status === "known" ? "correct" : "introduced",
       example: "Created by natural-language data edit",
-      payload: { manual_action: "create_mastery_item" },
+      payload: {
+        manual_action: "create_mastery_item",
+        status,
+        seenCount,
+        errorCount,
+        lastSeenAt: now,
+        lastRetrievedAt,
+      },
     },
     now,
     undefined,
@@ -501,13 +770,18 @@ export async function setMasteryStatus(
     .limit(1);
   if (!existing) return;
 
+  const now = Date.now();
+  const lastRetrievedAt = status === "known" ? now : existing.lastRetrievedAt;
   await db
     .update(masteryItem)
     .set({
+      status,
       statusOverride: status === existing.status ? null : status,
       statusOverrideAt: status === existing.status ? null : Date.now(),
       statusOverrideReason:
         status === existing.status ? null : "confirmed_manual_edit",
+      lastSeenAt: now,
+      lastRetrievedAt,
     })
     .where(eq(masteryItem.key, key));
 
@@ -518,9 +792,9 @@ export async function setMasteryStatus(
       type: existing.type,
       kind: status === "known" ? "correct" : "introduced",
       example: `Status set to ${status} by user`,
-      payload: { manual_action: "set_status", status },
+      payload: { manual_action: "set_status", status, lastRetrievedAt },
     },
-    Date.now(),
+    now,
     undefined,
     "manual",
   );
@@ -557,6 +831,11 @@ export async function mergeMasteryItems(
   const seenCount = to.seenCount + from.seenCount;
   const errorCount = to.errorCount + from.errorCount;
   const now = Date.now();
+  const lastSeenAt = Math.max(to.lastSeenAt, from.lastSeenAt, now);
+  const lastRetrievedAt = Math.max(
+    to.lastRetrievedAt ?? 0,
+    from.lastRetrievedAt ?? 0,
+  );
   await db
     .update(masteryItem)
     .set({
@@ -567,7 +846,8 @@ export async function mergeMasteryItems(
       statusOverrideAt: to.statusOverrideAt ?? from.statusOverrideAt,
       statusOverrideReason:
         to.statusOverrideReason ?? from.statusOverrideReason,
-      lastSeenAt: Math.max(to.lastSeenAt, from.lastSeenAt, now),
+      lastSeenAt,
+      lastRetrievedAt: lastRetrievedAt || null,
       example: to.example ?? from.example,
       notes: to.notes?.trim() ? to.notes : from.notes,
     })
@@ -585,7 +865,16 @@ export async function mergeMasteryItems(
       type: to.type,
       kind: "introduced",
       example: `Merged ${sourceKey} into ${targetKey}`,
-      payload: { manual_action: "merge_mastery_items", sourceKey, targetKey },
+      payload: {
+        manual_action: "projection_baseline",
+        sourceKey,
+        targetKey,
+        status: statusFromCounts(seenCount, errorCount),
+        seenCount,
+        errorCount,
+        lastSeenAt,
+        lastRetrievedAt: lastRetrievedAt || null,
+      },
     },
     now,
     undefined,
@@ -608,6 +897,13 @@ export async function markMasteryKnown(key: string): Promise<void> {
       statusOverride: "known",
       statusOverrideAt: now,
       statusOverrideReason: "learner_marked_known",
+      seenCount: Math.max(
+        existing.seenCount,
+        minSeenForKnown(existing.errorCount),
+      ),
+      status: "known",
+      lastSeenAt: now,
+      lastRetrievedAt: now,
     })
     .where(eq(masteryItem.key, key));
 
@@ -639,10 +935,13 @@ export interface ReviewItem {
   notes: string | null;
   retention: number;
   dueScore: number;
+  practicePlan: PracticePlan;
 }
 
+// Review candidates feed natural reuse in conversation. Includes non-known items AND "known" items whose
+// recall has decayed (rankReviewDue applies the threshold) — so a word mastered months ago resurfaces
+// instead of being retired forever. Listening/drill keys are excluded.
 export async function getReviewDueList(limit = 5): Promise<ReviewItem[]> {
-  const now = Date.now();
   const rows = await db
     .select({
       key: masteryItem.key,
@@ -652,39 +951,71 @@ export async function getReviewDueList(limit = 5): Promise<ReviewItem[]> {
       seenCount: masteryItem.seenCount,
       errorCount: masteryItem.errorCount,
       lastSeenAt: masteryItem.lastSeenAt,
+      lastRetrievedAt: masteryItem.lastRetrievedAt,
       example: masteryItem.example,
       notes: masteryItem.notes,
     })
     .from(masteryItem)
-    .where(and(sql`${effectiveStatusSql} <> 'known'`, excludeListeningKeys()))
-    .orderBy(asc(masteryItem.lastSeenAt));
+    .where(excludeListeningKeys());
+  if (rows.length === 0) return [];
 
-  return rows
-    .map((row) => {
-      const retentionInput = {
-        seenCount: row.seenCount,
-        errorCount: row.errorCount,
-        status: row.status,
-        lastSeenAt: row.lastSeenAt,
-      };
-      return {
-        key: row.key,
-        label: row.label,
-        type: row.type,
-        status: row.status,
-        example: row.example,
-        notes: row.notes,
-        retention: retentionScore(retentionInput, now),
-        dueScore: dueReviewScore(retentionInput, now),
-      };
+  const events = await db
+    .select({
+      key: masteryEvent.key,
+      createdAt: masteryEvent.createdAt,
+      kind: masteryEvent.kind,
+      source: masteryEvent.source,
+      payloadJson: masteryEvent.payloadJson,
     })
-    .sort(
-      (a, b) =>
-        b.dueScore - a.dueScore ||
-        a.retention - b.retention ||
-        (a.label > b.label ? 1 : -1),
+    .from(masteryEvent)
+    .where(
+      inArray(
+        masteryEvent.key,
+        rows.map((item) => item.key),
+      ),
     )
-    .slice(0, limit);
+    .orderBy(desc(masteryEvent.createdAt));
+
+  const eventsByKey = new Map<string, typeof events>();
+  const latestEvidence = new Map<
+    string,
+    ReturnType<typeof evidenceContextFromPayload>
+  >();
+  for (const event of events) {
+    const existing = eventsByKey.get(event.key);
+    if (existing) {
+      existing.push(event);
+    } else {
+      eventsByKey.set(event.key, [event]);
+    }
+    if (!latestEvidence.has(event.key)) {
+      const context = evidenceContextFromPayload(event.payloadJson);
+      if (context) latestEvidence.set(event.key, context);
+    }
+  }
+
+  const rankable = rows.map((row) => {
+    const model = foldRetentionModel(eventsByKey.get(row.key) ?? []);
+    return {
+      ...row,
+      stabilityDays: model.stabilityDays || null,
+      difficulty: model.difficulty,
+      lastRetrievedAt: model.lastRetrievedAt ?? row.lastRetrievedAt,
+    };
+  });
+  const ranked = rankReviewDue(rankable, Date.now(), limit);
+  if (ranked.length === 0) return [];
+  return ranked.map((r) => ({
+    key: r.key,
+    label: r.label,
+    type: r.type,
+    status: r.status,
+    example: r.example,
+    notes: r.notes,
+    retention: r.retention,
+    dueScore: r.dueScore,
+    practicePlan: buildPracticePlan(r, latestEvidence.get(r.key)),
+  }));
 }
 
 export interface ComfortableItem {

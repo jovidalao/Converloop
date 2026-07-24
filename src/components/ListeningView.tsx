@@ -691,8 +691,8 @@ export function ListeningView({
     );
   }
 
-  function selectAll() {
-    setSelectedIds(conversations.map((c) => c.id));
+  function selectAll(ids: string[]) {
+    setSelectedIds(ids);
   }
 
   const current = items[player.index];

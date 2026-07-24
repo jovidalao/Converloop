@@ -4,7 +4,7 @@ import {
   GraduationCapIcon,
   RotateCcwIcon,
 } from "lucide-react";
-import { type MouseEvent, useState } from "react";
+import { type MouseEvent, useEffect, useState } from "react";
 import { type Locale, UI_LOCALES, useTranslation } from "@/i18n";
 import {
   type AppConfig,
@@ -26,13 +26,13 @@ import {
   providerModels,
   saveConfig,
 } from "../config";
-import { setSecret } from "../keychain";
+import { getSecret, setSecret } from "../keychain";
 import { loginAnthropic } from "../oauth/anthropic";
 import { loginOpenAICodex } from "../oauth/openai";
-import { setTokens } from "../oauth/store";
+import { getTokens, setTokens } from "../oauth/store";
 import {
   biLabel,
-  LEVELS,
+  levelsForLanguage,
   NATIVE_LANGUAGES,
   TARGET_LANGUAGES,
 } from "./SettingsView";
@@ -88,6 +88,7 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
   const [keyInput, setKeyInput] = useState("");
   const [busy, setBusy] = useState<"test" | "login" | null>(null);
   const [verified, setVerified] = useState(false);
+  const [hasSavedCredential, setHasSavedCredential] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [customModel, setCustomModel] = useState(false);
@@ -103,7 +104,17 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
     key: K,
     value: string,
   ) {
-    const next = { ...cfg, [key]: value };
+    const next =
+      key === "targetLanguage"
+        ? {
+            ...cfg,
+            targetLanguage: value,
+            level: levelsForLanguage(value).some((l) => l.value === cfg.level)
+              ? cfg.level
+              : (levelsForLanguage(value)[2] ?? levelsForLanguage(value)[0])
+                  .value,
+          }
+        : { ...cfg, [key]: value };
     setCfg(next);
     saveConfig(next);
   }
@@ -163,6 +174,27 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
       customModels: undefined,
     });
   }
+
+  useEffect(() => {
+    let alive = true;
+    setHasSavedCredential(false);
+    void (async () => {
+      const credential = isOAuthProvider(providerType)
+        ? await getTokens(oauthAccount(providerType))
+        : await getSecret(apiKeyAccount(providerType));
+      if (!alive) return;
+      setHasSavedCredential(!!credential);
+      if (credential && isOAuthProvider(providerType)) setVerified(true);
+      if (credential && !keyInput.trim()) {
+        setStatus(t("onboarding.savedCredentialFound"));
+      }
+    })().catch(() => {
+      if (alive) setHasSavedCredential(false);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [providerType, keyInput, t]);
 
   // Save the typed key (if any), then run a real round-trip through the provider.
   async function saveAndTest() {
