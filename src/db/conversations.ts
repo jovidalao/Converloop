@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray, isNull } from "drizzle-orm";
+import { asc, count, desc, eq, inArray, isNull } from "drizzle-orm";
 import type { ProviderSelection } from "../config";
 import { BUILTIN_DRILL_IDS, getBuiltinDrillSeed } from "../drills/builtins";
 import type {
@@ -8,20 +8,16 @@ import type {
   ReviewDrillItem,
 } from "../drills/types";
 import { splitConversationAtTurn } from "../lib/conversation-edit";
+import {
+  buildMasteryLessonInstruction,
+  type MasteryLessonTarget,
+} from "../lib/mastery-lesson";
 import { deleteAppState } from "./app-state";
 import { db } from "./client";
 import {
-  backfillPersonaMessagesForConversation,
-  copyConversationParticipants,
-  deletePersonaMessagesForTurns,
-  insertConversationParticipants,
-} from "./persona-chat";
-import {
   agentJob,
   type Conversation,
-  chatMessage,
   conversation,
-  conversationParticipant,
   memoryProposal,
   turn,
   turnAnnotation,
@@ -96,6 +92,7 @@ export interface AgentModifiers {
   derivation?: ConversationDerivationState;
   derivedContext?: NewConversationContext;
   drill?: DrillConversationModifier;
+  masteryLesson?: MasteryLessonTarget;
 }
 
 // Legacy modifier JSON (pre-drill@1 rows): each built-in drill had its own marker key. Normalized to
@@ -243,6 +240,9 @@ export function formatModifierInstructions(
     ctx.constraints.length > 0 ? ctx.constraints.join(" / ") : "(none)"
   }`);
   }
+  if (mods.masteryLesson) {
+    lines.push(buildMasteryLessonInstruction(mods.masteryLesson));
+  }
   if (extras.drillBlock?.trim()) lines.push(extras.drillBlock.trim());
   if (mods.note?.trim()) lines.push(`- ${mods.note.trim()}`);
   if (extras.redoNote) lines.push(`- ${extras.redoNote}`);
@@ -299,7 +299,11 @@ export async function getConversation(
 export async function createConversation(
   title: string = DEFAULT_CONVERSATION_TITLE,
   id: string = crypto.randomUUID(),
-  opts: { kind?: ConversationKind; learningAgentId?: string | null } = {},
+  opts: {
+    kind?: ConversationKind;
+    learningAgentId?: string | null;
+    agentModifiersJson?: string | null;
+  } = {},
 ): Promise<string> {
   const now = Date.now();
   await db.insert(conversation).values({
@@ -309,6 +313,7 @@ export async function createConversation(
     updatedAt: now,
     kind: opts.kind ?? "practice",
     learningAgentId: opts.learningAgentId ?? null,
+    agentModifiersJson: opts.agentModifiersJson ?? null,
   });
   return id;
 }
@@ -383,7 +388,6 @@ export async function createPendingDerivedConversation(opts: {
     branchKind: opts.branchKind,
     agentModifiersJson: JSON.stringify(modifiers),
   });
-  await copyConversationParticipants(opts.parentId, id);
   // Derivation is a non-destructive action: the source conversation is unchanged, do not update its modified time / sort order.
   return id;
 }
@@ -550,60 +554,10 @@ export async function forkConversationBeforeTurn(
     pinned: 0,
   });
 
-  try {
-    await copyConversationParticipants(sourceConversationId, id, {
-      includeInactive: true,
-    });
-
-    if (copiedTurns.length > 0) {
-      await db.insert(turn).values(copiedTurns);
-
-      const messages = await db
-        .select()
-        .from(chatMessage)
-        .where(inArray(chatMessage.turnId, [...turnIdMap.keys()]))
-        .orderBy(asc(chatMessage.sortOrder), asc(chatMessage.id));
-      if (messages.length > 0) {
-        const copiedMessages = messages.flatMap((message, index) => {
-          const copiedTurnId = message.turnId
-            ? turnIdMap.get(message.turnId)
-            : undefined;
-          if (!copiedTurnId) return [];
-          return [
-            {
-              ...message,
-              id: `${id}:m:${String(index).padStart(8, "0")}`,
-              conversationId: id,
-              turnId: copiedTurnId,
-            },
-          ];
-        });
-        await db.insert(chatMessage).values(copiedMessages);
-
-        // Keep the legacy watermark aligned for database compatibility. It is
-        // not read as memory; copied turns also remain excluded from fresh
-        // language-learning evidence.
-        const copiedMemoryWatermark = [...copiedMessages]
-          .reverse()
-          .find((message) => message.excludeFromContext === 0)?.id;
-        if (copiedMemoryWatermark) {
-          await db
-            .update(conversationParticipant)
-            .set({ memoryThroughMessageId: copiedMemoryWatermark })
-            .where(
-              and(
-                eq(conversationParticipant.conversationId, id),
-                isNull(conversationParticipant.leftAt),
-              ),
-            );
-        }
-      }
-    }
-    return id;
-  } catch (error) {
-    await deleteConversation(id);
-    throw error;
+  if (copiedTurns.length > 0) {
+    await db.insert(turn).values(copiedTurns);
   }
+  return id;
 }
 
 // In-place message editing discards all turns starting from fromId (inclusive).
@@ -624,15 +578,7 @@ export async function truncateConversationFrom(
     throw new Error("Only user-authored messages can be edited");
   }
   const dropped = split.fromTarget.map((row) => row.id);
-  const droppedMessageIds = (
-    await db
-      .select({ id: chatMessage.id })
-      .from(chatMessage)
-      .where(inArray(chatMessage.turnId, dropped))
-  ).map((row) => row.id);
   await cleanupTurnArtifacts(dropped);
-  await deletePersonaMessagesForTurns(dropped);
-  await repairParticipantMemoryWatermarks(id, droppedMessageIds);
   await db.delete(turn).where(inArray(turn.id, dropped));
 
   const [conv] = await db
@@ -649,40 +595,6 @@ export async function truncateConversationFrom(
       ...(resetSummary ? { summary: null, summaryThroughId: null } : {}),
     })
     .where(eq(conversation.id, id));
-}
-
-async function repairParticipantMemoryWatermarks(
-  conversationId: string,
-  deletedMessageIds: string[],
-): Promise<void> {
-  if (deletedMessageIds.length === 0) return;
-  const [latestRemaining] = await db
-    .select({ id: chatMessage.id })
-    .from(chatMessage)
-    .where(
-      and(
-        eq(chatMessage.conversationId, conversationId),
-        eq(chatMessage.excludeFromContext, 0),
-      ),
-    )
-    .orderBy(desc(chatMessage.sortOrder), desc(chatMessage.id))
-    .limit(1);
-
-  // Legacy compatibility only; relationship memory is retired.
-  for (let index = 0; index < deletedMessageIds.length; index += 200) {
-    await db
-      .update(conversationParticipant)
-      .set({ memoryThroughMessageId: latestRemaining?.id ?? null })
-      .where(
-        and(
-          eq(conversationParticipant.conversationId, conversationId),
-          inArray(
-            conversationParticipant.memoryThroughMessageId,
-            deletedMessageIds.slice(index, index + 200),
-          ),
-        ),
-      );
-  }
 }
 
 // Per-turn artifacts that would otherwise be orphaned when turns are deleted: custom-observer
@@ -713,12 +625,7 @@ export async function deleteConversation(id: string): Promise<void> {
       .where(eq(turn.conversationId, id))
   ).map((r) => r.id);
   await cleanupTurnArtifacts(ids);
-  await deletePersonaMessagesForTurns(ids);
   await db.delete(turn).where(eq(turn.conversationId, id));
-  await db.delete(chatMessage).where(eq(chatMessage.conversationId, id));
-  await db
-    .delete(conversationParticipant)
-    .where(eq(conversationParticipant.conversationId, id));
   await db.delete(conversation).where(eq(conversation.id, id));
   // Cached input hints for this conversation (app_state) are now stale garbage.
   await deleteAppState(`inputHints:${id}`);
@@ -742,9 +649,7 @@ export async function ensureActiveConversation(): Promise<string | null> {
     }
 
     const id = await createConversation(DEFAULT_CONVERSATION_TITLE);
-    await insertConversationParticipants(id, ["maya"], { group: false });
     const adopted = await adoptOrphanTurns(id);
-    await backfillPersonaMessagesForConversation(id);
     if (adopted > 0) {
       // Legacy history: use the first input as the title and align the time to the last turn.
       const first = await firstOrphanAdoptedUserInput(id);

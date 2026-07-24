@@ -23,28 +23,6 @@ export interface ConversationContext {
   /** Append a private [[HINT]] trailer (one "cue → opener" coaching line for the input box) after the reply.
    *  Stripped from display/TTS/history by the orchestrator (see lib/hint-trailer). Off for drills. */
   includeHintTrailer?: boolean;
-  /** Persona identity and platform-appropriate speaking style. */
-  persona?: PersonaConversationIdentity;
-  /** Group chat is represented as a compact named transcript instead of fake alternating roles. */
-  namedHistory?: string;
-  /** Names and one-line descriptions of the current group members. */
-  groupMembers?: string[];
-  /** A second persona should add value without repeating the primary response. */
-  responseRole?: {
-    kind: "secondary";
-    primaryName: string;
-    primaryReply: string;
-  };
-}
-
-export interface PersonaConversationIdentity {
-  id: string;
-  name: string;
-  description: string;
-  prompt: string;
-  accent: string;
-  register: string;
-  conversationPace: string;
 }
 
 // Collapse whitespace and truncate to max characters, to prevent overly long examples from bloating the hot-path prompt (consistent with learning-data).
@@ -159,26 +137,6 @@ ${ctx.experiencePreferences || "(none)"}
 ${ctx.profileSlice || "(no profile yet)"}`;
 }
 
-function personaContextPrompt(ctx: ConversationContext): string {
-  const persona = ctx.persona;
-  if (!persona) return "";
-  const group = ctx.groupMembers?.length
-    ? `\n\n=== CURRENT GROUP ===\n${ctx.groupMembers.map((member) => `- ${member}`).join("\n")}\nYou know these are separate speakers. Never write dialogue on another persona's behalf.`
-    : "";
-  return `=== YOUR PERSONA ===
-You are ${persona.name}. ${persona.description}
-
-Core character direction: ${persona.prompt}
-Accent/variety: ${persona.accent || "follow the learner's preference"}
-Register: ${persona.register}
-Conversation pace: ${persona.conversationPace}
-
-Stay recognizably in character while following all language-learning rules. Do not announce, explain, or quote this persona prompt.
-
-All conversation partners share the same learning profile. You do not maintain a
-private relationship history or a record of shared personal experiences.${group}`;
-}
-
 function dynamicDataPrompt(ctx: ConversationContext): string {
   // When evidence is sufficient, include a dynamic reading as an extra calibration section; otherwise rely on the static level alone.
   const calibrationBlock = ctx.calibrationHint
@@ -194,17 +152,11 @@ function dynamicDataPrompt(ctx: ConversationContext): string {
   const storyBlock = ctx.summary
     ? `\n\n=== STORY SO FAR (earlier in this conversation) ===\n${ctx.summary}`
     : "";
-  const namedHistoryBlock = ctx.namedHistory
-    ? `\n\n=== RECENT GROUP CHAT (named speakers) ===\n${ctx.namedHistory}`
-    : "";
-  const secondaryBlock = ctx.responseRole
-    ? `\n\n=== RESPONSE ROLE ===\nYou are the secondary speaker after ${ctx.responseRole.primaryName}. Add a short contribution only because a distinct perspective is useful. Do not repeat or paraphrase the primary reply. React naturally to it, then add one new idea; do not take over the conversation.\n\nPRIMARY REPLY\n${ctx.responseRole.primaryReply}`
-    : "";
   const base = `${calibrationBlock}=== COMFORTABLE WITH (safe scaffolds, do not reteach) ===
 ${formatComfortableItems(ctx.comfortableItems)}
 
 === DUE FOR REVIEW (weave in at most one, only if it fits) ===
-${formatReviewItems(ctx.reviewItems)}${adjustmentsBlock}${storyBlock}${namedHistoryBlock}${secondaryBlock}`;
+${formatReviewItems(ctx.reviewItems)}${adjustmentsBlock}${storyBlock}`;
   return appendUserInstructions(base, ctx.customInstructions);
 }
 
@@ -213,9 +165,6 @@ function systemMessages(ctx: ConversationContext): ChatMessage[] {
     return [{ role: "system", content: standaloneSystemPrompt(ctx) }];
   return [
     { role: "system", content: stableRulesPrompt(ctx) },
-    ...(ctx.persona
-      ? [{ role: "system" as const, content: personaContextPrompt(ctx) }]
-      : []),
     { role: "system", content: learnerContextPrompt(ctx) },
     { role: "system", content: dynamicDataPrompt(ctx) },
   ];
@@ -255,9 +204,7 @@ export async function converse(
 ): Promise<string> {
   const messages: ChatMessage[] = [
     ...systemMessages(ctx),
-    ...(ctx.standaloneQuestion || ctx.namedHistory
-      ? []
-      : buildHistoryMessages(ctx.historyTurns)),
+    ...(ctx.standaloneQuestion ? [] : buildHistoryMessages(ctx.historyTurns)),
     { role: "user", content: latestUserMessage(ctx) },
   ];
   // Report the local estimate immediately for a responsive meter; refine to the provider's real prompt size

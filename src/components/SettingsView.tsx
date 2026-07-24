@@ -125,7 +125,6 @@ import { synthesizeEdge } from "../tts/edge";
 import { synthesizeMimo } from "../tts/mimo";
 import { clearTtsCache, getTtsCacheCount } from "../tts/speak";
 import { useConfirm } from "./confirm";
-import { PersonaAgentsSettings } from "./PersonaAgentsSettings";
 import { PreferencesPanel } from "./PreferencesPanel";
 import { ShortcutsEditor } from "./ShortcutsEditor";
 import type { MainView } from "./Sidebar";
@@ -1820,8 +1819,6 @@ function ConversationSettings({
       <div>
         <AiCustomizeSettings onOpenView={onOpenView} />
       </div>
-
-      <PersonaAgentsSettings embedded />
     </section>
   );
 }

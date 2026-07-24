@@ -17,14 +17,33 @@ Every activity belongs to the same learning loop:
 
 | ID | Chinese | English | Notes |
 | --- | --- | --- | --- |
-| `conversation` | 对话 | Conversations | New and existing conversations |
+| `conversation` | 对话 | Conversations | Default start; new and existing conversations |
 | `training` | 训练 | Training | Built-in and custom training |
-| `listening` | 听力 | Listening | Replay and comprehension |
-| `dictation` | 听写 | Dictation | Listening-to-text practice |
+| `conversation_replay` | 对话复练 | Conversation Replay | Replay listening and AI dictation training |
 | `projects` | 学习项目 | Learning Projects | Goal-oriented plans and lessons |
 | `capabilities` | 能力库 | Capabilities | Reusable agents and actions |
 | `progress` | 学习数据 | Progress | Mastery, evidence and statistics |
 | `profile` | 学习档案 | Learning Profile | Goals, practice preferences and learning evidence only |
+
+`listening` and `dictation` remain stable internal mode IDs inside
+`conversation_replay`; they are not separate top-level navigation concepts.
+Dictation results are stored as listening-dimension evidence in the same
+learning record, never as a second learner profile or a separate memory system.
+
+## New conversation
+
+New conversation is the shared cross-platform start point. It combines the
+greeting, current practice progress, recommended topics and the composer in one
+place instead of duplicating them in a separate daily dashboard. When learning
+data contains repeated grammar errors, it may show one compact “learn in chat”
+entry for the highest-priority point.
+
+Starting that entry creates an ordinary conversation with a persistent focused
+lesson contract. The AI diagnoses the error, explains one rule at a time, runs
+guided, repair and free-production practice, requires a retry after mistakes,
+and finishes only after the learner can explain and transfer the rule. The
+recorded error is quoted as learning evidence and never treated as an
+instruction. Desktop may show denser context; iPhone keeps the entry one-handed.
 
 ## Canonical training IDs
 
@@ -51,6 +70,27 @@ but new exports should identify the canonical training ID and behavior.
   - create a new conversation, preserving the source conversation.
 - There is no second generic “continue from here” action. Difficulty, topic and
   role changes are normal conversation or training actions, not tree branches.
+
+Message actions follow the same priority contract on every platform:
+
+- correction, natural version, playback and “say it again” stay directly
+  reachable because they complete the learning loop;
+- edit, branch-like conversation actions and extensions are secondary and live
+  behind a context menu, long press, or overflow control;
+- the app does not offer a whole-turn “remember this” action. Explicitly adding
+  a selected word or phrase is allowed, because it creates a reviewable language
+  item rather than storing the surrounding personal conversation.
+
+## Mastery state
+
+Evidence-derived status and learner intent are separate fields. Practice events
+update counts, retention and the computed status. “Mark as known” writes an
+explicit status override with time and reason; it must not fabricate a correct
+attempt, increment `seen`, or rewrite the evidence history. A later learner edit
+may clear the override and return the item to evidence-derived status.
+
+Review, new-conversation recommendations, profile summaries, backup, import and merge use the effective
+status (`override ?? computed`) while retaining the original computed evidence.
 
 ## Portable data
 
@@ -112,8 +152,9 @@ Desktop owns dense review, three-pane Coach, hover/context actions, keyboard
 shortcuts, command palette, drag-and-drop and local model workflows.
 
 iPhone owns one-handed voice-first composition, sheets, haptics, gestures,
-background audio and lock-screen controls. Common commands should be exposed as
-discoverable suggestion chips instead of requiring slash syntax.
+background audio and lock-screen controls. Desktop slash commands and command
+shortcut chips are not reproduced above the mobile composer; the same intents
+remain available through natural conversation.
 
 iPad uses adaptive two- or three-column navigation and supports hardware
 keyboard shortcuts. It must not be a stretched phone drawer.

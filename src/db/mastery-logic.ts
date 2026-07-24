@@ -71,6 +71,13 @@ export function statusFromCounts(
   return "learning";
 }
 
+export function effectiveMasteryStatus(
+  computedStatus: MasteryStatus,
+  statusOverride?: MasteryStatus | null,
+): MasteryStatus {
+  return statusOverride ?? computedStatus;
+}
+
 export function retentionStrengthDays(input: RetentionInput): number {
   const correctCount = Math.max(0, input.seenCount - input.errorCount);
   const accuracy = input.seenCount > 0 ? correctCount / input.seenCount : 0;

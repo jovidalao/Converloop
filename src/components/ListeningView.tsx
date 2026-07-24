@@ -562,10 +562,13 @@ function SettingsPopover({
 export function ListeningView({
   conversations,
   onOpenProviderSettings,
+  embedded = false,
 }: {
   conversations: ConversationMeta[];
   /** Open the settings section for a provider summary item (here: TTS). */
   onOpenProviderSettings?: (kind: ProviderKind) => void;
+  /** Conversation replay supplies the shared mode switch and title. */
+  embedded?: boolean;
 }) {
   const { t } = useTranslation();
   const initial = useRef(loadPersisted()).current;
@@ -756,10 +759,12 @@ export function ListeningView({
         <div className="mb-5 flex shrink-0 flex-col gap-4">
           <ProviderStatus onOpen={onOpenProviderSettings} kinds={["tts"]} />
           <div className="flex items-center justify-between gap-3">
-            <h2 className="m-0 flex items-center gap-2.5 text-ui-title font-semibold">
-              <HeadphonesIcon className="size-6 shrink-0 text-primary" />
-              {t("listening.title")}
-            </h2>
+            {!embedded && (
+              <h2 className="m-0 flex items-center gap-2.5 text-ui-title font-semibold">
+                <HeadphonesIcon className="size-6 shrink-0 text-primary" />
+                {t("listening.title")}
+              </h2>
+            )}
             <div className="flex items-center gap-2">
               <ConversationPickerPopover
                 conversations={conversations}

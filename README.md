@@ -53,13 +53,17 @@ Most AI tutors can answer the sentence in front of them. Converloop also remembe
 
 ## Made for real language use
 
+### Open to a useful next step
+
+**New chat** is the shared start point across desktop, iPhone, and iPad. It keeps the greeting, current practice progress, recommended topics, and composer together. When a grammar error keeps recurring, one compact shortcut starts a focused teaching conversation directly from that learning record.
+
 ### Conversation first, teaching alongside it
 
 The conversation agent responds to what you meant while the tutor works in parallel. A mixed-language sentence becomes a useful “how do I say this?” moment instead of a broken red-and-green diff. Long chats keep rolling summaries, and `/btw` lets you ask an off-record side question without derailing the scene.
 
 ### Evidence, not mysterious AI memory
 
-Converloop keeps structured mastery records and the evidence behind them in local SQLite. Its readable Markdown profile is deliberately learning-only: goals, practice preferences, current focus, strengths, avoided language moves, recent items, and expression gaps. It does not retain identity, work, location, relationships, interests, routines, or life events. The model can observe and propose; deterministic code owns counts, state changes, review selection, and persistence.
+Converloop keeps structured mastery records and the evidence behind them in local SQLite. Its readable Markdown profile is deliberately learning-only: goals, practice preferences, current focus, strengths, avoided language moves, recent items, and expression gaps. It does not retain identity, work, location, relationships, interests, routines, or life events. The model can observe and propose; deterministic code owns counts, state changes, review selection, and persistence. Marking an item as known records an explicit learner override without inventing a successful attempt or rewriting its evidence.
 
 <!--
 README SCREENSHOT 02 — CORRECTION DETAIL
@@ -78,7 +82,7 @@ Choose a distinct conversation partner for an ordinary conversation or bring 2�
 
 ### Turn weak spots into the next activity
 
-Review is woven back into use. Start a focused lesson, run scenario practice, try dictation, or open a quick drill built from due items. Training reports and lesson reviews preview the evidence before it becomes part of long-term learning memory.
+Review is woven back into use. Start a normal conversation, tap a recurring grammar point to diagnose it and practise it in chat, run scenario practice, or use Conversation Replay for listening and dictation built from your own material. Training reports and lesson reviews preview the evidence before it becomes part of long-term learning memory.
 
 <!--
 README SCREENSHOT 03 — TRAINING OR MEMORY
@@ -97,7 +101,7 @@ shows how a conversation becomes future practice.
 | | |
 |---|---|
 | **Talk and get corrected**<br>Streaming replies, inline corrections, natural rewrites, grammar notes, expression-gap teaching, and message-level conversation branching. | **Build durable learning memory**<br>Evidence timelines, due review, known-item scaffolding, editable learner profiles, stats, and confirmed natural-language data edits. |
-| **Practice with voice and people**<br>Custom conversation partners, group chat, per-partner voices, speech input, read-aloud, listening playlists, and dictation review. | **Train with a purpose**<br>Scenario practice, weak-item quick drills, focused lessons, learning projects, custom Markdown drills, reports, and import/export packages. |
+| **Practice with voice and people**<br>Custom conversation partners, group chat, per-partner voices, speech input, read-aloud, and one Conversation Replay area for listening and dictation. | **Train with a purpose**<br>One-tap grammar teaching conversations, scenario practice, weak-item quick drills, focused lessons, learning projects, custom Markdown drills, reports, and import/export packages. |
 | **Choose your own models**<br>OpenAI-compatible endpoints, Anthropic, Gemini, Claude and ChatGPT subscription sign-in paths, plus cloud or local speech options. | **Shape the tutor**<br>Enable or extend built-in capabilities, then create observers, conversation actions, and reply transformers with auditable runs and guarded memory writes. |
 
 <details>
@@ -107,6 +111,7 @@ shows how a conversation becomes future practice.
 
 - Parallel streaming conversation and two-stage correction, so visible feedback does not wait for memory bookkeeping.
 - Structured feedback with the corrected sentence, a more natural alternative, error span, native-language explanation, severity, and stable mastery key.
+- High-value learning actions stay visible; editing and extension actions move into a compact overflow menu.
 - Multi-conversation sidebar with pinning, date groups, automatic titles, rolling summaries, context hints, `/btw`, and message-level branching/editing.
 
 ### Conversation partners and group chat
@@ -119,6 +124,7 @@ shows how a conversation becomes future practice.
 
 - Local mastery records for error, correct, introduced, expression-gap, and listening evidence.
 - Code-selected due review and known-item scaffolding across conversation, lessons, dictation, and drills.
+- Evidence-derived status stays intact when the learner manually marks an item as known; review uses the explicit override without fabricating counts.
 - Evidence inspection, manual edits, natural-language edit previews, and confirmed lesson or drill writeback.
 
 ### Training and focused lessons

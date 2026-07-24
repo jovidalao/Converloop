@@ -1,7 +1,10 @@
-import { SparklesIcon } from "lucide-react";
+import { ArrowRightIcon, GraduationCapIcon, SparklesIcon } from "lucide-react";
+import { useEffect, useState } from "react";
 
 import { useTranslation } from "@/i18n";
 import type { DisplayError } from "@/lib/error-display";
+import type { MasteryLessonTarget } from "@/lib/mastery-lesson";
+import { getAllMastery } from "../db/mastery";
 import { PracticeStats } from "./PracticeStats";
 import { type ProviderKind, ProviderStatus } from "./ProviderStatus";
 import { TopicStartScreen } from "./TopicStartScreen";
@@ -18,6 +21,7 @@ export function NewChatStartScreen({
   busy,
   onPick,
   onRefresh,
+  onStartMasteryLesson,
   onOpenProviderSettings,
 }: {
   /** null = nothing to show yet; [] = none (silently degrade to type-your-own). */
@@ -28,10 +32,14 @@ export function NewChatStartScreen({
   busy: boolean;
   onPick: (topic: string) => void;
   onRefresh: () => void;
+  onStartMasteryLesson: (target: MasteryLessonTarget) => void;
   /** Open the settings section for the clicked provider summary item (LLM / TTS / STT). */
   onOpenProviderSettings?: (kind: ProviderKind) => void;
 }) {
   const { t } = useTranslation();
+  const [focusTarget, setFocusTarget] = useState<MasteryLessonTarget | null>(
+    null,
+  );
   const hour = new Date().getHours();
   const greeting =
     hour < 5
@@ -41,6 +49,37 @@ export function NewChatStartScreen({
         : hour < 18
           ? t("newChat.greetingAfternoon")
           : t("newChat.greetingEvening");
+
+  useEffect(() => {
+    let alive = true;
+    void getAllMastery().then((items) => {
+      if (!alive) return;
+      const item = items
+        .filter(
+          (candidate) =>
+            candidate.type === "grammar" &&
+            candidate.errorCount > 0 &&
+            candidate.status !== "known",
+        )
+        .sort(
+          (a, b) => b.errorCount - a.errorCount || b.lastSeenAt - a.lastSeenAt,
+        )[0];
+      setFocusTarget(
+        item
+          ? {
+              key: item.key,
+              label: item.label,
+              type: item.type,
+              example: item.example ?? undefined,
+              notes: item.notes ?? undefined,
+            }
+          : null,
+      );
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   return (
     <TopicStartScreen
@@ -53,6 +92,30 @@ export function NewChatStartScreen({
             <SparklesIcon className="size-5 shrink-0 text-primary" />
             {greeting}
           </div>
+          {focusTarget && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onStartMasteryLesson(focusTarget)}
+              className="group flex w-full items-center gap-3 rounded-xl border border-primary/20 bg-primary/5 px-3.5 py-3 text-left transition-colors hover:border-primary/35 hover:bg-primary/10 disabled:opacity-50"
+            >
+              <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
+                <GraduationCapIcon className="size-4.5" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-ui-caption font-medium text-primary">
+                  {t("newChat.focusGrammar")}
+                </span>
+                <span className="block truncate text-ui-body font-medium text-foreground">
+                  {focusTarget.label}
+                </span>
+              </span>
+              <span className="inline-flex shrink-0 items-center gap-1 text-ui-caption font-medium text-primary">
+                {t("newChat.learnInChat")}
+                <ArrowRightIcon className="size-3.5 transition-transform group-hover:translate-x-0.5" />
+              </span>
+            </button>
+          )}
         </div>
       }
       recommendedLabel={t("newChat.recommendedTopics")}

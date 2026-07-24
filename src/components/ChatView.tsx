@@ -46,17 +46,6 @@ import {
   type LearningAgentMeta,
 } from "../db/learning-agents";
 import {
-  ensureBuiltInPersonaAgents,
-  listPersonaAgents,
-  type PersonaAgentMeta,
-  resolveDefaultPersonaAgent,
-} from "../db/persona-agents";
-import {
-  listResolvedConversationParticipants,
-  loadPersonaExchanges,
-  type ResolvedConversationParticipant,
-} from "../db/persona-chat";
-import {
   type ChatTurn,
   incrementBilingualCount,
   incrementExplainCount,
@@ -81,6 +70,10 @@ import {
 import { onAppEvent } from "../lib/app-events";
 import { editMessagePosition } from "../lib/conversation-edit";
 import { type DisplayError, describeError } from "../lib/error-display";
+import {
+  buildMasteryLessonOpening,
+  type MasteryLessonTarget,
+} from "../lib/mastery-lesson";
 import { estimatePromptTokens } from "../lib/tokens";
 import { getTokens } from "../oauth/store";
 import {
@@ -98,6 +91,7 @@ import {
   startDerivedConversation,
   startDrillSession,
   startLearningSession,
+  startMasteryLessonConversation,
   startTopicConversation,
 } from "../orchestrator";
 import { beginAction } from "../runtime";
@@ -105,7 +99,6 @@ import {
   loadTtsConfig,
   normalizeAutoSpeakIntervalSeconds,
 } from "../tts/config";
-import { createPersonaReplySpeaker } from "../tts/persona";
 import { stopSpeech } from "../tts/playback";
 import { speakText } from "../tts/speak";
 import { createReplySpeaker, speakAndPlayText } from "../tts/stream";
@@ -135,13 +128,7 @@ import { LessonStartScreen } from "./LessonStartScreen";
 import { Markdown } from "./Markdown";
 import { MicButton } from "./MicButton";
 import { NewChatStartScreen } from "./NewChatStartScreen";
-import { PersonaChatSelector } from "./PersonaChatSelector";
 import type { ProviderKind } from "./ProviderStatus";
-import {
-  completePersonaMention,
-  mentionSuggestions,
-  personaExchangesToChatTurns,
-} from "./persona-chat-ui";
 import { ReviewDrillStartScreen } from "./ReviewDrillStartScreen";
 import { SlashBodyHint, SlashMenu } from "./SlashMenu";
 import { ThinkingIndicator } from "./TurnActivity";
@@ -172,19 +159,15 @@ interface ChatViewProps {
     "id" | "name" | "description"
   > | null;
   mode?: "practice" | "learning_agent";
-  conversationTitle?: string;
-  initialDraftPersonaIds?: string[];
+  /** One-shot focused lesson launched from learning data. It auto-starts after the draft is ready. */
+  initialMasteryLesson?: MasteryLessonTarget;
   /** One-shot composer value supplied when editing an earlier turn in a new conversation. */
   initialInput?: string;
   onInitialInputConsumed?: () => void;
   /** Fires after a new turn is persisted (title may have changed, sidebar needs refresh). */
   onActivity?: () => void;
   /** Called after the first turn of a draft conversation is persisted; creates the real conversation row. */
-  onCreateDraftConversation?: (
-    id: string,
-    personaIds: string[],
-    groupTitle?: string,
-  ) => Promise<void>;
+  onCreateDraftConversation?: (id: string) => Promise<void>;
   /** Materialize a drill draft into a real conversation with the chosen params (called before the AI kickoff). */
   onCreateDrillDraft?: (
     id: string,
@@ -192,11 +175,11 @@ interface ChatViewProps {
     params: DrillParams,
   ) => Promise<void>;
   /** Materialize a new-chat draft into a real conversation seeded with the chosen topic (called before the AI opens the chat). */
-  onCreateTopicDraft?: (
+  onCreateTopicDraft?: (id: string, topic: string) => Promise<void>;
+  /** Materialize a practice conversation whose modifier keeps the focused teaching contract active. */
+  onCreateMasteryLessonDraft?: (
     id: string,
-    topic: string,
-    personaIds: string[],
-    groupTitle?: string,
+    target: MasteryLessonTarget,
   ) => Promise<void>;
   /** Materialize a lesson draft into a real learning-agent conversation before the AI kickoff. */
   onCreateLearningAgentDraft?: (id: string, agentId: string) => Promise<void>;
@@ -204,12 +187,10 @@ interface ChatViewProps {
   onTurnsChange?: (turns: ChatTurn[]) => void;
   /** Called when a conversation action creates a branch; App switches to the new conversation. */
   onNavigateConversation?: (id: string, initialInput?: string) => void;
-  onStartNewPersonaConversation?: (personaId: string) => void;
   /** Opens the slash-command settings page (the "Customize commands…" footer in the slash menu). */
   onOpenCommandSettings?: () => void;
   /** Opens the settings section for a provider summary item on the new-chat start page (LLM / TTS / STT). */
   onOpenProviderSettings?: (kind: ProviderKind) => void;
-  onOpenPersonaSettings?: () => void;
   /** Small-window mode: strip to bare chat — message bubbles + composer; hide explain/speak/corrections/badges/slash menu. */
   compact?: boolean;
 }
@@ -238,42 +219,25 @@ export function ChatView({
   isLearningAgentDraft = false,
   learningAgentDraft = null,
   mode = "practice",
-  conversationTitle,
-  initialDraftPersonaIds,
+  initialMasteryLesson,
   initialInput,
   onInitialInputConsumed,
   onActivity,
   onCreateDraftConversation,
   onCreateDrillDraft,
   onCreateTopicDraft,
+  onCreateMasteryLessonDraft,
   onCreateLearningAgentDraft,
   onTurnsChange,
   onNavigateConversation,
-  onStartNewPersonaConversation,
   onOpenCommandSettings,
   onOpenProviderSettings,
-  onOpenPersonaSettings,
   compact = false,
 }: ChatViewProps) {
   const { t, locale } = useTranslation();
   useKeybindings();
   const [turns, setTurns] = useState<ChatTurn[]>([]);
-  const [personaAgents, setPersonaAgents] = useState<PersonaAgentMeta[]>([]);
-  const [personaParticipants, setPersonaParticipants] = useState<
-    ResolvedConversationParticipant[]
-  >([]);
-  const [draftPersonaIds, setDraftPersonaIds] = useState<string[]>(
-    initialDraftPersonaIds ?? [],
-  );
-  const [draftGroupTitle, setDraftGroupTitle] = useState("");
   const [input, setInput] = useState(initialInput ?? "");
-  const [inputCursor, setInputCursor] = useState(
-    () => initialInput?.length ?? 0,
-  );
-  const [mentionSelected, setMentionSelected] = useState(0);
-  const [mentionDismissedInput, setMentionDismissedInput] = useState<
-    string | null
-  >(null);
   const [streaming, setStreamingState] = useState("");
   // Estimated prompt size (tokens) of the last turn actually sent to the model — the real context the model
   // received (system prompt + scaffolds + summary + history + input), reported by the reply agent via onContext.
@@ -458,19 +422,6 @@ export function ChatView({
     [t],
   );
 
-  const showPersonaReplyError = useCallback(
-    (e: unknown) => {
-      const described = describeError(e, t);
-      setError({
-        summary: t("errors.secondaryReplyFailed", {
-          reason: described.summary,
-        }),
-        detail: described.detail,
-      });
-    },
-    [t],
-  );
-
   const showCapabilityError = useCallback(
     (e: unknown) => {
       const described = describeError(e, t);
@@ -589,53 +540,7 @@ export function ChatView({
   // normal first turn (type-your-own), so this only changes the empty-state, not the send path.
   const newChatDraftActive =
     isDraft && !drillDraft && !isLearningAgentDraft && !learningMode;
-  const personaDisplayById = useMemo(() => {
-    const map = new Map<
-      string,
-      {
-        id: string;
-        name: string;
-        icon: string;
-        description: string;
-        edgeVoice: string | null;
-        mimoVoice: string | null;
-        speechRate: number;
-      }
-    >();
-    for (const persona of personaAgents) map.set(persona.id, persona);
-    for (const participant of personaParticipants) {
-      map.set(participant.personaAgentId, participant.persona);
-    }
-    return map;
-  }, [personaAgents, personaParticipants]);
-  const mentionPersonas = useMemo(() => {
-    if (personaParticipants.length > 1) {
-      return personaParticipants
-        .filter(
-          (participant) =>
-            participant.leftAt == null && participant.muted !== 1,
-        )
-        .map((participant) => participant.persona);
-    }
-    if (newChatDraftActive && draftPersonaIds.length > 1) {
-      return draftPersonaIds.flatMap((id) => {
-        const persona = personaDisplayById.get(id);
-        return persona ? [persona] : [];
-      });
-    }
-    return [];
-  }, [
-    draftPersonaIds,
-    newChatDraftActive,
-    personaDisplayById,
-    personaParticipants,
-  ]);
-  const typedMentionSuggestions = useMemo(
-    () => mentionSuggestions(input, inputCursor, mentionPersonas),
-    [input, inputCursor, mentionPersonas],
-  );
-  const mentionMenuOpen =
-    typedMentionSuggestions.length > 0 && mentionDismissedInput !== input;
+
   // Lesson start page: an uncommitted lesson draft (no conversation row yet). Start materializes it, then runs the
   // same kickoff path as an existing empty lesson conversation.
   const lessonDraftActive = isDraft && isLearningAgentDraft;
@@ -778,39 +683,6 @@ export function ChatView({
     setTurns((prev) => prev.map((t) => (t.id === id ? { ...t, ...patch } : t)));
   }, []);
 
-  const reloadPersonaParticipants = useCallback(async () => {
-    setPersonaParticipants(
-      await listResolvedConversationParticipants(conversationId),
-    );
-  }, [conversationId]);
-
-  // Persona choices are lightweight local rows. A draft starts with the explicit
-  // persona requested from an old chat header, otherwise the configured default.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new draft remounts ChatView by conversationId
-  useEffect(() => {
-    if (learningMode || drillDraftActive) return;
-    let cancelled = false;
-    void (async () => {
-      await ensureBuiltInPersonaAgents();
-      const rows = await listPersonaAgents({ includeDisabled: true });
-      if (cancelled) return;
-      setPersonaAgents(rows);
-      if (newChatDraftActive && draftPersonaIds.length === 0) {
-        const defaultPersona = await resolveDefaultPersonaAgent();
-        if (!cancelled) {
-          setDraftPersonaIds(
-            initialDraftPersonaIds?.length
-              ? initialDraftPersonaIds
-              : [defaultPersona.id],
-          );
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [conversationId, learningMode, drillDraftActive, newChatDraftActive]);
-
   // biome-ignore lint/correctness/useExhaustiveDependencies: kickoff functions read current conversation state; this effect intentionally runs only on conversation/mode switch
   useEffect(() => {
     let cancelled = false;
@@ -824,25 +696,19 @@ export function ChatView({
     setConversationModelOverrideState(null);
     setLastPromptTokens(null); // reset the context meter; repopulated on the next send in this conversation
     void (async () => {
-      const [fallbackTurns, conv, participants] = await Promise.all([
+      const [fallbackTurns, conv] = await Promise.all([
         loadChatHistory(conversationId),
         isDraft ? Promise.resolve(null) : getConversation(conversationId),
-        isDraft
-          ? Promise.resolve<ResolvedConversationParticipant[]>([])
-          : listResolvedConversationParticipants(conversationId),
       ]);
       if (cancelled) return;
-      setPersonaParticipants(participants);
-      const loaded =
-        participants.length > 0
-          ? personaExchangesToChatTurns(
-              await loadPersonaExchanges(conversationId),
-              fallbackTurns,
-            )
-          : fallbackTurns;
+      const loaded = fallbackTurns;
       if (cancelled) return;
       setTurns(loaded);
       setConversationModelOverrideState(getConversationModelOverride(conv));
+      if (isDraft && initialMasteryLesson && loaded.length === 0) {
+        void startMasteryLessonDraft(initialMasteryLesson);
+        return;
+      }
       if (learningMode && loaded.length === 0 && !kickoffStartedRef.current) {
         if (lessonDraftActive) {
           // The gallery / command palette already showed the intro, so a lesson draft starts immediately —
@@ -1460,7 +1326,11 @@ export function ChatView({
   // New-chat topic kickoff: the AI opens the conversation on the chosen topic (AI speaks first, no grading), like a
   // derived opening but with no context-generation step — the topic is passed straight to the opening instruction.
   // After this, it is an ordinary practice conversation and subsequent learner answers go through the graded send().
-  async function startTopic(topic: string, replacingId?: string) {
+  async function startTopic(
+    topic: string,
+    replacingId?: string,
+    masteryLesson?: MasteryLessonTarget,
+  ) {
     if (learningMode || replyBusy || topicStartedRef.current) return;
     stopSpeech();
     topicStartedRef.current = true;
@@ -1484,105 +1354,59 @@ export function ChatView({
     setStreaming("");
     let acc = "";
     const speaker = loadTtsConfig().autoSpeak ? createReplySpeaker() : null;
-    const personaSpeaker = loadTtsConfig().autoSpeak
-      ? createPersonaReplySpeaker()
-      : null;
-    let personaTurn = false;
     try {
-      const result = await startTopicConversation(
-        conversationId,
-        topic,
-        {
-          onReplyDelta: (d) => {
-            if (turnGenRef.current !== turnGen) return;
-            if (personaTurn) return;
-            acc += d;
-            setStreaming(acc);
-          },
-          onReplyComplete: (reply) => {
-            if (turnGenRef.current !== turnGen) return;
-            replyCommittedRef.current = true;
-            commitPartnerReply(turnId, reply);
-            if (!personaTurn) speaker?.finish(reply);
-          },
-          onPersonaReplyStart: (personaId) => {
-            if (turnGenRef.current !== turnGen) return;
-            personaTurn = true;
-            setStreaming("");
-            setTurns((current) =>
-              current.map((turn) =>
-                turn.id === turnId
-                  ? {
-                      ...turn,
-                      personaMessages: [
-                        ...(turn.personaMessages ?? []),
-                        {
-                          id: `live-${turnId}-${personaId}`,
-                          personaAgentId: personaId,
-                          text: "",
-                        },
-                      ],
-                    }
-                  : turn,
-              ),
-            );
-          },
-          onPersonaReplyDelta: (personaId, delta) => {
-            if (turnGenRef.current !== turnGen) return;
-            setTurns((current) =>
-              current.map((turn) =>
-                turn.id === turnId
-                  ? {
-                      ...turn,
-                      personaMessages: turn.personaMessages?.map((message) =>
-                        message.personaAgentId === personaId
-                          ? { ...message, text: message.text + delta }
-                          : message,
-                      ),
-                    }
-                  : turn,
-              ),
-            );
-          },
-          onPersonaReplyComplete: (personaId, reply) => {
-            if (turnGenRef.current !== turnGen) return;
-            setTurns((current) =>
-              current.map((turn) =>
-                turn.id === turnId
-                  ? {
-                      ...turn,
-                      personaMessages: turn.personaMessages?.map((message) =>
-                        message.personaAgentId === personaId
-                          ? { ...message, text: reply }
-                          : message,
-                      ),
-                    }
-                  : turn,
-              ),
-            );
-            const speech =
-              personaParticipants.find(
-                (participant) => participant.personaAgentId === personaId,
-              )?.persona ??
-              personaAgents.find((persona) => persona.id === personaId);
-            if (speech && personaSpeaker)
-              void personaSpeaker.finish(speech, reply);
-          },
-          onPersonaReplyError: (_personaId, error) => {
-            if (turnGenRef.current === turnGen) showPersonaReplyError(error);
-          },
-          onContext: (tokens) => {
-            if (turnGenRef.current === turnGen) setLastPromptTokens(tokens);
-          },
-          onAnalysis: () => {
-            patchTurn(turnId, { analysisPending: false });
-          },
-        },
-        turnId,
-      );
+      const result = await (masteryLesson
+        ? startMasteryLessonConversation(
+            conversationId,
+            buildMasteryLessonOpening(masteryLesson),
+            {
+              onReplyDelta: (d) => {
+                if (turnGenRef.current !== turnGen) return;
+                acc += d;
+                setStreaming(acc);
+              },
+              onReplyComplete: (reply) => {
+                if (turnGenRef.current !== turnGen) return;
+                replyCommittedRef.current = true;
+                commitPartnerReply(turnId, reply);
+                speaker?.finish(reply);
+              },
+              onContext: (tokens) => {
+                if (turnGenRef.current === turnGen) setLastPromptTokens(tokens);
+              },
+              onAnalysis: () => {
+                patchTurn(turnId, { analysisPending: false });
+              },
+            },
+            turnId,
+          )
+        : startTopicConversation(
+            conversationId,
+            topic,
+            {
+              onReplyDelta: (d) => {
+                if (turnGenRef.current !== turnGen) return;
+                acc += d;
+                setStreaming(acc);
+              },
+              onReplyComplete: (reply) => {
+                if (turnGenRef.current !== turnGen) return;
+                replyCommittedRef.current = true;
+                commitPartnerReply(turnId, reply);
+                speaker?.finish(reply);
+              },
+              onContext: (tokens) => {
+                if (turnGenRef.current === turnGen) setLastPromptTokens(tokens);
+              },
+              onAnalysis: () => {
+                patchTurn(turnId, { analysisPending: false });
+              },
+            },
+            turnId,
+          ));
       if (turnGenRef.current === turnGen && !replyCommittedRef.current) {
         commitPartnerReply(turnId, result.reply);
-        if (!personaTurn) speaker?.finish(result.reply);
+        speaker?.finish(result.reply);
       }
       await touchConversation(conversationId);
       onActivity?.();
@@ -1590,7 +1414,6 @@ export function ChatView({
     } catch (e) {
       stopSpeech();
       speaker?.abort();
-      personaSpeaker?.abort();
       patchTurn(turnId, {
         analysisPending: false,
         analysisError: t("chat.topicStartFailed"),
@@ -1598,14 +1421,13 @@ export function ChatView({
       showUnknownError(e);
       // Release the kickoff guard so retry can restart; the failed turn is replaced on retry.
       topicStartedRef.current = false;
-      setRetry({ run: () => void startTopic(topic, turnId) });
+      setRetry({ run: () => void startTopic(topic, turnId, masteryLesson) });
     } finally {
       if (turnGenRef.current === turnGen) {
         setStreaming("");
         setReplyBusy(false);
       } else {
         speaker?.abort();
-        personaSpeaker?.abort();
       }
     }
   }
@@ -1616,14 +1438,15 @@ export function ChatView({
     const s = topic.trim();
     if (!s || replyBusy || topicStartedRef.current) return;
     setInput("");
-    await onCreateTopicDraft?.(
-      conversationId,
-      s,
-      draftPersonaIds,
-      draftGroupTitle,
-    );
-    await reloadPersonaParticipants();
+    await onCreateTopicDraft?.(conversationId, s);
     await startTopic(s);
+  }
+
+  async function startMasteryLessonDraft(target: MasteryLessonTarget) {
+    if (replyBusy || topicStartedRef.current) return;
+    setInput("");
+    await onCreateMasteryLessonDraft?.(conversationId, target);
+    await startTopic(target.label, undefined, target);
   }
 
   // opts.text: reuse original text on retry (don't pull from input box);
@@ -1650,7 +1473,6 @@ export function ChatView({
     const displayText = opts?.displayText;
     const isPromptMacro = displayText !== undefined;
     const draftAtSend = isDraft;
-    const preserveDraftGroupTitle = draftAtSend && draftPersonaIds.length > 1;
     stopSpeech();
     const priorTurns = opts?.replacingId
       ? turns.filter((t) => t.id !== opts.replacingId)
@@ -1720,9 +1542,7 @@ export function ChatView({
       resolveReplyAutoSpeak = null;
     };
     const speaker = autoSpeakReply ? createReplySpeaker() : null;
-    const personaSpeaker = autoSpeakReply ? createPersonaReplySpeaker() : null;
-    let personaAutoSpeakDone: Promise<void> = Promise.resolve();
-    let personaTurn = false;
+
     const speakNatural = (analysis: TutorAnalysis | null) => {
       if (!autoSpeakNatural) return;
       const natural = idiomaticAutoSpeakText(analysis);
@@ -1750,12 +1570,7 @@ export function ChatView({
     };
     try {
       if (draftAtSend) {
-        await onCreateDraftConversation?.(
-          conversationId,
-          draftPersonaIds,
-          draftGroupTitle,
-        );
-        await reloadPersonaParticipants();
+        await onCreateDraftConversation?.(conversationId);
       }
       const result = await runTurn(
         text,
@@ -1763,7 +1578,6 @@ export function ChatView({
         {
           onReplyDelta: (d) => {
             if (turnGenRef.current !== turnGen) return;
-            if (personaTurn) return;
             acc += d;
             setStreaming(acc);
           },
@@ -1771,82 +1585,7 @@ export function ChatView({
             if (turnGenRef.current !== turnGen) return;
             replyCommittedRef.current = true;
             commitPartnerReply(turnId, reply);
-            if (personaTurn) {
-              if (resolveReplyAutoSpeak)
-                void personaAutoSpeakDone.finally(finishReplyAutoSpeak);
-            } else speakReply(reply);
-          },
-          onPersonaReplyStart: (personaId) => {
-            if (turnGenRef.current !== turnGen) return;
-            personaTurn = true;
-            setStreaming("");
-            setTurns((current) =>
-              current.map((turn) => {
-                if (turn.id !== turnId) return turn;
-                if (
-                  turn.personaMessages?.some(
-                    (message) => message.personaAgentId === personaId,
-                  )
-                )
-                  return turn;
-                return {
-                  ...turn,
-                  personaMessages: [
-                    ...(turn.personaMessages ?? []),
-                    {
-                      id: `live-${turnId}-${personaId}`,
-                      personaAgentId: personaId,
-                      text: "",
-                    },
-                  ],
-                };
-              }),
-            );
-          },
-          onPersonaReplyDelta: (personaId, delta) => {
-            if (turnGenRef.current !== turnGen) return;
-            setTurns((current) =>
-              current.map((turn) =>
-                turn.id === turnId
-                  ? {
-                      ...turn,
-                      personaMessages: turn.personaMessages?.map((message) =>
-                        message.personaAgentId === personaId
-                          ? { ...message, text: message.text + delta }
-                          : message,
-                      ),
-                    }
-                  : turn,
-              ),
-            );
-          },
-          onPersonaReplyComplete: (personaId, reply) => {
-            if (turnGenRef.current !== turnGen) return;
-            setTurns((current) =>
-              current.map((turn) =>
-                turn.id === turnId
-                  ? {
-                      ...turn,
-                      personaMessages: turn.personaMessages?.map((message) =>
-                        message.personaAgentId === personaId
-                          ? { ...message, text: reply }
-                          : message,
-                      ),
-                    }
-                  : turn,
-              ),
-            );
-            const speech =
-              personaParticipants.find(
-                (participant) => participant.personaAgentId === personaId,
-              )?.persona ??
-              personaAgents.find((persona) => persona.id === personaId);
-            if (speech && personaSpeaker) {
-              personaAutoSpeakDone = personaSpeaker.finish(speech, reply);
-            }
-          },
-          onPersonaReplyError: (_personaId, error) => {
-            if (turnGenRef.current === turnGen) showPersonaReplyError(error);
+            speakReply(reply);
           },
           onContext: (tokens) => {
             if (turnGenRef.current === turnGen) setLastPromptTokens(tokens);
@@ -1883,7 +1622,7 @@ export function ChatView({
       );
       if (turnGenRef.current === turnGen && !replyCommittedRef.current) {
         commitPartnerReply(turnId, result.reply);
-        if (!personaTurn) speakReply(result.reply);
+        speakReply(result.reply);
       }
       // Dictation: the next sentence is now ready (and its audio prefetched). Gate it behind the "next
       // question" tap so the learner reads the correction first; the tap plays the audio and re-enables input.
@@ -1893,12 +1632,7 @@ export function ChatView({
       // Turn persisted: update conversation sort order, auto-name on first message, then refresh sidebar.
       // Off-record turns (/btw) don't define the conversation topic and are excluded from auto-naming.
       await touchConversation(conversationId);
-      if (
-        (isFirstMessage || draftAtSend) &&
-        !learningMode &&
-        !offRecord &&
-        !preserveDraftGroupTitle
-      ) {
+      if ((isFirstMessage || draftAtSend) && !learningMode && !offRecord) {
         // Prompt macros: title from the typed args (/topic, /learn) or, when there are none (/surprise), from the reply.
         const titleSeed = isPromptMacro
           ? opts?.titleSeed?.trim() || result.reply
@@ -1915,7 +1649,6 @@ export function ChatView({
       finishReplyAutoSpeak();
       stopSpeech(); // stop any in-progress TTS on error
       speaker?.abort();
-      personaSpeaker?.abort();
       patchTurn(turnId, {
         analysisPending: false,
         analysisError: learningMode
@@ -1944,7 +1677,6 @@ export function ChatView({
         autoSpeakCancelled = true;
         finishReplyAutoSpeak();
         speaker?.abort(); // turn superseded by a new message; stop synthesis (playback already handed off to new send's stopSpeech)
-        personaSpeaker?.abort();
       }
     }
   }
@@ -1969,7 +1701,6 @@ export function ChatView({
         return index < 0 ? previous : previous.slice(0, index);
       });
       setInput(text);
-      setInputCursor(text.length);
       requestAnimationFrame(() => {
         const composer = inputRef.current;
         if (!composer) return;
@@ -2047,20 +1778,16 @@ export function ChatView({
     const turnGen = ++turnGenRef.current;
     const originalTurn = turns.find((turn) => turn.id === turnId);
     const original = originalTurn?.partnerText ?? "";
-    const originalPersonaMessages = originalTurn?.personaMessages;
     stickToBottomRef.current = true;
     setError(null);
     setRetry(null);
     setReplyBusy(true);
     setRegeneratingId(turnId);
     let acc = "";
-    let personaTurn = false;
-    const regeneratedPersonaIds = new Set<string>();
     try {
       await regenerateReply(conversationId, turnId, {
         onReplyDelta: (d) => {
           if (turnGenRef.current !== turnGen) return;
-          if (personaTurn) return;
           acc += d;
           patchTurn(turnId, { partnerText: acc });
         },
@@ -2071,67 +1798,6 @@ export function ChatView({
         onContext: (tokens) => {
           if (turnGenRef.current === turnGen) setLastPromptTokens(tokens);
         },
-        onPersonaReplyStart: (personaId) => {
-          if (turnGenRef.current !== turnGen) return;
-          personaTurn = true;
-          regeneratedPersonaIds.add(personaId);
-          setTurns((current) =>
-            current.map((turn) =>
-              turn.id === turnId
-                ? {
-                    ...turn,
-                    personaMessages: [
-                      ...(regeneratedPersonaIds.size === 1
-                        ? []
-                        : (turn.personaMessages ?? [])),
-                      {
-                        id: `regen-${turnId}-${personaId}`,
-                        personaAgentId: personaId,
-                        text: "",
-                      },
-                    ],
-                  }
-                : turn,
-            ),
-          );
-        },
-        onPersonaReplyDelta: (personaId, delta) => {
-          if (turnGenRef.current !== turnGen) return;
-          setTurns((current) =>
-            current.map((turn) =>
-              turn.id === turnId
-                ? {
-                    ...turn,
-                    personaMessages: turn.personaMessages?.map((message) =>
-                      message.personaAgentId === personaId
-                        ? { ...message, text: message.text + delta }
-                        : message,
-                    ),
-                  }
-                : turn,
-            ),
-          );
-        },
-        onPersonaReplyComplete: (personaId, reply) => {
-          if (turnGenRef.current !== turnGen) return;
-          setTurns((current) =>
-            current.map((turn) =>
-              turn.id === turnId
-                ? {
-                    ...turn,
-                    personaMessages: turn.personaMessages?.map((message) =>
-                      message.personaAgentId === personaId
-                        ? { ...message, text: reply }
-                        : message,
-                    ),
-                  }
-                : turn,
-            ),
-          );
-        },
-        onPersonaReplyError: (_personaId, error) => {
-          if (turnGenRef.current === turnGen) showPersonaReplyError(error);
-        },
       });
       await touchConversation(conversationId);
       onActivity?.();
@@ -2139,7 +1805,6 @@ export function ChatView({
       if (turnGenRef.current === turnGen)
         patchTurn(turnId, {
           partnerText: original,
-          personaMessages: originalPersonaMessages,
         });
       showUnknownError(e);
       setRetry({ run: () => void regenerate(turnId) });
@@ -2422,23 +2087,6 @@ export function ChatView({
   const streamingVisible = isSayDrill
     ? streamingDictationFeedback(streaming)
     : streaming;
-  const livePersonaTextVisible =
-    turns
-      .at(-1)
-      ?.personaMessages?.some((message) => message.text.trim().length >= 2) ??
-    false;
-
-  function chooseTypedPersonaMention(name: string) {
-    const next = completePersonaMention(input, name, inputCursor);
-    setInput(next.value);
-    setInputCursor(next.cursor);
-    setMentionDismissedInput(null);
-    setMentionSelected(0);
-    requestAnimationFrame(() => {
-      inputRef.current?.focus();
-      inputRef.current?.setSelectionRange(next.cursor, next.cursor);
-    });
-  }
 
   // "Edit from here" truncates the conversation and discards in-flight analysis — disabled until all grading completes.
   const analyzing = turns.some((turn) => turn.analysisPending);
@@ -2617,6 +2265,9 @@ export function ChatView({
                 error={newChatTopicsError}
                 busy={replyBusy}
                 onPick={(topic) => void startTopicDraft(topic)}
+                onStartMasteryLesson={(target) =>
+                  void startMasteryLessonDraft(target)
+                }
                 onRefresh={() => {
                   newChatAvoidRef.current = newChatTopics ?? [];
                   setNewChatReloadTick((n) => n + 1);
@@ -2662,129 +2313,67 @@ export function ChatView({
                   }
                 />
               )}
-              {turn.personaMessages && turn.personaMessages.length > 0
-                ? turn.personaMessages.map((message, messageIndex) => {
-                    if (!message.text.trim()) return null;
-                    const persona = personaDisplayById.get(
-                      message.personaAgentId,
-                    );
-                    const isLatestPersonaReply =
-                      turn.id === lastReplyTurnId &&
-                      messageIndex === turn.personaMessages!.length - 1;
-                    return (
-                      <PartnerReply
-                        key={message.id}
-                        conversationId={conversationId}
-                        turnId={turn.id}
-                        text={message.text}
-                        persona={persona}
-                        autoOpen={
-                          messageIndex === 0 &&
-                          !learningMode &&
-                          autoBilingual &&
-                          liveTurnIdsRef.current.has(turn.id)
-                        }
-                        onFirstExplain={() =>
-                          void incrementExplainCount(turn.id)
-                        }
-                        onFirstBilingual={() =>
-                          void incrementBilingualCount(turn.id)
-                        }
-                        onLayoutChange={requestLayoutScroll}
-                        onRegenerate={
-                          messageIndex === 0 &&
-                          !learningMode &&
-                          !replyBusy &&
-                          !turn.excludeFromContext &&
-                          turn.id === lastReplyTurnId
-                            ? () => void regenerate(turn.id)
-                            : undefined
-                        }
-                        regenerating={regeneratingId === turn.id}
-                        registerLatestBilingualToggle={
-                          isLatestPersonaReply
-                            ? registerLatestBilingualToggle
-                            : undefined
-                        }
-                        registerLatestSpeakTrigger={
-                          isLatestPersonaReply
-                            ? registerLatestSpeakTrigger
-                            : undefined
-                        }
-                        registerLatestExplanationToggle={
-                          isLatestPersonaReply
-                            ? registerLatestExplanationToggle
-                            : undefined
-                        }
-                        registerLatestReadingGuideToggle={
-                          isLatestPersonaReply
-                            ? registerLatestReadingGuideToggle
-                            : undefined
-                        }
-                      />
-                    );
-                  })
-                : turn.partnerText &&
-                  (isSayDrill ? (
-                    <DictationReply
-                      text={turn.partnerText}
-                      masked={turn.id === dictationMaskedTurnId}
-                      awaitingEnter={
-                        turn.id === dictationMaskedTurnId &&
-                        dictationAwaitingEnter
-                      }
-                      onEnter={enterNextDictation}
-                      onReplay={() => {
-                        sayDrillReplayCountRef.current += 1;
-                      }}
-                    />
-                  ) : (
-                    <PartnerReply
-                      conversationId={conversationId}
-                      turnId={turn.id}
-                      text={turn.partnerText}
-                      allowedActions={drillDef?.turnActions}
-                      autoOpen={
-                        !learningMode &&
-                        autoBilingual &&
-                        liveTurnIdsRef.current.has(turn.id)
-                      }
-                      onFirstExplain={() => void incrementExplainCount(turn.id)}
-                      onFirstBilingual={() =>
-                        void incrementBilingualCount(turn.id)
-                      }
-                      onLayoutChange={requestLayoutScroll}
-                      onRegenerate={
-                        !learningMode &&
-                        !replyBusy &&
-                        !turn.excludeFromContext &&
-                        turn.id === lastReplyTurnId
-                          ? () => void regenerate(turn.id)
-                          : undefined
-                      }
-                      regenerating={regeneratingId === turn.id}
-                      registerLatestBilingualToggle={
-                        turn.id === lastReplyTurnId
-                          ? registerLatestBilingualToggle
-                          : undefined
-                      }
-                      registerLatestSpeakTrigger={
-                        turn.id === lastReplyTurnId
-                          ? registerLatestSpeakTrigger
-                          : undefined
-                      }
-                      registerLatestExplanationToggle={
-                        turn.id === lastReplyTurnId
-                          ? registerLatestExplanationToggle
-                          : undefined
-                      }
-                      registerLatestReadingGuideToggle={
-                        turn.id === lastReplyTurnId
-                          ? registerLatestReadingGuideToggle
-                          : undefined
-                      }
-                    />
-                  ))}
+              {turn.partnerText &&
+                (isSayDrill ? (
+                  <DictationReply
+                    text={turn.partnerText}
+                    masked={turn.id === dictationMaskedTurnId}
+                    awaitingEnter={
+                      turn.id === dictationMaskedTurnId &&
+                      dictationAwaitingEnter
+                    }
+                    onEnter={enterNextDictation}
+                    onReplay={() => {
+                      sayDrillReplayCountRef.current += 1;
+                    }}
+                  />
+                ) : (
+                  <PartnerReply
+                    conversationId={conversationId}
+                    turnId={turn.id}
+                    text={turn.partnerText}
+                    allowedActions={drillDef?.turnActions}
+                    autoOpen={
+                      !learningMode &&
+                      autoBilingual &&
+                      liveTurnIdsRef.current.has(turn.id)
+                    }
+                    onFirstExplain={() => void incrementExplainCount(turn.id)}
+                    onFirstBilingual={() =>
+                      void incrementBilingualCount(turn.id)
+                    }
+                    onLayoutChange={requestLayoutScroll}
+                    onRegenerate={
+                      !learningMode &&
+                      !replyBusy &&
+                      !turn.excludeFromContext &&
+                      turn.id === lastReplyTurnId
+                        ? () => void regenerate(turn.id)
+                        : undefined
+                    }
+                    regenerating={regeneratingId === turn.id}
+                    registerLatestBilingualToggle={
+                      turn.id === lastReplyTurnId
+                        ? registerLatestBilingualToggle
+                        : undefined
+                    }
+                    registerLatestSpeakTrigger={
+                      turn.id === lastReplyTurnId
+                        ? registerLatestSpeakTrigger
+                        : undefined
+                    }
+                    registerLatestExplanationToggle={
+                      turn.id === lastReplyTurnId
+                        ? registerLatestExplanationToggle
+                        : undefined
+                    }
+                    registerLatestReadingGuideToggle={
+                      turn.id === lastReplyTurnId
+                        ? registerLatestReadingGuideToggle
+                        : undefined
+                    }
+                  />
+                ))}
             </TurnCard>
           ))}
           {derivationPreparing && (
@@ -2795,7 +2384,6 @@ export function ChatView({
           )}
           {replyBusy &&
             !derivationPreparing &&
-            !livePersonaTextVisible &&
             streamingVisible.trim().length < 2 && (
               <ThinkingIndicator className="self-stretch py-0.5" />
             )}
@@ -2865,30 +2453,6 @@ export function ChatView({
       )}
       <div className="shrink-0 px-3 pb-3 pt-1.5">
         <div className="relative">
-          {mentionMenuOpen && (
-            <div className="absolute right-0 bottom-full left-0 z-30 mb-2 overflow-hidden rounded-xl border bg-popover p-1 text-popover-foreground shadow-modal-small">
-              {typedMentionSuggestions.map((persona, index) => (
-                <button
-                  key={persona.id}
-                  type="button"
-                  data-active={index === mentionSelected}
-                  className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left text-ui-body transition-colors hover:bg-accent data-[active=true]:bg-accent"
-                  onMouseEnter={() => setMentionSelected(index)}
-                  onClick={() => chooseTypedPersonaMention(persona.name)}
-                >
-                  <span className="text-lg" aria-hidden>
-                    {persona.icon}
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block font-medium">@{persona.name}</span>
-                    <span className="block truncate text-ui-caption text-ui-muted">
-                      {persona.description}
-                    </span>
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
           {slashOpen && (
             <SlashMenu
               commands={slashCommands}
@@ -2918,13 +2482,7 @@ export function ChatView({
                   value={input}
                   onChange={(e) => {
                     setInput(e.target.value);
-                    setInputCursor(e.target.selectionStart);
-                    setMentionSelected(0);
-                    setMentionDismissedInput(null);
                   }}
-                  onSelect={(event) =>
-                    setInputCursor(event.currentTarget.selectionStart)
-                  }
                   onKeyDown={(e) => {
                     if (
                       isSayDrill &&
@@ -2936,37 +2494,6 @@ export function ChatView({
                       e.preventDefault();
                       enterNextDictation();
                       return;
-                    }
-                    if (mentionMenuOpen && !e.nativeEvent.isComposing) {
-                      if (e.key === "ArrowDown") {
-                        e.preventDefault();
-                        setMentionSelected(
-                          (selected) =>
-                            (selected + 1) % typedMentionSuggestions.length,
-                        );
-                        return;
-                      }
-                      if (e.key === "ArrowUp") {
-                        e.preventDefault();
-                        setMentionSelected(
-                          (selected) =>
-                            (selected - 1 + typedMentionSuggestions.length) %
-                            typedMentionSuggestions.length,
-                        );
-                        return;
-                      }
-                      if (e.key === "Enter" || e.key === "Tab") {
-                        e.preventDefault();
-                        const persona =
-                          typedMentionSuggestions[mentionSelected];
-                        if (persona) chooseTypedPersonaMention(persona.name);
-                        return;
-                      }
-                      if (e.key === "Escape") {
-                        e.preventDefault();
-                        setMentionDismissedInput(input);
-                        return;
-                      }
                     }
                     // ⌘⇧V / ⌘⇧H etc. fire while the input is focused (modifier chords don't
                     // collide with typing). ⌘⇧H regenerates the reply hint — same as the refresh
@@ -3133,34 +2660,6 @@ export function ChatView({
                     </span>
                   )}
                 </div>
-                {!compact && !learningMode && !drillDef && (
-                  <PersonaChatSelector
-                    conversationId={conversationId}
-                    title={conversationTitle}
-                    isDraft={newChatDraftActive}
-                    disabled={replyBusy}
-                    personas={personaAgents}
-                    participants={personaParticipants}
-                    draftPersonaIds={draftPersonaIds}
-                    draftGroupTitle={draftGroupTitle}
-                    onDraftPersonaIdsChange={setDraftPersonaIds}
-                    onDraftGroupTitleChange={setDraftGroupTitle}
-                    onCreateGroup={async (ids, title) => {
-                      setDraftPersonaIds(ids);
-                      setDraftGroupTitle(title);
-                      await onCreateDraftConversation?.(
-                        conversationId,
-                        ids,
-                        title,
-                      );
-                      await reloadPersonaParticipants();
-                      onActivity?.();
-                    }}
-                    onParticipantsChanged={reloadPersonaParticipants}
-                    onStartNewConversation={onStartNewPersonaConversation}
-                    onOpenPersonaSettings={onOpenPersonaSettings}
-                  />
-                )}
                 <Select
                   value={selectedModelValue}
                   onValueChange={selectModelProvider}

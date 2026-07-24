@@ -6,6 +6,7 @@ import {
   ChevronRightIcon,
   CopyIcon,
   LanguagesIcon,
+  MoreHorizontalIcon,
   PencilIcon,
   RefreshCwIcon,
   RotateCcwIcon,
@@ -56,6 +57,12 @@ import { SpeakButton } from "../SpeakButton";
 import { AiErrorNotice } from "../ui/ai-error-notice";
 import { AnchoredPopover } from "../ui/anchored-popover";
 import { Button } from "../ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "../ui/dropdown-menu";
 import { Spinner } from "../ui/spinner";
 import {
   type ActivePanelId,
@@ -710,6 +717,9 @@ function UserMessageActions({
   const corrected = analysis?.corrected?.trim() || turn.userText;
   const speakTarget = idiomaticText(analysis) ?? corrected;
   const canSpeak = !!analysis && !analysis.expression_gap;
+  const conversationActions = showConversationActions
+    ? getActions("turn").filter((action) => isAgentEnabled(action.id))
+    : [];
   return (
     <>
       {canSpeak && <SpeakButton text={speakTarget} />}
@@ -726,30 +736,36 @@ function UserMessageActions({
         </Button>
       )}
       <EditFromHereButton onClick={onEditFrom} disabled={editDisabled} />
-      {showConversationActions &&
-        getActions("turn")
-          .filter((a) => isAgentEnabled(a.id))
-          .map((a) => {
-            const display = conversationActionDisplay(a, t);
-            const ActionIcon =
-              a.id === "builtin:action:lesson_from_conversation"
-                ? BookOpenTextIcon
-                : SparklesIcon;
-            return (
-              <Button
-                key={a.id}
-                type="button"
-                variant="action"
-                size="action"
-                title={`${display.label}:${display.description ?? ""}`}
-                aria-label={display.label}
-                disabled={editDisabled}
-                onClick={() => onTurnAction(a.id)}
-              >
-                <ActionIcon size={16} />
-              </Button>
-            );
-          })}
+      {conversationActions.length > 0 && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              variant="action"
+              size="action"
+              title={t("sidebar.moreActions")}
+              aria-label={t("sidebar.moreActions")}
+            >
+              <MoreHorizontalIcon size={16} />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="top" align="end" className="min-w-48">
+            {conversationActions.map((action) => {
+              const display = conversationActionDisplay(action, t);
+              return (
+                <DropdownMenuItem
+                  key={action.id}
+                  disabled={editDisabled}
+                  onSelect={() => onTurnAction(action.id)}
+                >
+                  <SparklesIcon size={16} />
+                  {display.label}
+                </DropdownMenuItem>
+              );
+            })}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
     </>
   );
 }

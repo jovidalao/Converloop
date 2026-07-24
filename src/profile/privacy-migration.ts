@@ -1,4 +1,3 @@
-import { deletePersonaMemory, listPersonaMemoryIds } from "../persona/memory";
 import { readProfileRaw, writeProfile } from "./profile";
 import { learningOnlyProfile } from "./sanity";
 
@@ -9,8 +8,5 @@ export async function enforceLearningOnlyMemory(): Promise<void> {
   if (raw?.trim()) {
     const safe = learningOnlyProfile(raw);
     if (safe !== raw) await writeProfile(safe);
-  }
-  for (const id of await listPersonaMemoryIds()) {
-    await deletePersonaMemory(id);
   }
 }

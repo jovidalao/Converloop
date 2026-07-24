@@ -3,6 +3,7 @@ import {
   CheckCircle2Icon,
   GraduationCapIcon,
   HistoryIcon,
+  MessagesSquareIcon,
   PencilIcon,
   RefreshCwIcon,
   SaveIcon,
@@ -13,6 +14,7 @@ import {
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { type Locale, useTranslation } from "@/i18n";
 import { type DisplayError, describeError } from "@/lib/error-display";
+import type { MasteryLessonTarget } from "@/lib/mastery-lesson";
 import {
   deleteMasteryItem,
   getAllMastery,
@@ -156,10 +158,12 @@ function MasteryRow({
   item,
   correction,
   onRefresh,
+  onStartLesson,
 }: {
   item: MasteryItem;
   correction?: MasteryCorrection;
   onRefresh: () => void;
+  onStartLesson: (target: MasteryLessonTarget) => void;
 }) {
   const { t, locale } = useTranslation();
   const confirm = useConfirm();
@@ -330,8 +334,9 @@ function MasteryRow({
           <>
             <Button
               type="button"
-              variant="action"
-              size="action"
+              variant="outline"
+              size="sm"
+              className="mr-auto h-7 gap-1.5 px-2 text-ui-caption"
               onClick={() => {
                 setEditing(false);
                 setLabel(item.label);
@@ -355,6 +360,27 @@ function MasteryRow({
           </>
         ) : (
           <>
+            <Button
+              type="button"
+              variant="action"
+              size="action"
+              onClick={() =>
+                onStartLesson({
+                  key: item.key,
+                  label: item.label,
+                  type: item.type,
+                  original: correction?.original,
+                  corrected: correction?.corrected,
+                  explanation: correction?.explanation,
+                  example: item.example ?? undefined,
+                  notes: item.notes ?? undefined,
+                })
+              }
+              title={t("mastery.startLesson")}
+            >
+              <MessagesSquareIcon size={15} />
+              {t("mastery.startLesson")}
+            </Button>
             <Button
               type="button"
               variant="action"
@@ -447,7 +473,11 @@ function MasteryRow({
   );
 }
 
-export function MasteryView() {
+export function MasteryView({
+  onStartLesson,
+}: {
+  onStartLesson: (target: MasteryLessonTarget) => void;
+}) {
   const { t } = useTranslation();
   const [items, setItems] = useState<MasteryItem[]>([]);
   const [corrections, setCorrections] = useState<
@@ -532,6 +562,7 @@ export function MasteryView() {
             item={item}
             correction={corrections.get(item.key)}
             onRefresh={() => void refresh()}
+            onStartLesson={onStartLesson}
           />
         ))}
         {filtered.length === 0 && (

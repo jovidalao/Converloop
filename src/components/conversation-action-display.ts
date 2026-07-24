@@ -1,36 +1,20 @@
-import type { MessageKey, TFunction } from "@/i18n";
-import { type ActionAgent, getBuiltinAgentOverride } from "../runtime";
-
-const BUILTIN_ACTION_I18N: Record<
-  string,
-  { title: MessageKey; desc: MessageKey }
-> = {
-  "builtin:action:lesson_from_conversation": {
-    title: "agentLibrary.builtinCards.lessonFromConversation.title",
-    desc: "agentLibrary.builtinCards.lessonFromConversation.desc",
-  },
-};
+import type { TFunction } from "@/i18n";
+import type { ActionAgent } from "../runtime";
 
 export function conversationActionLabel(
-  actionId: string,
+  _actionId: string,
   fallback: string,
-  t: TFunction,
+  _t: TFunction,
 ): string {
-  if (actionId.startsWith("custom:")) return fallback;
-  if (getBuiltinAgentOverride(actionId)?.label) return fallback;
-  const keys = BUILTIN_ACTION_I18N[actionId];
-  return keys ? t(keys.title) : fallback;
+  return fallback;
 }
 
 export function conversationActionDescription(
-  actionId: string,
+  _actionId: string,
   fallback: string | undefined,
-  t: TFunction,
+  _t: TFunction,
 ): string | undefined {
-  if (actionId.startsWith("custom:")) return fallback;
-  if (getBuiltinAgentOverride(actionId)?.description) return fallback;
-  const keys = BUILTIN_ACTION_I18N[actionId];
-  return keys ? t(keys.desc) : fallback;
+  return fallback;
 }
 
 export function conversationActionDisplay(action: ActionAgent, t: TFunction) {

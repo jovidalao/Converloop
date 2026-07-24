@@ -121,8 +121,7 @@ function userIdiomaticText(
 // target sentence — the learner's transcription attempt is the same sentence and is skipped.
 export function buildConversationItems(
   conv: ConversationMeta,
-  turns: ChatTurn[],
-  personas: Record<string, ListeningPersona> = {},
+  turns: readonly ChatTurn[],
 ): ListeningItem[] {
   const drill = parseAgentModifiers(conv.agentModifiersJson).drill;
   const sayDrill = drill?.def.interaction === "say-hidden";
@@ -146,26 +145,8 @@ export function buildConversationItems(
           userNativePrompt(turn.analysis),
         ),
       );
-    if (turn.personaMessages && turn.personaMessages.length > 0) {
-      for (const message of turn.personaMessages) {
-        const reply = message.text.trim();
-        if (!reply) continue;
-        items.push(
-          makeItem(
-            conv.id,
-            turn.id,
-            "ai",
-            reply,
-            undefined,
-            personas[message.personaAgentId],
-            message.id,
-          ),
-        );
-      }
-    } else {
-      const reply = (turn.partnerText ?? "").trim();
-      if (reply) items.push(makeItem(conv.id, turn.id, "ai", reply));
-    }
+    const reply = (turn.partnerText ?? "").trim();
+    if (reply) items.push(makeItem(conv.id, turn.id, "ai", reply));
   }
   return items;
 }

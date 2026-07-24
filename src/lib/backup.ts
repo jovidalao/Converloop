@@ -1,23 +1,17 @@
 import { invoke } from "@tauri-apps/api/core";
 import { db } from "../db/client";
-import { ensureBuiltInPersonaAgents } from "../db/persona-agents";
-import { backfillLegacyPersonaChat } from "../db/persona-chat";
 import {
   agentJob,
   appState,
-  chatMessage,
   conversation,
-  conversationParticipant,
   learningAgent,
   learningProject,
   masteryEvent,
   masteryItem,
   memoryProposal,
-  personaAgent,
   turn,
   turnAnnotation,
 } from "../db/schema";
-import { deletePersonaMemory, listPersonaMemoryIds } from "../persona/memory";
 import { readProfileRaw, writeProfile } from "../profile/profile";
 import { learningOnlyProfile } from "../profile/sanity";
 
@@ -39,9 +33,6 @@ const TABLES = {
   mastery_event: masteryEvent,
   conversation: conversation,
   turn: turn,
-  persona_agent: personaAgent,
-  conversation_participant: conversationParticipant,
-  chat_message: chatMessage,
   learning_agent: learningAgent,
   turn_annotation: turnAnnotation,
   memory_proposal: memoryProposal,
@@ -232,6 +223,10 @@ function portableDataFromLegacy(
     key: stringValue(row.key),
     label: stringValue(row.label),
     status: stringValue(row.status, "learning"),
+    statusOverride: optionalString(row.statusOverride),
+    statusOverrideAt:
+      row.statusOverrideAt == null ? null : isoDate(row.statusOverrideAt),
+    statusOverrideReason: optionalString(row.statusOverrideReason),
     seenCount: numberValue(row.seenCount),
     errorCount: numberValue(row.errorCount),
     lastSeenAt: isoDate(row.lastSeenAt, bundle.exportedAt),
@@ -251,59 +246,9 @@ function portableDataFromLegacy(
     note: optionalString(row.note),
     payloadJSON: optionalString(row.payloadJson),
   }));
-  const personas = (bundle.tables.persona_agent ?? []).map((row) => ({
-    id: stringValue(row.id),
-    name: stringValue(row.name),
-    avatarSymbol: stringValue(row.icon, "person.crop.circle"),
-    avatarColor: stringValue(row.accent, "blue"),
-    summary: stringValue(row.description),
-    prompt: stringValue(row.prompt),
-    accent: stringValue(row.accent),
-    languageRegister: stringValue(row.register, "casual"),
-    speakingRate: 1 + numberValue(row.speechRate) / 100,
-    voiceOverridesJSON: JSON.stringify({
-      edgeVoice: optionalString(row.edgeVoice),
-      mimoVoice: optionalString(row.mimoVoice),
-      conversationPace: stringValue(row.conversationPace, "balanced"),
-    }),
-    enabled: numberValue(row.enabled, 1) === 1,
-    deletedAt: row.deletedAt == null ? null : isoDate(row.deletedAt),
-    lastUsedAt: row.lastUsedAt == null ? null : isoDate(row.lastUsedAt),
-    createdAt: isoDate(row.createdAt, bundle.exportedAt),
-    updatedAt: isoDate(row.updatedAt, bundle.exportedAt),
-  }));
-  const participants = (bundle.tables.conversation_participant ?? []).map(
-    (row) => {
-      const snapshot = parseJsonObject(row.snapshotJson);
-      const conversationID = stringValue(row.conversationId);
-      const agentID = stringValue(row.personaAgentId);
-      return {
-        id: `${conversationID}:${agentID}`,
-        conversationID,
-        agentID,
-        displayNameSnapshot: stringValue(snapshot.name, agentID),
-        avatarSymbolSnapshot: stringValue(snapshot.icon, "person.crop.circle"),
-        avatarColorSnapshot: stringValue(snapshot.accent, "blue"),
-        position: numberValue(row.position),
-        joinedAt: isoDate(row.joinedAt, bundle.exportedAt),
-        leftAt: row.leftAt == null ? null : isoDate(row.leftAt),
-        muted: numberValue(row.muted) === 1,
-        lastRespondedAt: null,
-      };
-    },
-  );
-  const messages = (bundle.tables.chat_message ?? []).map((row) => ({
-    id: stringValue(row.id),
-    conversationID: stringValue(row.conversationId),
-    turnID: optionalString(row.turnId),
-    senderKind: stringValue(row.senderType, "user"),
-    senderAgentID: optionalString(row.personaAgentId),
-    content: stringValue(row.content),
-    mentionedAgentIDsJSON: "[]",
-    createdAt: isoDate(row.createdAt, bundle.exportedAt),
-    sequence: numberValue(row.sortOrder),
-    deliveryState: "complete",
-  }));
+  const personas: Record<string, unknown>[] = [];
+  const participants: Record<string, unknown>[] = [];
+  const messages: Record<string, unknown>[] = [];
   const projects = (bundle.tables.learning_project ?? []).map((row) => ({
     id: stringValue(row.id),
     title: stringValue(row.title),
@@ -336,8 +281,6 @@ function legacyBundleFromPortable(
 ): BackupBundle {
   const now = timestamp(portable.exportedAt);
   const profile = objectValue(portable.data.profile);
-  const validRegister = (value: unknown): "casual" | "neutral" | "formal" =>
-    value === "formal" || value === "neutral" ? value : "casual";
   const tables: Record<string, Record<string, unknown>[]> = {
     mastery_item: portable.data.masteryItems.map((row) => ({
       id: stringValue(row.id),
@@ -345,6 +288,12 @@ function legacyBundleFromPortable(
       key: stringValue(row.key),
       label: stringValue(row.label),
       status: stringValue(row.status, "learning"),
+      statusOverride: optionalString(row.statusOverride),
+      statusOverrideAt:
+        row.statusOverrideAt == null
+          ? null
+          : timestamp(row.statusOverrideAt, now),
+      statusOverrideReason: optionalString(row.statusOverrideReason),
       seenCount: numberValue(row.seenCount),
       errorCount: numberValue(row.errorCount),
       lastSeenAt: timestamp(row.lastSeenAt, now),
@@ -397,69 +346,9 @@ function legacyBundleFromPortable(
       displayText: optionalString(row.displayText),
       copiedFromTurnId: null,
     })),
-    persona_agent: portable.data.personas.map((row) => {
-      const voices = parseJsonObject(row.voiceOverridesJSON);
-      return {
-        id: stringValue(row.id),
-        name: stringValue(row.name),
-        icon: stringValue(row.avatarSymbol, "person.crop.circle"),
-        description: stringValue(row.summary),
-        prompt: stringValue(row.prompt),
-        accent: stringValue(row.accent),
-        register: validRegister(row.languageRegister),
-        conversationPace: stringValue(voices.conversationPace, "balanced"),
-        edgeVoice: optionalString(voices.edgeVoice),
-        mimoVoice: optionalString(voices.mimoVoice),
-        speechRate: Math.round((numberValue(row.speakingRate, 1) - 1) * 100),
-        enabled: boolValue(row.enabled, true) ? 1 : 0,
-        builtIn: 0,
-        deletedAt: row.deletedAt == null ? null : timestamp(row.deletedAt, now),
-        createdAt: timestamp(row.createdAt, now),
-        updatedAt: timestamp(row.updatedAt, now),
-        lastUsedAt:
-          row.lastUsedAt == null ? null : timestamp(row.lastUsedAt, now),
-      };
-    }),
-    conversation_participant: portable.data.participants.map((row) => ({
-      conversationId: stringValue(row.conversationID),
-      personaAgentId: stringValue(row.agentID),
-      position: numberValue(row.position),
-      muted: boolValue(row.muted) ? 1 : 0,
-      leftAt: row.leftAt == null ? null : timestamp(row.leftAt, now),
-      snapshotJson: JSON.stringify({
-        id: stringValue(row.agentID),
-        name: stringValue(row.displayNameSnapshot),
-        icon: stringValue(row.avatarSymbolSnapshot, "person.crop.circle"),
-        description: "",
-        prompt: "",
-        accent: stringValue(row.avatarColorSnapshot),
-        register: "casual",
-        conversationPace: "balanced",
-        edgeVoice: null,
-        mimoVoice: null,
-        speechRate: 0,
-      }),
-      memoryThroughMessageId: null,
-      joinedAt: timestamp(row.joinedAt, now),
-    })),
-    chat_message: portable.data.messages
-      .filter(
-        (row) =>
-          stringValue(row.senderKind) === "user" ||
-          typeof row.senderAgentID === "string",
-      )
-      .map((row) => ({
-        id: stringValue(row.id),
-        conversationId: stringValue(row.conversationID),
-        turnId: optionalString(row.turnID),
-        senderType: stringValue(row.senderKind) === "user" ? "user" : "persona",
-        personaAgentId: optionalString(row.senderAgentID),
-        content: stringValue(row.content),
-        displayText: null,
-        excludeFromContext: 0,
-        createdAt: timestamp(row.createdAt, now),
-        sortOrder: numberValue(row.sequence),
-      })),
+    persona_agent: [],
+    conversation_participant: [],
+    chat_message: [],
     learning_agent: [],
     turn_annotation: [],
     memory_proposal: [],
@@ -688,9 +577,6 @@ export async function importBackupBundle(bundle: BackupBundle): Promise<void> {
     "mastery_event",
     "conversation",
     "turn",
-    "persona_agent",
-    "conversation_participant",
-    "chat_message",
     "learning_project",
   ]);
   for (const [name, table] of Object.entries(TABLES)) {
@@ -716,14 +602,7 @@ export async function importBackupBundle(bundle: BackupBundle): Promise<void> {
       }
     }
   }
-  await ensureBuiltInPersonaAgents();
-  if (bundle.version < 2) await backfillLegacyPersonaChat();
 
-  // Old backups may contain relationship-memory Markdown. It is intentionally
-  // ignored, and local legacy files are purged for every restore scope.
-  for (const id of await listPersonaMemoryIds()) {
-    await deletePersonaMemory(id);
-  }
   if (typeof bundle.profileMd === "string") {
     await writeProfile(bundle.profileMd);
   }

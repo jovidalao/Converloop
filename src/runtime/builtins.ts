@@ -4,33 +4,23 @@
 // Registration triggered by the side-effect import from ./index.
 
 import { converse } from "../agents/conversation";
-import { appendUserInstructions } from "../agents/custom-instructions";
 import { runLearningAgent } from "../agents/learning";
-import { generateLearningAgentDraft } from "../agents/learning-agent-builder";
 import type { TutorAnalysis } from "../agents/schema";
 import { analyze, analyzeMemory, quickAnalyze } from "../agents/tutor";
-import { getProvider, loadConfig } from "../config";
-import {
-  createConversation,
-  formatModifierInstructions,
-} from "../db/conversations";
-import { createLearningAgent } from "../db/learning-agents";
+import { formatModifierInstructions } from "../db/conversations";
 import { recordAnalysis, recordDictationAnalysis } from "../db/mastery";
-import { formatTurns, getTurnsAfterId, updateTurnAnalysis } from "../db/turns";
+import { updateTurnAnalysis } from "../db/turns";
 import { renderDrillInstructions } from "../drills/render";
-import { conversationHistoryThroughTurn } from "../lib/conversation-edit";
 import { logError } from "../lib/log";
 import { maybeRunMaintainer } from "../profile/maintainer-runner";
 import { getBuiltinAgentOverride } from "./builtin-overrides";
 import { runDrillObserver } from "./drill-observer";
 import {
-  registerAction,
   registerObserver,
   registerReplyProducer,
   registerTransformer,
 } from "./registry";
 import type {
-  ActionAgent,
   LearningContext,
   Observer,
   PracticeContext,
@@ -96,10 +86,6 @@ const conversationReply: ReplyProducer = {
         customInstructions: getBuiltinAgentOverride("builtin:conversation")
           ?.instructions,
         includeHintTrailer: c.includeHintTrailer,
-        persona: c.persona,
-        namedHistory: c.namedHistory,
-        groupMembers: c.groupMembers,
-        responseRole: c.responseRole,
       },
       onDelta,
       ctx.callbacks.onContext,
@@ -396,78 +382,3 @@ const transformers: TransformerInfo[] = [
 ];
 
 for (const transformer of transformers) registerTransformer(transformer);
-
-const LESSON_FROM_CONVERSATION_ID = "builtin:action:lesson_from_conversation";
-const LESSON_FROM_CONVERSATION_DEFAULTS = {
-  label: "Turn into focused lesson",
-  description:
-    "Extract the issues and goals up to this point into a reusable focused lesson.",
-  objective:
-    "Create a focused lesson agent from this conversation. Identify the most useful practice theme, recurring mistakes, and next drill. Keep it practical and interactive.",
-};
-
-const lessonFromConversation: ActionAgent = {
-  id: LESSON_FROM_CONVERSATION_ID,
-  kind: "action",
-  scope: "turn",
-  label: LESSON_FROM_CONVERSATION_DEFAULTS.label,
-  description:
-    "Generate a focused lesson from this conversation and open a new lesson session.",
-  card: {
-    title: LESSON_FROM_CONVERSATION_DEFAULTS.label,
-    description: LESSON_FROM_CONVERSATION_DEFAULTS.description,
-    entry: "derive",
-    timing: "User clicks on a completed message",
-    reads: "Conversation through selected message · language config",
-    writes: "Creates a focused-lesson agent + a focused-lesson session",
-    canDisable: true,
-  },
-  run: async (ctx) => {
-    const provider = await getProvider();
-    if (!provider)
-      throw new Error(
-        "No API key configured, please fill it in on the settings page",
-      );
-    const config = loadConfig();
-    const turns = await getTurnsAfterId(ctx.conversationId, null);
-    const scopedTurns = conversationHistoryThroughTurn(turns, ctx.sourceTurnId);
-    if (!scopedTurns) {
-      throw new Error("The selected source message is no longer available");
-    }
-    const history = formatTurns(scopedTurns);
-    const instruction = appendUserInstructions(
-      LESSON_FROM_CONVERSATION_DEFAULTS.objective,
-      getBuiltinAgentOverride(LESSON_FROM_CONVERSATION_ID)?.instructions,
-    );
-    const draft = await generateLearningAgentDraft(
-      provider,
-      `${instruction}\n\n=== CONVERSATION ===\n${history || "(empty)"}`,
-      {
-        nativeLanguage: config.nativeLanguage,
-        targetLanguage: config.targetLanguage,
-        level: config.level,
-      },
-    );
-    const agentId = await createLearningAgent(draft);
-    const conversationId = await createConversation(draft.name, undefined, {
-      kind: "learning_agent",
-      learningAgentId: agentId,
-    });
-    return { navigateTo: conversationId };
-  },
-};
-
-const conversationActions: ActionAgent[] = [lessonFromConversation];
-
-for (const action of conversationActions) registerAction(action);
-
-// Editable built-in LLM actions in the agent library.
-export interface BuiltinActionDefault {
-  label: string;
-  description: string;
-  objective: string;
-}
-
-export const BUILTIN_ACTION_DEFAULTS: Record<string, BuiltinActionDefault> = {
-  [LESSON_FROM_CONVERSATION_ID]: LESSON_FROM_CONVERSATION_DEFAULTS,
-};

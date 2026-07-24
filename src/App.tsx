@@ -30,6 +30,7 @@ import { AgentLibraryView } from "./components/AgentLibraryView";
 import { ChatView } from "./components/ChatView";
 import { CoachPanel } from "./components/CoachPanel";
 import { CommandPalette } from "./components/CommandPalette";
+import { ConversationReplayView } from "./components/ConversationReplayView";
 import { CustomLearningView } from "./components/CustomLearningView";
 import { DictationReviewView } from "./components/DictationReviewView";
 import { KeyboardShortcutsDialog } from "./components/KeyboardShortcutsDialog";
@@ -70,14 +71,6 @@ import {
   type LearningAgentMeta,
   listLearningAgents,
 } from "./db/learning-agents";
-import {
-  ensureBuiltInPersonaAgents,
-  resolveDefaultPersonaAgent,
-} from "./db/persona-agents";
-import {
-  createGroupConversation,
-  createPersonaConversation,
-} from "./db/persona-chat";
 import type { ChatTurn } from "./db/turns";
 import { drillSummary, ensureBuiltInDrills, listDrills } from "./drills/store";
 import type { DrillParams, DrillSummary } from "./drills/types";
@@ -92,6 +85,7 @@ import {
   COACH_PANEL_MIN_WIDTH,
   resolveCoachPanelLayout,
 } from "./lib/coach-layout";
+import type { MasteryLessonTarget } from "./lib/mastery-lesson";
 import { isWindows } from "./lib/platform";
 import { withViewTransition } from "./lib/view-transition";
 import { flushMaintainerSoon } from "./profile/maintainer-runner";
@@ -134,8 +128,6 @@ function sameLocation(a: AppLocation, b: AppLocation): boolean {
 // not treated as a settings view.
 const SETTINGS_VIEWS: ReadonlySet<MainView> = new Set<MainView>([
   "settings-general",
-  "settings-personas",
-  "settings-customize",
   "settings-llm",
   "settings-stt",
   "settings-tts",
@@ -189,9 +181,8 @@ function App() {
   const [draftLearningAgentId, setDraftLearningAgentId] = useState<
     string | null
   >(null);
-  const [draftInitialPersonaIds, setDraftInitialPersonaIds] = useState<
-    string[] | null
-  >(null);
+  const [draftMasteryLesson, setDraftMasteryLesson] =
+    useState<MasteryLessonTarget | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [view, setView] = useState<MainView>("chat");
   const [collapsed, setCollapsed] = useState(false);
@@ -466,22 +457,9 @@ function App() {
     setDraftKind("chat");
     setDraftDrill(null);
     setDraftLearningAgentId(null);
-    setDraftInitialPersonaIds(null);
+    setDraftMasteryLesson(null);
     navigateTo({ view: "chat", activeId: id });
   }, [navigateTo]);
-
-  const openPersonaDraftConversation = useCallback(
-    (personaId: string) => {
-      const id = crypto.randomUUID();
-      setDraftId(id);
-      setDraftKind("chat");
-      setDraftDrill(null);
-      setDraftLearningAgentId(null);
-      setDraftInitialPersonaIds([personaId]);
-      navigateTo({ view: "chat", activeId: id });
-    },
-    [navigateTo],
-  );
 
   // Drill: enter a fresh start page like a new chat — no conversation row is created until the learner
   // commits the start-page params (chip / typed theme / Start), which materializes it via materializeDrillDraft.
@@ -492,7 +470,7 @@ function App() {
       setDraftKind("drill");
       setDraftDrill(drill);
       setDraftLearningAgentId(null);
-      setDraftInitialPersonaIds(null);
+      setDraftMasteryLesson(null);
       navigateTo({ view: "chat", activeId: id });
     },
     [navigateTo],
@@ -507,7 +485,20 @@ function App() {
       setDraftKind("learning_agent");
       setDraftDrill(null);
       setDraftLearningAgentId(agentId);
-      setDraftInitialPersonaIds(null);
+      setDraftMasteryLesson(null);
+      navigateTo({ view: "chat", activeId: id });
+    },
+    [navigateTo],
+  );
+
+  const openMasteryLessonDraft = useCallback(
+    (target: MasteryLessonTarget) => {
+      const id = crypto.randomUUID();
+      setDraftId(id);
+      setDraftKind("chat");
+      setDraftDrill(null);
+      setDraftLearningAgentId(null);
+      setDraftMasteryLesson(target);
       navigateTo({ view: "chat", activeId: id });
     },
     [navigateTo],
@@ -673,10 +664,7 @@ function App() {
           ensureBuiltInLearningAgents,
         );
         await runStartupStep("preparing training modes", ensureBuiltInDrills);
-        await runStartupStep(
-          "preparing conversation partners",
-          ensureBuiltInPersonaAgents,
-        );
+
         await runStartupStep(
           "loading learning capabilities",
           refreshLearningAgents,
@@ -733,19 +721,8 @@ function App() {
     selectConversation(id);
   }
 
-  async function materializeDraftConversation(
-    id: string,
-    personaIds: string[],
-    groupTitle?: string,
-  ) {
-    const ids = personaIds.length
-      ? personaIds
-      : [(await resolveDefaultPersonaAgent()).id];
-    if (ids.length > 1) {
-      await createGroupConversation({ id, personaIds: ids, title: groupTitle });
-    } else {
-      await createPersonaConversation({ id, personaIds: ids, group: false });
-    }
+  async function materializeDraftConversation(id: string) {
+    await createConversation(undefined, id);
     setActiveConversationId(id);
     setDraftId((current) => (current === id ? crypto.randomUUID() : current));
   }
@@ -774,28 +751,25 @@ function App() {
 
   // Materialize a new-chat draft seeded with a chosen topic into a real practice conversation (titled from the topic).
   // Called by ChatView before the AI kickoff, so the conversation row exists when the AI opens the chat on that topic.
-  async function materializeTopicDraft(
-    id: string,
-    topic: string,
-    personaIds: string[],
-    groupTitle?: string,
-  ) {
-    const ids = personaIds.length
-      ? personaIds
-      : [(await resolveDefaultPersonaAgent()).id];
-    if (ids.length > 1) {
-      await createGroupConversation({ id, personaIds: ids, title: groupTitle });
-    } else {
-      await createPersonaConversation({
-        id,
-        personaIds: ids,
-        group: false,
-        title: titleFromInput(topic),
-      });
-    }
+  async function materializeTopicDraft(id: string, topic: string) {
+    await createConversation(titleFromInput(topic), id);
     setActiveConversationId(id);
     setDraftId((current) => (current === id ? crypto.randomUUID() : current));
     setDraftKind("chat");
+    await refresh();
+  }
+
+  async function materializeMasteryLessonDraft(
+    id: string,
+    target: MasteryLessonTarget,
+  ) {
+    const title = t("mastery.lessonTitle", { label: target.label });
+    const agentModifiersJson = JSON.stringify({ masteryLesson: target });
+    await createConversation(title, id, { agentModifiersJson });
+    setActiveConversationId(id);
+    setDraftId((current) => (current === id ? crypto.randomUUID() : current));
+    setDraftKind("chat");
+    setDraftMasteryLesson(null);
     await refresh();
   }
 
@@ -927,6 +901,7 @@ function App() {
 
   const settingsMode = isSettingsView(view);
   const TOPBAR_TITLES: Partial<Record<MainView, string>> = {
+    "conversation-replay": t("viewTitles.conversationReplay"),
     profile: t("viewTitles.profile"),
     mastery: t("viewTitles.mastery"),
     learning: t("viewTitles.learning"),
@@ -936,8 +911,6 @@ function App() {
     agents: t("viewTitles.agents"),
     "settings-logs": t("viewTitles.logs"),
     "settings-general": t("viewTitles.general"),
-    "settings-personas": t("viewTitles.personas"),
-    "settings-customize": t("viewTitles.customize"),
     "settings-llm": t("viewTitles.llm"),
     "settings-stt": t("viewTitles.stt"),
     "settings-tts": t("viewTitles.tts"),
@@ -959,7 +932,7 @@ function App() {
     view === "profile" ? (
       <ProfileView />
     ) : view === "mastery" ? (
-      <MasteryView />
+      <MasteryView onStartLesson={openMasteryLessonDraft} />
     ) : view === "learning" ? (
       <LearningAgentsView
         onRefresh={refreshLearningAgents}
@@ -976,6 +949,13 @@ function App() {
         }
         onRefresh={refreshLearningAgents}
         onRefreshDrills={refreshDrills}
+      />
+    ) : view === "conversation-replay" ? (
+      <ConversationReplayView
+        conversations={conversations}
+        onOpenProviderSettings={(kind) =>
+          navigateTo({ view: `settings-${kind}`, activeId })
+        }
       />
     ) : view === "listening" ? (
       <ListeningView
@@ -999,11 +979,6 @@ function App() {
       <LogsView />
     ) : view === "settings-general" ? (
       <SettingsView section="general" />
-    ) : view === "settings-personas" || view === "settings-customize" ? (
-      <SettingsView
-        section="conversation"
-        onOpenView={(v) => navigateTo({ view: v, activeId })}
-      />
     ) : view === "settings-llm" ? (
       <SettingsView section="llm" />
     ) : view === "settings-stt" ? (
@@ -1298,8 +1273,9 @@ function App() {
             isLearningAgentDraft={chatIsDraft && draftKind === "learning_agent"}
             learningAgentDraft={activeDraftLearningAgent}
             mode={currentChatKind}
-            conversationTitle={activeConversation?.title}
-            initialDraftPersonaIds={draftInitialPersonaIds ?? undefined}
+            initialMasteryLesson={
+              chatIsDraft ? (draftMasteryLesson ?? undefined) : undefined
+            }
             initialInput={
               pendingEditInput?.conversationId === activeId
                 ? pendingEditInput.text
@@ -1309,16 +1285,13 @@ function App() {
             onCreateDraftConversation={materializeDraftConversation}
             onCreateDrillDraft={materializeDrillDraft}
             onCreateTopicDraft={materializeTopicDraft}
+            onCreateMasteryLessonDraft={materializeMasteryLessonDraft}
             onCreateLearningAgentDraft={materializeLearningAgentDraft}
             onActivity={() => void refresh()}
             onTurnsChange={setCoachTurns}
             onNavigateConversation={openEditedConversation}
-            onStartNewPersonaConversation={openPersonaDraftConversation}
             onOpenCommandSettings={() =>
               navigateTo({ view: "settings-commands", activeId })
-            }
-            onOpenPersonaSettings={() =>
-              navigateTo({ view: "settings-personas", activeId })
             }
             onOpenProviderSettings={(kind) =>
               navigateTo({ view: `settings-${kind}`, activeId })

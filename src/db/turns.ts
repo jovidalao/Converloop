@@ -79,12 +79,6 @@ export interface ChatTurn {
   displayText?: string;
   /** History inherited by an edit-created branch; visible context, not fresh practice evidence. */
   copiedFromTurnId?: string;
-  /** Persona-aware replies for this exchange, in speaking order. */
-  personaMessages?: {
-    id: string;
-    personaAgentId: string;
-    text: string;
-  }[];
 }
 
 export function serializeTurnFeedback(

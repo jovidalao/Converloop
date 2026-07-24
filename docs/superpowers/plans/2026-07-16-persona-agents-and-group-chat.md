@@ -1,7 +1,8 @@
 # Persona Agents and Group Chat Implementation Plan
 
-> Superseded in part on 2026-07-17: all relationship-memory storage, prompting,
-> maintenance, UI and backup steps are retired. See
+> **Normative correction (2026-07-17):** all relationship-memory storage,
+> prompting, maintenance, UI and backup steps below are historical and MUST NOT
+> be implemented, restored or used as product requirements. See
 > `../specs/2026-07-17-language-learning-memory-design.md`. Persona identity,
 > voice, fixed participants and group routing remain current.
 

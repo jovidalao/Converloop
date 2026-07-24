@@ -26,6 +26,16 @@ CREATE TABLE IF NOT EXISTS mastery_item (
     notes        TEXT
 );";
 
+// A learner's explicit scheduling choice is separate from evidence-derived
+// status and counters. This keeps manual "known" actions auditable without
+// inventing practice attempts.
+const ADD_MASTERY_STATUS_OVERRIDE: &str =
+    "ALTER TABLE mastery_item ADD COLUMN status_override TEXT;";
+const ADD_MASTERY_STATUS_OVERRIDE_AT: &str =
+    "ALTER TABLE mastery_item ADD COLUMN status_override_at INTEGER;";
+const ADD_MASTERY_STATUS_OVERRIDE_REASON: &str =
+    "ALTER TABLE mastery_item ADD COLUMN status_override_reason TEXT;";
+
 // Per-turn persistence: input, reply, and tutor analysis JSON.
 const CREATE_TURN: &str = "\
 CREATE TABLE IF NOT EXISTS turn (
@@ -746,6 +756,24 @@ pub fn run() {
             version: 52,
             description: "add_turn_copied_from",
             sql: ADD_TURN_COPIED_FROM,
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 53,
+            description: "add_mastery_status_override",
+            sql: ADD_MASTERY_STATUS_OVERRIDE,
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 54,
+            description: "add_mastery_status_override_at",
+            sql: ADD_MASTERY_STATUS_OVERRIDE_AT,
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 55,
+            description: "add_mastery_status_override_reason",
+            sql: ADD_MASTERY_STATUS_OVERRIDE_REASON,
             kind: MigrationKind::Up,
         },
     ];

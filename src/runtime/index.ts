@@ -3,7 +3,6 @@
 import "./builtins";
 
 export * from "./builtin-overrides";
-export { BUILTIN_ACTION_DEFAULTS, type BuiltinActionDefault } from "./builtins";
 export * from "./custom-agents";
 export * from "./enablement";
 export * from "./registry";

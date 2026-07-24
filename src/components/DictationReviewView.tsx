@@ -378,9 +378,12 @@ function SettingsPopover({
 export function DictationReviewView({
   conversations,
   onOpenProviderSettings,
+  embedded = false,
 }: {
   conversations: ConversationMeta[];
   onOpenProviderSettings?: (kind: ProviderKind) => void;
+  /** Conversation replay supplies the shared mode switch and title. */
+  embedded?: boolean;
 }) {
   const { t } = useTranslation();
   // Subscribe so the on-screen shortcut hints re-render when a chord is remapped in settings.
@@ -859,10 +862,12 @@ export function DictationReviewView({
           <ProviderStatus onOpen={onOpenProviderSettings} kinds={["tts"]} />
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex min-w-0 items-center gap-4">
-              <h2 className="m-0 flex shrink-0 items-center gap-2.5 text-ui-title font-semibold">
-                <PencilLineIcon className="size-6 shrink-0 text-primary" />
-                {t("dictationReview.title")}
-              </h2>
+              {!embedded && (
+                <h2 className="m-0 flex shrink-0 items-center gap-2.5 text-ui-title font-semibold">
+                  <PencilLineIcon className="size-6 shrink-0 text-primary" />
+                  {t("dictationReview.title")}
+                </h2>
+              )}
               <div className="inline-flex shrink-0 rounded-md bg-muted p-0.5 text-ui-caption">
                 {(["audio", "meaning"] as const).map((m) => {
                   const ModeIcon = m === "audio" ? EarIcon : LanguagesIcon;

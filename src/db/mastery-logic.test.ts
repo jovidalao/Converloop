@@ -4,11 +4,21 @@ import {
   applySignal,
   deriveSignals,
   dueReviewScore,
+  effectiveMasteryStatus,
   normalizeKey,
   retentionScore,
   retentionStrengthDays,
   TEMPORARY_TUTOR_KEY_PREFIX,
 } from "./mastery-logic";
+
+describe("effectiveMasteryStatus", () => {
+  it("uses an explicit learner override without changing computed evidence", () => {
+    const computed = "struggling" as const;
+    expect(effectiveMasteryStatus(computed, "known")).toBe("known");
+    expect(effectiveMasteryStatus(computed, null)).toBe("struggling");
+    expect(computed).toBe("struggling");
+  });
+});
 
 describe("normalizeKey", () => {
   it("case and whitespace drift converges to the same key", () => {

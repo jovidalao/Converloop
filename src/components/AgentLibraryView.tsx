@@ -37,7 +37,6 @@ import { DESIGN_DOC_URL } from "../lib/links";
 import {
   type AgentCatalogEntry,
   type AgentEntry,
-  BUILTIN_ACTION_DEFAULTS,
   clearBuiltinAgentOverride,
   getBuiltinAgentOverride,
   hideAgent,
@@ -128,10 +127,6 @@ const BUILTIN_CARD_I18N: Record<
     title: "agentLibrary.builtinCards.translate.title",
     desc: "agentLibrary.builtinCards.translate.desc",
   },
-  "builtin:action:lesson_from_conversation": {
-    title: "agentLibrary.builtinCards.lessonFromConversation.title",
-    desc: "agentLibrary.builtinCards.lessonFromConversation.desc",
-  },
 };
 
 function cardTitle(entry: AgentCatalogEntry, t: TFunction): string {
@@ -218,7 +213,6 @@ function BuiltinTuneEditor({
   const id = entry.id;
   const ov = getBuiltinAgentOverride(id);
   const [instructions, setInstructions] = useState(ov?.instructions ?? "");
-  const actionDefault = BUILTIN_ACTION_DEFAULTS[id];
   const isTutor = id === "builtin:tutor";
   const overridden = Boolean(ov?.instructions);
 
@@ -253,11 +247,6 @@ function BuiltinTuneEditor({
         <p className="m-0 text-ui-caption leading-relaxed text-foreground-80">
           {cardDesc(entry, t)}
         </p>
-        {actionDefault && (
-          <pre className="mt-1 mb-0 max-h-32 overflow-y-auto whitespace-pre-wrap rounded bg-muted px-2 py-1.5 font-mono text-ui-caption leading-relaxed text-ui-muted">
-            {actionDefault.objective}
-          </pre>
-        )}
       </div>
       <div className="flex flex-col gap-1">
         <span className="text-ui-caption text-ui-muted">
@@ -985,7 +974,7 @@ export function AgentLibraryView({
           <button
             type="button"
             className="mt-1.5 block text-ui-caption text-ui-muted hover:text-foreground"
-            onClick={() => onOpenView?.("settings-personas")}
+            onClick={() => onOpenView?.("settings-general")}
           >
             {t("agentLibrary.toPreferences")}
           </button>

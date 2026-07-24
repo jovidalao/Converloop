@@ -20,7 +20,6 @@ import {
   getReviewDueList,
   getWeakList,
 } from "../db/mastery";
-import { listConversationParticipants } from "../db/persona-chat";
 import { getProficiencySnapshot } from "../db/proficiency";
 import {
   formatTurns,
@@ -56,7 +55,6 @@ import {
   type LearningContext,
   type PracticeContext,
 } from "../runtime";
-import { regeneratePersonaReply, runPersonaTurn } from "./persona-turn-runner";
 import {
   type CachedInputHints,
   drillLangExtras,
@@ -182,19 +180,6 @@ export async function runTurn(
   const isPromptMacro = opts.displayText !== undefined;
   const conversation = await getConversation(conversationId);
   if (offRecord) {
-    const modifiers = parseAgentModifiers(
-      conversation?.agentModifiersJson ?? null,
-    );
-    if (
-      conversation?.kind !== "learning_agent" &&
-      !modifiers.drill &&
-      (await listConversationParticipants(conversationId)).length > 0
-    ) {
-      return runPersonaTurn(userInput, conversationId, cb, turnId, {
-        signal: opts.signal,
-        offRecord: true,
-      });
-    }
     return runStandaloneSideQuestion(userInput, conversationId, cb, turnId);
   }
   if (conversation?.kind === "learning_agent") {
@@ -207,20 +192,6 @@ export async function runTurn(
       offRecord,
       opts.displayText,
     );
-  }
-
-  const modifiers = parseAgentModifiers(
-    conversation?.agentModifiersJson ?? null,
-  );
-  if (
-    !modifiers.drill &&
-    (await listConversationParticipants(conversationId)).length > 0
-  ) {
-    return runPersonaTurn(userInput, conversationId, cb, turnId, {
-      displayText: opts.displayText,
-      signal: opts.signal,
-      redo: opts.redo,
-    });
   }
 
   const provider = await getProvider(
@@ -634,19 +605,13 @@ async function openConversationWithInstruction(
   turnId?: string,
 ): Promise<TurnResult> {
   const conv = await getConversation(conversationId);
+
+  const provider = await getProvider(getConversationModelOverride(conv));
+  if (!provider) throw new MissingApiKeyError();
+
   const openingModifiers = parseAgentModifiers(
     conv?.agentModifiersJson ?? null,
   );
-  if (
-    !openingModifiers.drill &&
-    (await listConversationParticipants(conversationId)).length > 0
-  ) {
-    return runPersonaTurn("", conversationId, cb, turnId, {
-      openingInstruction,
-    });
-  }
-  const provider = await getProvider(getConversationModelOverride(conv));
-  if (!provider) throw new MissingApiKeyError();
 
   const config = loadConfig();
   const langs = {
@@ -804,6 +769,23 @@ export async function startTopicConversation(
   );
 }
 
+// Open a focused lesson stored in the conversation's persistent modifiers.
+// The full teaching contract is injected on every later turn; this opening
+// instruction only asks the partner to begin with the first diagnostic step.
+export async function startMasteryLessonConversation(
+  conversationId: string,
+  openingInstruction: string,
+  cb: TurnCallbacks,
+  turnId?: string,
+): Promise<TurnResult> {
+  return openConversationWithInstruction(
+    conversationId,
+    openingInstruction,
+    cb,
+    turnId,
+  );
+}
+
 async function runLearningTurn(
   userInput: string,
   conversationId: string,
@@ -904,23 +886,10 @@ export async function regenerateReply(
     onReplyDelta: (delta: string) => void;
     onReplyComplete?: (reply: string) => void;
     onContext?: (promptTokens: number) => void;
-    onPersonaReplyStart?: (personaId: string) => void;
-    onPersonaReplyDelta?: (personaId: string, delta: string) => void;
-    onPersonaReplyComplete?: (personaId: string, reply: string) => void;
-    onPersonaReplyError?: (personaId: string, error: unknown) => void;
   },
 ): Promise<string> {
   const conv = await getConversation(conversationId);
   const regenModifiers = parseAgentModifiers(conv?.agentModifiersJson ?? null);
-  if (
-    !regenModifiers.drill &&
-    (await listConversationParticipants(conversationId)).length > 0
-  ) {
-    return regeneratePersonaReply(conversationId, turnId, {
-      ...cb,
-      onAnalysis: () => {},
-    });
-  }
   const provider = await getProvider(getConversationModelOverride(conv));
   if (!provider) throw new MissingApiKeyError();
 

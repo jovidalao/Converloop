@@ -314,9 +314,6 @@ export const en = {
     justNow: "just now",
     newChat: "New chat",
     newChatTooltip: "New chat {shortcut}",
-    today: "Today's training",
-    todayTooltip:
-      "Your daily playlist: what to practice today, built from your records",
     quickfire: "Scenario drills",
     quickfireTooltip:
       "Scenario drills: set one scenario, handle the concrete situations it throws at you",
@@ -328,6 +325,9 @@ export const en = {
       "Active retrieval: micro-tasks that make you produce your due-for-review items",
     customLearning: "Practice Center",
     customLearningTooltip: "Start a training mode or browse focused lessons",
+    conversationReplay: "Conversation replay",
+    conversationReplayTooltip:
+      "Revisit your own conversations by listening or typing what you hear",
     listening: "Listening replay",
     listeningTooltip:
       "Play the lines from your past conversations in order, on repeat — for ear training",
@@ -349,7 +349,7 @@ export const en = {
     back: "Back",
     resizeTooltip: "Drag to resize",
     sectionSettings: "Settings",
-    sectionProfileDatabase: "Profile database",
+    sectionProfileDatabase: "Learning & data",
     general: "General",
     customization: "Conversation settings",
     personas: "Conversation settings",
@@ -362,11 +362,15 @@ export const en = {
     data: "Data",
     capabilities: "Capabilities",
     logs: "Logs",
-    profile: "Profile",
+    profile: "Learning profile",
     deleteLessonTitle: 'Delete lesson "{name}"?',
     deleteLessonDescription: "Existing conversations won't be deleted.",
     deleteConversationTitle: 'Delete conversation "{title}"?',
     deleteConversationDescription: "This action cannot be undone.",
+  },
+  conversationReplay: {
+    listening: "Listen",
+    dictation: "Dictation",
   },
   quickfire: {
     startTitle: "Scenario drills",
@@ -438,6 +442,8 @@ export const en = {
     greetingNight: "Up late? Even one sentence counts.",
     recommendedTopics: "Recommended topics",
     refresh: "Regenerate",
+    focusGrammar: "Your most frequent grammar miss",
+    learnInChat: "Learn in chat",
     providerLlm: "Model",
     providerTts: "Read aloud",
     providerStt: "Voice input",
@@ -511,7 +517,7 @@ export const en = {
     },
   },
   listening: {
-    title: "Listening replay",
+    title: "Conversation replay · Listen",
     settingsLabel: "Playback settings",
     selectConversations: "Conversations",
     selectAll: "All",
@@ -543,7 +549,7 @@ export const en = {
     shortcutHint: "Space play/pause · ← → previous/next",
   },
   dictationReview: {
-    title: "Dictation replay",
+    title: "Conversation replay · Dictation",
     modeAudio: "By ear",
     modeMeaning: "By meaning",
     typeAi: "AI replies",
@@ -662,9 +668,9 @@ export const en = {
     "new-line": "New line",
     "stop-generating": "Stop generating",
     dismiss: "Close menu or dialog",
-    "dictation-play": "Dictation replay: play pronunciation",
-    "dictation-hint": "Dictation replay: hint current word",
-    "dictation-reveal": "Dictation replay: show answer",
+    "dictation-play": "Conversation replay: play pronunciation",
+    "dictation-hint": "Conversation replay: hint current word",
+    "dictation-reveal": "Conversation replay: show answer",
   },
   shortcutsDialog: {
     ariaLabel: "Keyboard shortcuts",
@@ -673,12 +679,13 @@ export const en = {
   },
   viewTitles: {
     today: "Today's training",
+    conversationReplay: "Conversation replay",
     profile: "Learner profile",
     mastery: "Learning data",
     learning: "Create lesson",
     customLearning: "Practice Center",
-    listening: "Listening replay",
-    dictationReview: "Dictation replay",
+    listening: "Conversation replay · Listen",
+    dictationReview: "Conversation replay · Dictation",
     design: "Design notes",
     agents: "Capabilities",
     logs: "Logs",
@@ -1127,6 +1134,8 @@ export const en = {
     examplePlaceholder: "Example / original expression",
     notesPlaceholder: "Notes / target expression",
     markKnown: "Mark as mastered",
+    startLesson: "Learn this point in a conversation",
+    lessonTitle: "Focused lesson · {label}",
     history: {
       toggle: "Evidence timeline",
       empty: "No recorded observations for this item yet.",
@@ -1247,7 +1256,7 @@ export const en = {
     writebackPropose:
       "May propose learning data changes (requires confirmation)",
     observerPromptPlaceholder:
-      "Describe what to observe each turn, how to give feedback, and when to propose memory_proposals.",
+      "Describe what to observe each turn, how to give feedback, and when to suggest a learning-data change for confirmation.",
     actionPromptPlaceholder:
       "Describe how to generate a new conversation context based on the current conversation.",
     replyTransformerTitle: "Transformer Agent",
@@ -1269,9 +1278,9 @@ export const en = {
     outputModePanel: "Panel below",
     outputModeReplace: "Replace the reply in place",
     outputModeCoach: "Note in the Coach panel",
-    outputModeMemory: "Propose a learning-memory update",
+    outputModeMemory: "Suggest a learning-data change",
     outputPreviewReplyTransformer:
-      "Output → depends on the mode you pick above (panel / replace / Coach note / memory proposal).",
+      "Output → depends on the mode you pick above (panel / replace / Coach note / confirmed learning-data suggestion).",
     createAndEnable: "Create and enable",
     saveChanges: "Save changes",
     custom: "Custom",
@@ -1394,10 +1403,6 @@ export const en = {
       translate: {
         title: "Word/Phrase Lookup",
         desc: "Explains selected words, phrases, or sentences in context.",
-      },
-      lessonFromConversation: {
-        title: "Turn into a focused lesson",
-        desc: "Extract the issues and goals up to this point into a reusable focused lesson.",
       },
     },
   },
@@ -1635,7 +1640,7 @@ export const en = {
       },
       observer: {
         title: "Create a custom Observer",
-        body: "Let it observe each turn from the sidelines and put results in the coach panel. When writing to learning data, it can only propose memory proposals — you confirm, code executes.",
+        body: "Let it observe each turn from the sidelines and put results in the coach panel. Any learning-data change is shown for your confirmation before deterministic code applies it.",
       },
       lesson: {
         title: "Design a lesson",

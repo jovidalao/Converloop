@@ -1,14 +1,4 @@
-import {
-  and,
-  asc,
-  desc,
-  eq,
-  inArray,
-  like,
-  ne,
-  notLike,
-  sql,
-} from "drizzle-orm";
+import { and, asc, desc, eq, inArray, like, notLike, sql } from "drizzle-orm";
 import type { TutorAnalysis } from "../agents/schema";
 import type { WeakItem } from "../agents/tutor";
 import { languageToBcp47, segmentWords } from "../lib/language";
@@ -17,6 +7,7 @@ import {
   applySignal,
   deriveSignals,
   dueReviewScore,
+  effectiveMasteryStatus,
   type MasteryStatus,
   type MasteryType,
   normalizeKey,
@@ -34,6 +25,14 @@ import {
 function payloadJson(payload: unknown): string | null {
   if (payload == null) return null;
   return JSON.stringify(payload);
+}
+
+const effectiveStatusSql = sql<MasteryStatus>`coalesce(${masteryItem.statusOverride}, ${masteryItem.status})`;
+
+function effectiveStatus(
+  item: Pick<MasteryItem, "status" | "statusOverride">,
+): MasteryStatus {
+  return effectiveMasteryStatus(item.status, item.statusOverride);
 }
 
 type MasteryEventSource = "tutor" | "review" | "manual";
@@ -255,7 +254,7 @@ export async function getListeningFocusWords(limit = 6): Promise<string[]> {
     .where(
       and(
         like(masteryItem.key, `${LISTENING_KEY_PREFIX}%`),
-        ne(masteryItem.status, "known"),
+        sql`${effectiveStatusSql} <> 'known'`,
       ),
     )
     .orderBy(
@@ -276,7 +275,7 @@ export async function countListeningFocusWords(): Promise<number> {
     .where(
       and(
         like(masteryItem.key, `${LISTENING_KEY_PREFIX}%`),
-        ne(masteryItem.status, "known"),
+        sql`${effectiveStatusSql} <> 'known'`,
       ),
     );
   return rows[0]?.n ?? 0;
@@ -289,12 +288,12 @@ export async function getWeakList(limit = 15): Promise<WeakItem[]> {
       key: masteryItem.key,
       label: masteryItem.label,
       type: masteryItem.type,
-      status: masteryItem.status,
+      status: effectiveStatusSql,
       example: masteryItem.example,
       notes: masteryItem.notes,
     })
     .from(masteryItem)
-    .where(and(ne(masteryItem.status, "known"), excludeListeningKeys()))
+    .where(and(sql`${effectiveStatusSql} <> 'known'`, excludeListeningKeys()))
     .orderBy(
       // +2 denominator shrinkage: pushes sparse items down so that "1/1 error = 100%" noise
       // doesn't outrank a genuinely recurring problem like 6/9 (6/11≈0.55 > 1/3≈0.33).
@@ -320,7 +319,7 @@ export async function getMasteryKeyHints(
       key: masteryItem.key,
       label: masteryItem.label,
       type: masteryItem.type,
-      status: masteryItem.status,
+      status: effectiveStatusSql,
     })
     .from(masteryItem)
     .where(excludeListeningKeys())
@@ -329,7 +328,11 @@ export async function getMasteryKeyHints(
 }
 
 export async function getAllMastery(): Promise<MasteryItem[]> {
-  return db.select().from(masteryItem).orderBy(desc(masteryItem.lastSeenAt));
+  const rows = await db
+    .select()
+    .from(masteryItem)
+    .orderBy(desc(masteryItem.lastSeenAt));
+  return rows.map((row) => ({ ...row, status: effectiveStatus(row) }));
 }
 
 // Evidence timeline for one learning item: every recorded observation (error /
@@ -460,9 +463,13 @@ export async function createManualMasteryItem(input: {
     type: input.type,
     key,
     label: input.label.trim(),
-    status,
-    seenCount: status === "known" ? 3 : status === "struggling" ? 1 : 0,
-    errorCount: status === "struggling" ? 1 : 0,
+    status: statusFromCounts(0, 0),
+    statusOverride: status === statusFromCounts(0, 0) ? null : status,
+    statusOverrideAt: status === statusFromCounts(0, 0) ? null : now,
+    statusOverrideReason:
+      status === statusFromCounts(0, 0) ? null : "manual_create",
+    seenCount: 0,
+    errorCount: 0,
     lastSeenAt: now,
     example: input.example?.trim() || null,
     notes: input.notes?.trim() || null,
@@ -496,7 +503,12 @@ export async function setMasteryStatus(
 
   await db
     .update(masteryItem)
-    .set({ status, lastSeenAt: Date.now() })
+    .set({
+      statusOverride: status === existing.status ? null : status,
+      statusOverrideAt: status === existing.status ? null : Date.now(),
+      statusOverrideReason:
+        status === existing.status ? null : "confirmed_manual_edit",
+    })
     .where(eq(masteryItem.key, key));
 
   await insertMasteryEvent(
@@ -551,6 +563,10 @@ export async function mergeMasteryItems(
       seenCount,
       errorCount,
       status: statusFromCounts(seenCount, errorCount),
+      statusOverride: to.statusOverride ?? from.statusOverride,
+      statusOverrideAt: to.statusOverrideAt ?? from.statusOverrideAt,
+      statusOverrideReason:
+        to.statusOverrideReason ?? from.statusOverrideReason,
       lastSeenAt: Math.max(to.lastSeenAt, from.lastSeenAt, now),
       example: to.example ?? from.example,
       notes: to.notes?.trim() ? to.notes : from.notes,
@@ -586,14 +602,12 @@ export async function markMasteryKnown(key: string): Promise<void> {
   if (!existing) return;
 
   const now = Date.now();
-  const minSeen =
-    existing.errorCount === 0 ? 3 : Math.floor(existing.errorCount / 0.149) + 1;
   await db
     .update(masteryItem)
     .set({
-      seenCount: Math.max(existing.seenCount, minSeen),
-      status: "known",
-      lastSeenAt: now,
+      statusOverride: "known",
+      statusOverrideAt: now,
+      statusOverrideReason: "learner_marked_known",
     })
     .where(eq(masteryItem.key, key));
 
@@ -634,7 +648,7 @@ export async function getReviewDueList(limit = 5): Promise<ReviewItem[]> {
       key: masteryItem.key,
       label: masteryItem.label,
       type: masteryItem.type,
-      status: masteryItem.status,
+      status: effectiveStatusSql,
       seenCount: masteryItem.seenCount,
       errorCount: masteryItem.errorCount,
       lastSeenAt: masteryItem.lastSeenAt,
@@ -642,7 +656,7 @@ export async function getReviewDueList(limit = 5): Promise<ReviewItem[]> {
       notes: masteryItem.notes,
     })
     .from(masteryItem)
-    .where(and(ne(masteryItem.status, "known"), excludeListeningKeys()))
+    .where(and(sql`${effectiveStatusSql} <> 'known'`, excludeListeningKeys()))
     .orderBy(asc(masteryItem.lastSeenAt));
 
   return rows
@@ -690,12 +704,12 @@ export async function getComfortableList(
       key: masteryItem.key,
       label: masteryItem.label,
       type: masteryItem.type,
-      status: masteryItem.status,
+      status: effectiveStatusSql,
       example: masteryItem.example,
       notes: masteryItem.notes,
     })
     .from(masteryItem)
-    .where(and(eq(masteryItem.status, "known"), excludeListeningKeys()))
+    .where(and(sql`${effectiveStatusSql} = 'known'`, excludeListeningKeys()))
     .orderBy(desc(masteryItem.seenCount), desc(masteryItem.lastSeenAt))
     .limit(limit);
 }
@@ -724,13 +738,13 @@ export async function getMaintainerData(): Promise<MaintainerData> {
       type: masteryItem.type,
       errorCount: masteryItem.errorCount,
       seenCount: masteryItem.seenCount,
-      status: masteryItem.status,
+      status: effectiveStatusSql,
       lastSeenAt: masteryItem.lastSeenAt,
       example: masteryItem.example,
       notes: masteryItem.notes,
     })
     .from(masteryItem)
-    .where(and(ne(masteryItem.status, "known"), excludeListeningKeys()))
+    .where(and(sql`${effectiveStatusSql} <> 'known'`, excludeListeningKeys()))
     .orderBy(
       // +2 denominator shrinkage: pushes sparse items down so that "1/1 error = 100%" noise
       // doesn't outrank a genuinely recurring problem like 6/9 (6/11≈0.55 > 1/3≈0.33).
@@ -742,7 +756,7 @@ export async function getMaintainerData(): Promise<MaintainerData> {
   const recentlyKnown = await db
     .select({ label: masteryItem.label, key: masteryItem.key })
     .from(masteryItem)
-    .where(eq(masteryItem.status, "known"))
+    .where(sql`${effectiveStatusSql} = 'known'`)
     .orderBy(desc(masteryItem.lastSeenAt))
     .limit(10);
 

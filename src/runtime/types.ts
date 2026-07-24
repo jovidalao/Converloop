@@ -1,7 +1,6 @@
 // Agent Runtime — type layer for hook dispatch seams.
 // This file only defines types and hook names, no runtime logic.
 
-import type { PersonaConversationIdentity } from "../agents/conversation";
 import type { HistoryTurn } from "../agents/history-messages";
 import type { TutorAnalysis } from "../agents/schema";
 import type { MasteryKeyHint, WeakItem } from "../agents/tutor";
@@ -104,12 +103,6 @@ export interface ConversationCallbacks {
    *  Display-only: updates the user bubble's diff early. Never recorded into mastery (the final
    *  onAnalysis after the memory pass is the source of truth for bookkeeping). Optional. */
   onPartialAnalysis?: (analysis: TutorAnalysis) => void;
-  /** Persona-aware streaming callbacks. Primary replies also use the legacy callbacks above. */
-  onPersonaReplyStart?: (personaId: string) => void;
-  onPersonaReplyDelta?: (personaId: string, delta: string) => void;
-  onPersonaReplyComplete?: (personaId: string, reply: string) => void;
-  /** A non-primary persona failed after the primary reply was already kept. */
-  onPersonaReplyError?: (personaId: string, error: unknown) => void;
   /** An optional observer failed without invalidating the main reply. */
   onCapabilityError?: (agentId: string, error: unknown) => void;
 }
@@ -172,14 +165,6 @@ export interface PracticeContext extends BaseContext {
   redoTurn?: boolean;
   /** Ask the reply agent for a private [[HINT]] trailer (input-box coaching hint, stripped before display/TTS/history). */
   includeHintTrailer?: boolean;
-  persona?: PersonaConversationIdentity;
-  namedHistory?: string;
-  groupMembers?: string[];
-  responseRole?: {
-    kind: "secondary";
-    primaryName: string;
-    primaryReply: string;
-  };
 }
 
 export interface LearningContext extends BaseContext {

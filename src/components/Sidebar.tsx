@@ -11,7 +11,6 @@ import {
   MicIcon,
   MoreHorizontalIcon,
   PencilIcon,
-  PencilLineIcon,
   PinIcon,
   PinOffIcon,
   ScrollTextIcon,
@@ -22,7 +21,6 @@ import {
   TargetIcon,
   Trash2Icon,
   UserRoundIcon,
-  UsersRoundIcon,
   Volume2Icon,
   ZapIcon,
 } from "lucide-react";
@@ -46,6 +44,7 @@ import {
 
 export type MainView =
   | "chat"
+  | "conversation-replay"
   | "profile"
   | "mastery"
   | "learning"
@@ -56,12 +55,10 @@ export type MainView =
   | "agents"
   | "settings-logs"
   | "settings-general"
-  | "settings-personas"
   | "settings-llm"
   | "settings-stt"
   | "settings-tts"
-  | "settings-commands"
-  | "settings-customize";
+  | "settings-commands";
 
 // Relative time: "just now" within the first minute, then stepping up through
 // minutes → hours → days → weeks → months → years. Number/unit wording is
@@ -286,26 +283,14 @@ export function Sidebar({
               <button
                 type="button"
                 className="codex-sidebar-action"
-                data-active={view === "listening"}
-                onClick={() => onOpenView("listening")}
-                title={t("sidebar.listeningTooltip")}
+                data-active={view === "conversation-replay"}
+                onClick={() => onOpenView("conversation-replay")}
+                title={t("sidebar.conversationReplayTooltip")}
               >
                 <span className="codex-sidebar-leading-icon">
                   <HeadphonesIcon className="size-4" />
                 </span>
-                <span>{t("sidebar.listening")}</span>
-              </button>
-              <button
-                type="button"
-                className="codex-sidebar-action"
-                data-active={view === "dictation-review"}
-                onClick={() => onOpenView("dictation-review")}
-                title={t("sidebar.dictationReviewTooltip")}
-              >
-                <span className="codex-sidebar-leading-icon">
-                  <PencilLineIcon className="size-4" />
-                </span>
-                <span>{t("sidebar.dictationReview")}</span>
+                <span>{t("sidebar.conversationReplay")}</span>
               </button>
             </div>
 
@@ -450,11 +435,7 @@ export function Sidebar({
                 <SlidersHorizontalIcon className="size-4" />,
                 t("sidebar.general"),
               )}
-              {renderSettingsItem(
-                "settings-personas",
-                <UsersRoundIcon className="size-4" />,
-                t("sidebar.personas"),
-              )}
+
               {renderSettingsItem(
                 "settings-llm",
                 <BotIcon className="size-4" />,
