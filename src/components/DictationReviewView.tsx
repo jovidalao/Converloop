@@ -33,7 +33,6 @@ import { getAppState, setAppState } from "../db/app-state";
 import type { ConversationMeta } from "../db/conversations";
 import { recordDictationPractice } from "../db/dictation-practice-log";
 import { recordReplayListening } from "../db/mastery";
-import { loadChatHistory } from "../db/turns";
 import { loadTtsConfig } from "../tts/config";
 import {
   type ListeningItem,

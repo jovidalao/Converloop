@@ -320,7 +320,7 @@ const ADD_MASTERY_ITEM_LAST_RETRIEVED_AT: &str =
     "ALTER TABLE mastery_item ADD COLUMN last_retrieved_at INTEGER;";
 
 // Backfill the new retrieval anchor from the permanent evidence log. This is a follow-up migration rather
-// than an edit to v47 so an app that already applied v47 still converges. Exposure-only items remain NULL.
+// than an edit to the ADD migration so an app that already applied it still converges. Exposure-only items remain NULL.
 const BACKFILL_MASTERY_ITEM_LAST_RETRIEVED_AT: &str = "\
 UPDATE mastery_item
 SET last_retrieved_at = (
@@ -330,6 +330,143 @@ SET last_retrieved_at = (
       AND mastery_event.kind IN ('correct', 'error', 'gap')
 )
 WHERE last_retrieved_at IS NULL;";
+
+// Legacy persona-chat schema (migrations 47-51). The persona feature has since been
+// removed from the app, but these migrations shipped to user databases, so the SQL
+// below must stay byte-for-byte stable: sqlx validates every applied migration's
+// checksum on startup and refuses to open the database if it was renumbered or edited.
+// Long-lived conversation personas. They are deliberately separate from
+// learning_agent, whose rows represent capabilities, lessons, and drills.
+const CREATE_PERSONA_AGENT: &str = "\
+CREATE TABLE IF NOT EXISTS persona_agent (
+    id                TEXT PRIMARY KEY NOT NULL,
+    name              TEXT NOT NULL,
+    icon              TEXT NOT NULL,
+    description       TEXT NOT NULL,
+    prompt            TEXT NOT NULL,
+    accent            TEXT NOT NULL DEFAULT '',
+    register          TEXT NOT NULL DEFAULT 'casual',
+    conversation_pace TEXT NOT NULL DEFAULT 'balanced',
+    edge_voice        TEXT,
+    mimo_voice        TEXT,
+    speech_rate       INTEGER NOT NULL DEFAULT 0,
+    enabled           INTEGER NOT NULL DEFAULT 1,
+    built_in          INTEGER NOT NULL DEFAULT 0,
+    deleted_at        INTEGER,
+    created_at        INTEGER NOT NULL,
+    updated_at        INTEGER NOT NULL,
+    last_used_at      INTEGER
+);";
+
+const CREATE_CONVERSATION_PARTICIPANT: &str = "\
+CREATE TABLE IF NOT EXISTS conversation_participant (
+    conversation_id           TEXT NOT NULL,
+    persona_agent_id          TEXT NOT NULL,
+    position                  INTEGER NOT NULL,
+    muted                     INTEGER NOT NULL DEFAULT 0,
+    left_at                   INTEGER,
+    snapshot_json             TEXT NOT NULL,
+    memory_through_message_id TEXT,
+    joined_at                 INTEGER NOT NULL,
+    PRIMARY KEY (conversation_id, persona_agent_id)
+);";
+
+const CREATE_CHAT_MESSAGE: &str = "\
+CREATE TABLE IF NOT EXISTS chat_message (
+    id                   TEXT PRIMARY KEY NOT NULL,
+    conversation_id      TEXT NOT NULL,
+    turn_id              TEXT,
+    sender_type          TEXT NOT NULL,
+    persona_agent_id     TEXT,
+    content              TEXT NOT NULL,
+    display_text         TEXT,
+    exclude_from_context INTEGER NOT NULL DEFAULT 0,
+    created_at           INTEGER NOT NULL,
+    sort_order           INTEGER NOT NULL
+);";
+
+const CREATE_PERSONA_CHAT_INDEXES: &str = "\
+CREATE INDEX IF NOT EXISTS conversation_participant_persona_idx
+    ON conversation_participant (persona_agent_id, conversation_id);
+CREATE INDEX IF NOT EXISTS chat_message_conversation_sort_idx
+    ON chat_message (conversation_id, sort_order);
+CREATE INDEX IF NOT EXISTS chat_message_turn_idx
+    ON chat_message (turn_id);
+CREATE INDEX IF NOT EXISTS chat_message_persona_created_idx
+    ON chat_message (persona_agent_id, created_at);";
+
+// Backfill only ordinary practice conversations. Drill conversations also use
+// kind='practice', but retain their dedicated turn-based mechanics and identity.
+const BACKFILL_PERSONA_CHAT: &str = r#"
+INSERT OR IGNORE INTO conversation_participant (
+    conversation_id, persona_agent_id, position, muted, left_at,
+    snapshot_json, memory_through_message_id, joined_at
+)
+SELECT
+    c.id,
+    'maya',
+    0,
+    0,
+    NULL,
+    '{"id":"maya","name":"Maya","icon":"🌿","description":"Warm and natural; keeps everyday conversations flowing.","prompt":"Be a warm, attentive conversation partner who remembers ongoing threads and makes the learner feel at ease.","accent":"American English","register":"casual","conversationPace":"balanced","edgeVoice":"en-US-EmmaMultilingualNeural","mimoVoice":"Chloe","speechRate":0}',
+    NULL,
+    c.created_at
+FROM conversation c
+WHERE c.kind = 'practice'
+  AND (
+    c.agent_modifiers_json IS NULL
+    OR (
+      c.agent_modifiers_json NOT LIKE '%"drill"%'
+      AND c.agent_modifiers_json NOT LIKE '%"quickfire"%'
+      AND c.agent_modifiers_json NOT LIKE '%"dictation"%'
+      AND c.agent_modifiers_json NOT LIKE '%"reviewDrill"%'
+    )
+  );
+
+INSERT OR IGNORE INTO chat_message (
+    id, conversation_id, turn_id, sender_type, persona_agent_id, content,
+    display_text, exclude_from_context, created_at, sort_order
+)
+SELECT
+    'legacy-user-' || t.id,
+    t.conversation_id,
+    t.id,
+    'user',
+    NULL,
+    t.user_input,
+    t.display_text,
+    t.exclude_from_context,
+    t.created_at,
+    t.created_at * 10
+FROM turn t
+WHERE EXISTS (
+    SELECT 1 FROM conversation_participant cp
+    WHERE cp.conversation_id = t.conversation_id
+      AND cp.persona_agent_id = 'maya'
+);
+
+INSERT OR IGNORE INTO chat_message (
+    id, conversation_id, turn_id, sender_type, persona_agent_id, content,
+    display_text, exclude_from_context, created_at, sort_order
+)
+SELECT
+    'legacy-persona-' || t.id,
+    t.conversation_id,
+    t.id,
+    'persona',
+    'maya',
+    t.reply,
+    NULL,
+    t.exclude_from_context,
+    t.created_at,
+    t.created_at * 10 + 1
+FROM turn t
+WHERE EXISTS (
+    SELECT 1 FROM conversation_participant cp
+    WHERE cp.conversation_id = t.conversation_id
+      AND cp.persona_agent_id = 'maya'
+);
+"#;
 
 /// Apply native vibrancy to the whole window using the Sidebar material. The
 /// window is transparent, while the frontend only lets the sidebar/titlebar/coach
@@ -621,44 +758,77 @@ pub fn run() {
             sql: DELETE_RETIRED_READ_ALOUD_DRILLS,
             kind: MigrationKind::Up,
         },
+        // WARNING: versions 1-55 have shipped to user databases. sqlx checks every
+        // applied migration's version and checksum at startup, so never renumber,
+        // reorder, or edit an existing migration — always append a new version.
         Migration {
             version: 47,
-            description: "add_mastery_item_last_retrieved_at",
-            sql: ADD_MASTERY_ITEM_LAST_RETRIEVED_AT,
+            description: "create_persona_agent",
+            sql: CREATE_PERSONA_AGENT,
             kind: MigrationKind::Up,
         },
         Migration {
             version: 48,
-            description: "backfill_mastery_item_last_retrieved_at",
-            sql: BACKFILL_MASTERY_ITEM_LAST_RETRIEVED_AT,
+            description: "create_conversation_participant",
+            sql: CREATE_CONVERSATION_PARTICIPANT,
             kind: MigrationKind::Up,
         },
         Migration {
             version: 49,
+            description: "create_chat_message",
+            sql: CREATE_CHAT_MESSAGE,
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 50,
+            description: "create_persona_chat_indexes",
+            sql: CREATE_PERSONA_CHAT_INDEXES,
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 51,
+            description: "backfill_persona_chat",
+            sql: BACKFILL_PERSONA_CHAT,
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 52,
             description: "add_turn_copied_from",
             sql: ADD_TURN_COPIED_FROM,
             kind: MigrationKind::Up,
         },
         Migration {
-            version: 50,
+            version: 53,
             description: "add_mastery_status_override",
             sql: ADD_MASTERY_STATUS_OVERRIDE,
             kind: MigrationKind::Up,
         },
         Migration {
-            version: 51,
+            version: 54,
             description: "add_mastery_status_override_at",
             sql: ADD_MASTERY_STATUS_OVERRIDE_AT,
             kind: MigrationKind::Up,
         },
         Migration {
-            version: 52,
+            version: 55,
             description: "add_mastery_status_override_reason",
             sql: ADD_MASTERY_STATUS_OVERRIDE_REASON,
             kind: MigrationKind::Up,
         },
         Migration {
-            version: 53,
+            version: 56,
+            description: "add_mastery_item_last_retrieved_at",
+            sql: ADD_MASTERY_ITEM_LAST_RETRIEVED_AT,
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 57,
+            description: "backfill_mastery_item_last_retrieved_at",
+            sql: BACKFILL_MASTERY_ITEM_LAST_RETRIEVED_AT,
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 58,
             description: "create_can_do_goal",
             sql: CREATE_CAN_DO_GOAL,
             kind: MigrationKind::Up,

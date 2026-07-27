@@ -1,14 +1,4 @@
-import {
-  and,
-  asc,
-  desc,
-  eq,
-  inArray,
-  like,
-  ne,
-  notLike,
-  sql,
-} from "drizzle-orm";
+import { and, asc, desc, eq, inArray, like, notLike, sql } from "drizzle-orm";
 import type { TutorAnalysis } from "../agents/schema";
 import type { WeakItem } from "../agents/tutor";
 import { languageToBcp47, segmentWords } from "../lib/language";
@@ -17,9 +7,8 @@ import { db } from "./client";
 import {
   applyEvidenceSignal,
   deriveSignals,
-  dueReviewScore,
-  effectiveMasteryStatus,
   type EvidenceContextInput,
+  effectiveMasteryStatus,
   evidenceContextFromPayload,
   evidenceOutcomeForSignal,
   foldMasteryAccounting,

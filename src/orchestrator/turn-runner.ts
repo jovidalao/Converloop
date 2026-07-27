@@ -171,6 +171,16 @@ export async function runTurn(
     replayCount?: number;
     /** "Say it again": this message re-produces the learner's previous sentence using the correction, from memory. */
     redo?: boolean;
+    inputModality?: "writing" | "speaking";
+    assistance?:
+      | "none"
+      | "intent"
+      | "keyword"
+      | "replay"
+      | "sentence_starter"
+      | "model"
+      | "copy";
+    responseLatencyMs?: number;
   } = {},
 ): Promise<TurnResult> {
   // Off-record turn (/btw "by the way"): standalone helper answer, no correction, not counted in future context, no compression.
@@ -590,6 +600,7 @@ export async function startLearningSession(
   conversationId: string,
   cb: TurnCallbacks,
   turnId?: string,
+  _opts?: { signal?: AbortSignal },
 ): Promise<TurnResult> {
   return runLearningTurn("", conversationId, cb, true, turnId);
 }
@@ -706,6 +717,7 @@ export async function startDerivedConversation(
   conversationId: string,
   cb: TurnCallbacks,
   turnId?: string,
+  _opts?: { signal?: AbortSignal },
 ): Promise<TurnResult> {
   const provider = await getProvider();
   if (!provider) throw new MissingApiKeyError();
@@ -737,6 +749,7 @@ export async function startDrillSession(
   conversationId: string,
   cb: TurnCallbacks,
   turnId?: string,
+  _opts?: { signal?: AbortSignal },
 ): Promise<TurnResult> {
   const conv = await getConversation(conversationId);
   const drill = await resolveDrill(
@@ -759,6 +772,7 @@ export async function startTopicConversation(
   topic: string,
   cb: TurnCallbacks,
   turnId?: string,
+  _opts?: { signal?: AbortSignal },
 ): Promise<TurnResult> {
   const openingInstruction = `Open a fresh, casual conversation centered on this topic: "${topic.trim()}". Lead with your own angle or a question that gets the user talking about it, calibrated to their level. Keep it natural and inviting — don't summarize the topic back or quiz them mechanically. Keep your opening to one or two sentences in the target language.`;
   return openConversationWithInstruction(
@@ -777,6 +791,7 @@ export async function startMasteryLessonConversation(
   openingInstruction: string,
   cb: TurnCallbacks,
   turnId?: string,
+  _opts?: { signal?: AbortSignal },
 ): Promise<TurnResult> {
   return openConversationWithInstruction(
     conversationId,

@@ -276,6 +276,7 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
     !oauth && (customModel || !selectedModel)
       ? CUSTOM_MODEL_VALUE
       : (selectedModel?.model ?? preset.model);
+  const levelOptions = levelsForLanguage(cfg.targetLanguage);
 
   return (
     <div
@@ -378,7 +379,7 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {LEVELS.map((l) => (
+                    {levelOptions.map((l) => (
                       <SelectItem key={l.value} value={l.value}>
                         {biLabel(l.label, locale)}
                       </SelectItem>
@@ -533,7 +534,10 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
                   </p>
                   <Button
                     onClick={() => void saveAndTest()}
-                    disabled={busy !== null || (!keyInput.trim() && !verified)}
+                    disabled={
+                      busy !== null ||
+                      (!keyInput.trim() && !hasSavedCredential && !verified)
+                    }
                   >
                     {busy === "test" ? (
                       <Spinner />

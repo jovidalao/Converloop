@@ -517,13 +517,6 @@ export function ChatView({
     };
   }, []);
 
-  useEffect(() => {
-    if (!externalDraft) return;
-    setInput(externalDraft.text);
-    setInputHints(null);
-    draftAssistanceRef.current = "sentence_starter";
-    requestAnimationFrame(() => inputRef.current?.focus());
-  }, [externalDraft]);
   // Drill start page: an uncommitted drill draft (no conversation row yet). Drives the drill start
   // screen and routes the first commit (chip / typed setup / Start) through startDrillDraft.
   const drillDraftActive = isDraft && drillDraft !== null;

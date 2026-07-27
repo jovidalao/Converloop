@@ -162,6 +162,19 @@ async function runStartupStep<T>(
   }
 }
 
+// Drizzle and the Tauri SQL plugin wrap the real failure (failed migration, missing
+// column, locked file…) in `cause`; show the whole chain so a pasted report is actionable.
+function formatStartupError(error: unknown): string {
+  const parts: string[] = [];
+  let current: unknown = error;
+  while (current instanceof Error) {
+    parts.push(current.message);
+    current = (current as { cause?: unknown }).cause;
+  }
+  if (parts.length === 0) parts.push(String(error));
+  return parts.join("\n\nCaused by:\n");
+}
+
 function App() {
   const { t, locale } = useTranslation();
   // Subscribe so topbar/sidebar shortcut labels refresh when a chord is remapped.
@@ -696,9 +709,7 @@ function App() {
         void pruneAgentJobs().catch(() => {});
       } catch (error) {
         if (!cancelled) {
-          setStartupError(
-            error instanceof Error ? error.message : String(error),
-          );
+          setStartupError(formatStartupError(error));
         }
       }
     })();

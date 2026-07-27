@@ -188,7 +188,7 @@ export function LearningAgentsView({
   async function generateMaterialProject() {
     if (!material || materialBusy) return;
     if (material.kind === "image" && !materialTask.trim()) {
-      setError(t("learningAgents.imageDescriptionRequired"));
+      setError({ summary: t("learningAgents.imageDescriptionRequired") });
       return;
     }
     setMaterialBusy(true);

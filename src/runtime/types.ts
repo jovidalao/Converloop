@@ -165,7 +165,7 @@ export interface PracticeContext extends BaseContext {
   /** "Say it again": this turn re-produces the learner's previous sentence using the correction, from memory. */
   redoTurn?: boolean;
   /** Code-owned provenance attached to every mastery signal emitted for this attempt. */
-  evidenceContext: EvidenceContextInput;
+  evidenceContext?: EvidenceContextInput;
   /** Ask the reply agent for a private [[HINT]] trailer (input-box coaching hint, stripped before display/TTS/history). */
   includeHintTrailer?: boolean;
 }

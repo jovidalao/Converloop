@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Issue, TutorAnalysis } from "../agents/schema";
 import type { ReviewItem } from "../db/mastery";
 import type { ChatTurn } from "../db/turns";
+import { buildPracticePlan } from "../lib/practice-plan";
 import { resolveCoachFocus } from "./coach-focus";
 
 function issue(over: Partial<Issue> = {}): Issue {
@@ -36,15 +37,22 @@ function turn(id: string, over: Partial<ChatTurn> = {}): ChatTurn {
 }
 
 function due(over: Partial<ReviewItem> = {}): ReviewItem {
-  return {
+  const base = {
     key: "vocab:reschedule",
     label: "reschedule",
     type: "vocab",
     status: "weak",
     example: "Can we reschedule?",
     notes: null,
+    seenCount: 4,
+    errorCount: 2,
+    lastSeenAt: 0,
+  };
+  return {
+    ...base,
     retention: 0.4,
     dueScore: 1,
+    practicePlan: buildPracticePlan(base),
     ...over,
   };
 }

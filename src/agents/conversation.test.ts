@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { buildPracticePlan } from "@/lib/practice-plan";
 import type { GenerateOptions, ModelProvider } from "../providers/types";
 import { type ConversationContext, converse } from "./conversation";
 
@@ -103,6 +104,12 @@ describe("converse", () => {
             notes: null,
             retention: 0.4,
             dueScore: 0.9,
+            practicePlan: buildPracticePlan({
+              type: "grammar",
+              status: "struggling",
+              seenCount: 3,
+              errorCount: 2,
+            }),
           },
         ],
       },
