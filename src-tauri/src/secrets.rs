@@ -1,15 +1,13 @@
-//! BYOK secrets: app-managed device-bound encrypted storage, replacing OS keychain use.
+//! BYOK credentials stored in the operating-system credential vault.
 //!
-//! No master password means obfuscation-grade protection: the encryption key is
-//! derived with SHA-256 from a local random keyfile plus a machine identifier.
-//! Ciphertext (XChaCha20-Poly1305) lives in secrets.json beside SQLite/profile data.
-//! - Copying secrets.json to another machine will not decrypt because the machine id differs.
-//! - This protects against accidental git/cloud sync leaks and casual plaintext browsing.
-//! - It does not protect against an attacker who can read this disk; the keyfile
-//!   and machine id both live here. Real encryption needs a master password.
-//!   See docs/design.md.
+//! New writes use macOS Keychain, Windows Credential Manager, or Secret
+//! Service on Linux through `keyring`. The previous device-bound encrypted
+//! `secrets.json` file is read only for one-time migration: once an account is
+//! copied successfully into the OS vault, its legacy entry is removed.
 //!
-//! Tauri command names stay set/get/delete_secret so the frontend API is unchanged.
+//! Tauri command names stay set/get/delete_secret so the frontend API remains
+//! stable. Vault calls are blocking platform IPC, so commands run them on a
+//! blocking worker rather than the webview/main thread.
 
 use std::collections::HashMap;
 use std::fs;
@@ -19,129 +17,414 @@ use std::path::{Path, PathBuf};
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use chacha20poly1305::aead::{Aead, KeyInit};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
-use rand::{rngs::OsRng, RngCore};
+use keyring::{Entry, Error as KeyringError};
 use sha2::{Digest, Sha256};
 use tauri::Manager;
 
-const KEY_FILE: &str = "secret.key"; // 32 random bytes, 0600
-const STORE_FILE: &str = "secrets.json"; // account -> base64(nonce[24] || ciphertext)
+// Keep the original service identifier from the first keyring-backed release;
+// keyring v2/v3 entries are forward compatible and changing this string would
+// strand credentials already stored in a user's OS vault.
+const SERVICE: &str = "lang-agent";
+const KEY_FILE: &str = "secret.key";
+const STORE_FILE: &str = "secrets.json";
 const NONCE_LEN: usize = 24;
 
-fn config_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    Ok(dir)
+#[derive(Debug, PartialEq, Eq)]
+enum VaultError {
+    NotFound,
+    Unavailable,
 }
 
-/// Write a file and tighten it to 0600 on Unix to avoid reads by other local users.
-/// New files are created directly as 0600 instead of chmod-after-create to avoid a
-/// brief 0644 window; set_permissions remains to tighten files created by older builds.
+trait CredentialVault {
+    fn get(&self, account: &str) -> Result<String, VaultError>;
+    fn set(&self, account: &str, secret: &str) -> Result<(), VaultError>;
+    fn delete(&self, account: &str) -> Result<(), VaultError>;
+}
+
+trait LegacySecretStore {
+    fn get(&self, account: &str) -> Result<Option<String>, String>;
+    fn delete(&self, account: &str) -> Result<(), String>;
+}
+
+struct OsCredentialVault;
+
+impl OsCredentialVault {
+    fn entry(account: &str) -> Result<Entry, VaultError> {
+        Entry::new(SERVICE, account).map_err(|_| VaultError::Unavailable)
+    }
+}
+
+impl CredentialVault for OsCredentialVault {
+    fn get(&self, account: &str) -> Result<String, VaultError> {
+        Self::entry(account)?
+            .get_password()
+            .map_err(|error| match error {
+                KeyringError::NoEntry => VaultError::NotFound,
+                _ => VaultError::Unavailable,
+            })
+    }
+
+    fn set(&self, account: &str, secret: &str) -> Result<(), VaultError> {
+        Self::entry(account)?
+            .set_password(secret)
+            .map_err(|_| VaultError::Unavailable)
+    }
+
+    fn delete(&self, account: &str) -> Result<(), VaultError> {
+        Self::entry(account)?
+            .delete_credential()
+            .map_err(|error| match error {
+                KeyringError::NoEntry => VaultError::NotFound,
+                _ => VaultError::Unavailable,
+            })
+    }
+}
+
+struct FileLegacyStore<'a> {
+    app: &'a tauri::AppHandle,
+}
+
+fn config_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    app.path()
+        .app_config_dir()
+        .map_err(|_| "secret_legacy_config_dir_failed".to_string())
+}
+
 fn write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let mut opts = fs::OpenOptions::new();
-    opts.write(true).create(true).truncate(true);
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
+        options.mode(0o600);
     }
-    let mut f = opts.open(path).map_err(|e| e.to_string())?;
-    f.write_all(bytes).map_err(|e| e.to_string())?;
-    f.sync_all().map_err(|e| e.to_string())?;
+    let mut file = options
+        .open(path)
+        .map_err(|_| "secret_legacy_write_failed".to_string())?;
+    file.write_all(bytes)
+        .map_err(|_| "secret_legacy_write_failed".to_string())?;
+    file.sync_all()
+        .map_err(|_| "secret_legacy_write_failed".to_string())?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(path, fs::Permissions::from_mode(0o600))
-            .map_err(|e| e.to_string())?;
+            .map_err(|_| "secret_legacy_permissions_failed".to_string())?;
     }
     Ok(())
 }
 
-/// Read the existing keyfile, or create a fresh 32-byte random keyfile.
-fn load_or_create_keyfile(app: &tauri::AppHandle) -> Result<[u8; 32], String> {
-    let path = config_dir(app)?.join(KEY_FILE);
-    if let Ok(bytes) = fs::read(&path) {
-        if bytes.len() == 32 {
-            let mut k = [0u8; 32];
-            k.copy_from_slice(&bytes);
-            return Ok(k);
+fn read_legacy_store(app: &tauri::AppHandle) -> Result<HashMap<String, String>, String> {
+    let path = config_dir(app)?.join(STORE_FILE);
+    match fs::read_to_string(path) {
+        Ok(json) => {
+            serde_json::from_str(&json).map_err(|_| "secret_legacy_store_corrupt".to_string())
         }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(HashMap::new()),
+        Err(_) => Err("secret_legacy_read_failed".to_string()),
     }
-    let mut k = [0u8; 32];
-    OsRng.fill_bytes(&mut k);
-    write_private(&path, &k)?;
-    Ok(k)
 }
 
-/// Derive cipher key = SHA-256(keyfile || machine_id || domain).
-/// If machine_id is unavailable, fall back to an empty string; it still works,
-/// just without device binding.
-fn cipher(app: &tauri::AppHandle) -> Result<XChaCha20Poly1305, String> {
-    let keyfile = load_or_create_keyfile(app)?;
+fn legacy_cipher(app: &tauri::AppHandle) -> Result<XChaCha20Poly1305, String> {
+    let key_path = config_dir(app)?.join(KEY_FILE);
+    let key_file = fs::read(key_path).map_err(|_| "secret_legacy_key_missing".to_string())?;
+    if key_file.len() != 32 {
+        return Err("secret_legacy_key_corrupt".to_string());
+    }
     let machine = machine_uid::get().unwrap_or_default();
-    let mut h = Sha256::new();
-    h.update(keyfile);
-    h.update(machine.as_bytes());
-    h.update(b"lang-agent-secrets-v1");
-    let key = h.finalize();
-    XChaCha20Poly1305::new_from_slice(&key).map_err(|e| e.to_string())
+    let mut digest = Sha256::new();
+    digest.update(key_file);
+    digest.update(machine.as_bytes());
+    digest.update(b"lang-agent-secrets-v1");
+    XChaCha20Poly1305::new_from_slice(&digest.finalize())
+        .map_err(|_| "secret_legacy_key_invalid".to_string())
 }
 
-fn read_store(app: &tauri::AppHandle) -> Result<HashMap<String, String>, String> {
-    let path = config_dir(app)?.join(STORE_FILE);
-    match fs::read_to_string(&path) {
-        Ok(s) => serde_json::from_str(&s).map_err(|e| e.to_string()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(HashMap::new()),
-        Err(e) => Err(e.to_string()),
+fn decrypt_legacy(app: &tauri::AppHandle, encoded: &str) -> Result<String, String> {
+    let blob = B64
+        .decode(encoded)
+        .map_err(|_| "secret_legacy_ciphertext_corrupt".to_string())?;
+    if blob.len() <= NONCE_LEN {
+        return Err("secret_legacy_ciphertext_corrupt".to_string());
+    }
+    let (nonce_bytes, ciphertext) = blob.split_at(NONCE_LEN);
+    let plaintext = legacy_cipher(app)?
+        .decrypt(XNonce::from_slice(nonce_bytes), ciphertext)
+        .map_err(|_| "secret_legacy_decrypt_failed".to_string())?;
+    String::from_utf8(plaintext).map_err(|_| "secret_legacy_plaintext_invalid".to_string())
+}
+
+impl LegacySecretStore for FileLegacyStore<'_> {
+    fn get(&self, account: &str) -> Result<Option<String>, String> {
+        let store = read_legacy_store(self.app)?;
+        store
+            .get(account)
+            .map(|encoded| decrypt_legacy(self.app, encoded))
+            .transpose()
+    }
+
+    fn delete(&self, account: &str) -> Result<(), String> {
+        let directory = config_dir(self.app)?;
+        let store_path = directory.join(STORE_FILE);
+        let key_path = directory.join(KEY_FILE);
+        let mut store = read_legacy_store(self.app)?;
+        if store.remove(account).is_none() {
+            return Ok(());
+        }
+        if store.is_empty() {
+            match fs::remove_file(&store_path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(_) => return Err("secret_legacy_cleanup_failed".to_string()),
+            }
+            // The keyfile has no use once every legacy credential has migrated.
+            let _ = fs::remove_file(key_path);
+            return Ok(());
+        }
+        let json = serde_json::to_string_pretty(&store)
+            .map_err(|_| "secret_legacy_store_corrupt".to_string())?;
+        write_private(&store_path, json.as_bytes())
     }
 }
 
-fn write_store(app: &tauri::AppHandle, store: &HashMap<String, String>) -> Result<(), String> {
-    let path = config_dir(app)?.join(STORE_FILE);
-    let json = serde_json::to_string_pretty(store).map_err(|e| e.to_string())?;
-    write_private(&path, json.as_bytes())
+fn validate_account(account: &str) -> Result<(), String> {
+    if account.is_empty()
+        || account.len() > 160
+        || account.chars().any(|character| character.is_control())
+    {
+        return Err("secret_account_invalid".to_string());
+    }
+    Ok(())
 }
 
-#[tauri::command]
-pub fn set_secret(app: tauri::AppHandle, account: String, secret: String) -> Result<(), String> {
-    let c = cipher(&app)?;
-    let mut nonce_bytes = [0u8; NONCE_LEN];
-    OsRng.fill_bytes(&mut nonce_bytes);
-    let nonce = XNonce::from_slice(&nonce_bytes);
-    let ct = c
-        .encrypt(nonce, secret.as_bytes())
-        .map_err(|e| e.to_string())?;
-
-    let mut blob = nonce_bytes.to_vec();
-    blob.extend_from_slice(&ct);
-
-    let mut store = read_store(&app)?;
-    store.insert(account, B64.encode(blob));
-    write_store(&app, &store)
+fn vault_error(error: VaultError) -> String {
+    match error {
+        VaultError::NotFound => "secret_not_found".to_string(),
+        VaultError::Unavailable => "secret_os_store_unavailable".to_string(),
+    }
 }
 
-#[tauri::command]
-pub fn get_secret(app: tauri::AppHandle, account: String) -> Result<Option<String>, String> {
-    let store = read_store(&app)?;
-    let Some(enc) = store.get(&account) else {
+fn get_or_migrate<V: CredentialVault, L: LegacySecretStore>(
+    vault: &V,
+    legacy: &L,
+    account: &str,
+) -> Result<Option<String>, String> {
+    match vault.get(account) {
+        Ok(secret) => {
+            // Best-effort cleanup for a duplicate left by an interrupted older
+            // migration. The OS copy is authoritative and remains usable.
+            let _ = legacy.delete(account);
+            return Ok(Some(secret));
+        }
+        Err(VaultError::NotFound) => {}
+        Err(error) => return Err(vault_error(error)),
+    }
+
+    let Some(secret) = legacy.get(account)? else {
         return Ok(None);
     };
-    let blob = B64.decode(enc).map_err(|e| e.to_string())?;
-    if blob.len() <= NONCE_LEN {
-        return Err("密文损坏(长度不足)".into());
+    // Never delete the recoverable legacy copy until the OS vault confirms the
+    // new value was stored successfully.
+    vault.set(account, &secret).map_err(vault_error)?;
+    let _ = legacy.delete(account);
+    Ok(Some(secret))
+}
+
+fn set_in_vault<V: CredentialVault, L: LegacySecretStore>(
+    vault: &V,
+    legacy: &L,
+    account: &str,
+    secret: &str,
+) -> Result<(), String> {
+    vault.set(account, secret).map_err(vault_error)?;
+    // A cleanup failure must not cause the caller to retry by writing a new
+    // secret elsewhere. The successful OS-vault write is authoritative.
+    let _ = legacy.delete(account);
+    Ok(())
+}
+
+fn delete_everywhere<V: CredentialVault, L: LegacySecretStore>(
+    vault: &V,
+    legacy: &L,
+    account: &str,
+) -> Result<(), String> {
+    let vault_result = vault.delete(account);
+    let legacy_result = legacy.delete(account);
+    if let Err(error) = vault_result {
+        if error != VaultError::NotFound {
+            return Err(vault_error(error));
+        }
     }
-    let (nonce_bytes, ct) = blob.split_at(NONCE_LEN);
-    let nonce = XNonce::from_slice(nonce_bytes);
-    let pt = cipher(&app)?
-        .decrypt(nonce, ct)
-        .map_err(|_| "解密失败(keyfile 或机器标识已变)".to_string())?;
-    String::from_utf8(pt).map(Some).map_err(|e| e.to_string())
+    legacy_result
 }
 
 #[tauri::command]
-pub fn delete_secret(app: tauri::AppHandle, account: String) -> Result<(), String> {
-    let mut store = read_store(&app)?;
-    if store.remove(&account).is_some() {
-        write_store(&app, &store)?;
+pub async fn set_secret(
+    app: tauri::AppHandle,
+    account: String,
+    secret: String,
+) -> Result<(), String> {
+    validate_account(&account)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        set_in_vault(
+            &OsCredentialVault,
+            &FileLegacyStore { app: &app },
+            &account,
+            &secret,
+        )
+    })
+    .await
+    .map_err(|_| "secret_worker_failed".to_string())?
+}
+
+#[tauri::command]
+pub async fn get_secret(app: tauri::AppHandle, account: String) -> Result<Option<String>, String> {
+    validate_account(&account)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        get_or_migrate(&OsCredentialVault, &FileLegacyStore { app: &app }, &account)
+    })
+    .await
+    .map_err(|_| "secret_worker_failed".to_string())?
+}
+
+#[tauri::command]
+pub async fn delete_secret(app: tauri::AppHandle, account: String) -> Result<(), String> {
+    validate_account(&account)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        delete_everywhere(&OsCredentialVault, &FileLegacyStore { app: &app }, &account)
+    })
+    .await
+    .map_err(|_| "secret_worker_failed".to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::{Cell, RefCell};
+
+    #[derive(Default)]
+    struct MemoryVault {
+        values: RefCell<HashMap<String, String>>,
+        fail_set: Cell<bool>,
     }
-    Ok(())
+
+    impl CredentialVault for MemoryVault {
+        fn get(&self, account: &str) -> Result<String, VaultError> {
+            self.values
+                .borrow()
+                .get(account)
+                .cloned()
+                .ok_or(VaultError::NotFound)
+        }
+
+        fn set(&self, account: &str, secret: &str) -> Result<(), VaultError> {
+            if self.fail_set.get() {
+                return Err(VaultError::Unavailable);
+            }
+            self.values
+                .borrow_mut()
+                .insert(account.to_string(), secret.to_string());
+            Ok(())
+        }
+
+        fn delete(&self, account: &str) -> Result<(), VaultError> {
+            self.values
+                .borrow_mut()
+                .remove(account)
+                .map(|_| ())
+                .ok_or(VaultError::NotFound)
+        }
+    }
+
+    #[derive(Default)]
+    struct MemoryLegacy {
+        values: RefCell<HashMap<String, String>>,
+    }
+
+    impl LegacySecretStore for MemoryLegacy {
+        fn get(&self, account: &str) -> Result<Option<String>, String> {
+            Ok(self.values.borrow().get(account).cloned())
+        }
+
+        fn delete(&self, account: &str) -> Result<(), String> {
+            self.values.borrow_mut().remove(account);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn migrates_legacy_secret_only_after_vault_write() {
+        let vault = MemoryVault::default();
+        let legacy = MemoryLegacy::default();
+        legacy
+            .values
+            .borrow_mut()
+            .insert("provider".into(), "secret-value".into());
+
+        assert_eq!(
+            get_or_migrate(&vault, &legacy, "provider").unwrap(),
+            Some("secret-value".into())
+        );
+        assert_eq!(
+            vault.values.borrow().get("provider").map(String::as_str),
+            Some("secret-value")
+        );
+        assert!(!legacy.values.borrow().contains_key("provider"));
+    }
+
+    #[test]
+    fn failed_vault_migration_keeps_legacy_copy() {
+        let vault = MemoryVault::default();
+        vault.fail_set.set(true);
+        let legacy = MemoryLegacy::default();
+        legacy
+            .values
+            .borrow_mut()
+            .insert("provider".into(), "recoverable".into());
+
+        assert_eq!(
+            get_or_migrate(&vault, &legacy, "provider").unwrap_err(),
+            "secret_os_store_unavailable"
+        );
+        assert_eq!(
+            legacy.values.borrow().get("provider").map(String::as_str),
+            Some("recoverable")
+        );
+    }
+
+    #[test]
+    fn os_vault_wins_and_cleans_duplicate_legacy_value() {
+        let vault = MemoryVault::default();
+        vault
+            .values
+            .borrow_mut()
+            .insert("provider".into(), "new".into());
+        let legacy = MemoryLegacy::default();
+        legacy
+            .values
+            .borrow_mut()
+            .insert("provider".into(), "old".into());
+
+        assert_eq!(
+            get_or_migrate(&vault, &legacy, "provider").unwrap(),
+            Some("new".into())
+        );
+        assert!(!legacy.values.borrow().contains_key("provider"));
+    }
+
+    #[test]
+    fn delete_is_idempotent_across_both_stores() {
+        let vault = MemoryVault::default();
+        let legacy = MemoryLegacy::default();
+        assert!(delete_everywhere(&vault, &legacy, "missing").is_ok());
+    }
+
+    #[test]
+    fn validates_account_without_echoing_it_into_errors() {
+        assert_eq!(validate_account(""), Err("secret_account_invalid".into()));
+        assert_eq!(
+            validate_account("bad\naccount"),
+            Err("secret_account_invalid".into())
+        );
+    }
 }
