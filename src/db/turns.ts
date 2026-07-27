@@ -1,19 +1,7 @@
-import {
-  and,
-  asc,
-  count,
-  desc,
-  eq,
-  gt,
-  inArray,
-  isNull,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, isNull, or, sql } from "drizzle-orm";
 import type { HistoryTurn } from "../agents/history-messages";
 import type { TutorAnalysis } from "../agents/schema";
 import { db } from "./client";
-import { normalizeKey } from "./mastery-logic";
 import { conversation, type Turn, turn } from "./schema";
 
 export async function persistTurn(
@@ -193,7 +181,8 @@ export async function getRecentProductionTurns(limit = 20): Promise<Turn[]> {
   return picked.reverse(); // chronological order
 }
 
-// Global most-recent turns (cross-conversation). Used by the maintainer agent's getRecentlyIntroduced — intentionally not scoped per conversation.
+// Global most-recent turns (cross-conversation). Used only by explicitly scoped
+// learning-data tools such as `today_turns`; profile maintenance never reads it.
 export async function getRecentTurns(limit = 6): Promise<Turn[]> {
   const rows = await db
     .select()
@@ -320,68 +309,6 @@ export async function getTurnsAfterId(
     .orderBy(asc(turn.createdAt), asc(turn.id));
 }
 
-// Incremental transcript for the maintainer agent: only fetch turns created after the last maintenance run (createdAt > sinceMs),
-// to avoid re-digesting old content and repeatedly rewriting the same learning evidence. Not scoped per conversation (profile is global),
-// so turns from different conversations interleave — each switch is marked with a "--- Conversation: {title} ---" separator so the
-// maintainer doesn't misread two unrelated chats as one learning session.
-// Truncated from the most recent turn down to the character budget, a rough proxy for the token budget, to prevent long turns from blowing up the context.
-export async function formatHistorySince(
-  sinceMs: number,
-  charBudget: number,
-  maxTurns = 100,
-): Promise<string> {
-  const rows = await db
-    .select()
-    .from(turn)
-    .where(
-      and(
-        gt(turn.createdAt, sinceMs),
-        eq(turn.excludeFromContext, 0),
-        isNull(turn.copiedFromTurnId),
-      ),
-    )
-    .orderBy(desc(turn.createdAt), desc(turn.id))
-    .limit(maxTurns);
-  const picked: Turn[] = [];
-  let used = 0;
-  for (const t of rows) {
-    const line = `User: ${t.userInput}\nPartner: ${t.reply}`;
-    if (used + line.length > charBudget && picked.length > 0) break;
-    picked.push(t);
-    used += line.length;
-  }
-  picked.reverse(); // chronological order — more natural to feed into prompts
-
-  const convIds = [
-    ...new Set(
-      picked
-        .map((t) => t.conversationId)
-        .filter((id): id is string => id != null),
-    ),
-  ];
-  const titleRows = convIds.length
-    ? await db
-        .select({ id: conversation.id, title: conversation.title })
-        .from(conversation)
-        .where(inArray(conversation.id, convIds))
-    : [];
-  const titleById = new Map(titleRows.map((r) => [r.id, r.title]));
-
-  const parts: string[] = [];
-  let lastConvId: string | null | undefined;
-  for (const t of picked) {
-    if (t.conversationId !== lastConvId) {
-      lastConvId = t.conversationId;
-      const title = t.conversationId
-        ? (titleById.get(t.conversationId)?.trim() ?? "(deleted)")
-        : "(unknown)";
-      parts.push(`--- Conversation: ${title} ---`);
-    }
-    parts.push(`User: ${t.userInput}\nPartner: ${t.reply}`);
-  }
-  return parts.join("\n\n");
-}
-
 // Comprehension signal: incremented by 1 when the user taps "explain" / "bilingual reading" on a reply
 // (only user-initiated actions; auto-expanded bilingual does not count). Atomic increment, best-effort — one missed count does not affect the main flow.
 export async function incrementExplainCount(id: string): Promise<void> {
@@ -404,23 +331,4 @@ export async function getTurnCount(): Promise<number> {
     .from(turn)
     .where(isNull(turn.copiedFromTurnId));
   return row?.n ?? 0;
-}
-
-// Extract "introduced" items from recent turns' analyses, deduplicated (used as "recently learned" for the maintainer agent).
-export async function getRecentlyIntroduced(
-  limit = 12,
-): Promise<{ key: string; label: string }[]> {
-  const turns = await getRecentTurns(limit);
-  const seen = new Map<string, string>();
-  for (const t of turns) {
-    const { analysis: a } = parseTurnFeedback(t.analysisJson);
-    if (!a) continue;
-    for (const u of a.mastery_updates) {
-      if (u.signal === "introduced") seen.set(normalizeKey(u.key), u.label);
-    }
-    for (const item of a.expression_gap?.key_items ?? []) {
-      seen.set(normalizeKey(item.mastery_key), item.mastery_label);
-    }
-  }
-  return [...seen].map(([key, label]) => ({ key, label }));
 }
