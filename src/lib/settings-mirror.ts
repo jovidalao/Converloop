@@ -1,31 +1,18 @@
 import { getAppState, setAppState } from "../db/app-state";
+import { SETTINGS_MIRROR_KEYS } from "./data-registry";
 
 // Durability mirror for user-asset settings that live in WebView localStorage.
 //
 // localStorage stays the synchronous live store (config/theme/i18n read it at
 // startup), but it is wiped whenever the OS or user clears WebView data and it
 // does not travel with SQLite backups. So a snapshot of the user-asset keys is
-// mirrored into app_state: restored at boot when localStorage lost them, and
-// included in the backup bundle (see lib/backup.ts) like any other app_state row.
+// mirrored into app_state and restored at boot when localStorage lost them.
+// Native backup eligibility remains a separate, selective registry policy.
 //
-// Only keys the user would mind losing are mirrored. Pure UI traces (panel
-// widths, collapsed flags, seen-banner lists) are deliberately not on the list.
-const MIRRORED_KEYS = [
-  "lang-agent.config", // provider connections, languages, level
-  "lang-agent.tts", // TTS engine/voice settings
-  "lang-agent.stt", // voice-input endpoint/model
-  "lang-agent.keybindings",
-  "lang-agent-locale",
-  "lang-agent-theme",
-  "lang-agent-accent",
-  "lang-agent-glass",
-  "promptMacroOverrides", // customized slash prompt macros
-  "customPromptMacros",
-  "disabledAgents", // capability enablement
-  "hiddenAgents",
-  "builtinAgentOverrides", // user-tuned built-in agent instructions
-  "lang-agent.activeConversation",
-] as const;
+// The typed registry owns this set so snapshots, native backup, and restore
+// policy cannot drift. It intentionally excludes UI traces such as panel
+// widths, collapsed flags, and seen-banner lists.
+const MIRRORED_KEYS = SETTINGS_MIRROR_KEYS;
 
 const MIRROR_STATE_KEY = "lang-agent.settingsMirror";
 const SNAPSHOT_INTERVAL_MS = 5 * 60 * 1000;
