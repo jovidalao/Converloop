@@ -47,7 +47,7 @@ Use realistic but non-sensitive learning content; avoid settings, onboarding, or
 
 - Local SQLite mastery records with evidence timelines; error, correct, introduced, and gap events are all traceable.
 - Evidence records distinguish modality, assistance, elicitation, self-repair, and response latency; heavily assisted success stays auditable without counting as independent mastery.
-- Markdown learner profile for personal facts, interests, long-term preferences, active learning focus, known items, and user-written notes.
+- Markdown learner profile for explicit learning goals, practice preferences, active focus, known items, rarely attempted language moves, recent items, and expression gaps.
 - AI preferences can affect conversation, correction, lessons, and reading help separately.
 - Code selects due review items from weakness and an event-derived FSRS-lite stability/difficulty model, then weaves them into conversation and training.
 - Adaptive practice plans choose cued recall, free recall, or cross-context transfer and fade or strengthen hints from the latest evidence.
@@ -98,9 +98,9 @@ full correction, natural alternative, and explanation readable without opening t
   <img src="docs/readme-assets/conversation-coach-placeholder.svg" alt="Inline correction and Coach feedback screenshot placeholder" width="92%">
 </p>
 
-### Practice with conversation partners, not blank chatbots
+### Keep the conversation focused on learning
 
-Choose a distinct conversation partner for an ordinary conversation or bring 2–4 partners into a group chat. Partners keep their own identity, voice, accent, register, and pace, while sharing the same learning-only profile and mastery evidence. No partner builds a private relationship history or personal profile.
+Converloop uses one consistent AI conversation partner. Tone, difficulty, reply length, and practice style belong to your learning preferences or the current conversation—not to a fictional relationship that remembers your personal life.
 
 ### Turn weak spots into the next activity
 
@@ -123,7 +123,7 @@ shows how a conversation becomes future practice.
 | | |
 |---|---|
 | **Talk and get corrected**<br>Streaming replies, inline corrections, natural rewrites, grammar notes, expression-gap teaching, and message-level conversation branching. | **Build durable learning memory**<br>Evidence timelines, due review, known-item scaffolding, editable learner profiles, stats, and confirmed natural-language data edits. |
-| **Practice with voice and people**<br>Custom conversation partners, group chat, per-partner voices, speech input, read-aloud, and one Conversation Replay area for listening and dictation. | **Train with a purpose**<br>One-tap grammar teaching conversations, scenario practice, weak-item quick drills, focused lessons, learning projects, custom Markdown drills, reports, and import/export packages. |
+| **Practice with voice**<br>Speech input, read-aloud, local and cloud speech providers, plus one Conversation Replay area for listening and dictation. | **Train with a purpose**<br>One-tap grammar teaching conversations, scenario practice, weak-item quick drills, focused lessons, learning projects, custom Markdown drills, reports, and import/export packages. |
 | **Choose your own models**<br>OpenAI-compatible endpoints, Anthropic, Gemini, Claude and ChatGPT subscription sign-in paths, plus cloud or local speech options. | **Shape the tutor**<br>Enable or extend built-in capabilities, then create observers, conversation actions, and reply transformers with auditable runs and guarded memory writes. |
 
 <details>
@@ -136,11 +136,11 @@ shows how a conversation becomes future practice.
 - High-value learning actions stay visible; editing and extension actions move into a compact overflow menu.
 - Multi-conversation sidebar with pinning, date groups, automatic titles, rolling summaries, context hints, `/btw`, and message-level branching/editing.
 
-### Conversation partners and group chat
+### Conversation continuity
 
-- Editable built-in partners plus user-created partners with persistent identity, voice, accent, register, and pace.
-- Named 2–4 member group conversations with `@Name` routing, a primary speaker, optional second perspective, mute, and leave controls.
-- Shared learning goals, preferences, and mastery across partners; no retained personal facts or relationship history.
+- One consistent AI conversation partner, with tone, difficulty, reply length, and practice behavior controlled by learner or conversation settings.
+- Current-conversation history and rolling summaries stay scoped to that conversation.
+- Cross-conversation continuity contains language-learning state only, never inferred personal facts or relationship history.
 
 ### Learning memory and review
 
@@ -165,14 +165,14 @@ shows how a conversation becomes future practice.
 
 - English and Chinese UI, onboarding, themes, accent colors, command palette, editable shortcuts, and update checks.
 - Readable JSON backup and restore for conversations, learning-only data, profile, and non-secret settings; retired personal and relationship memories are never exported or restored.
-- Device-bound encrypted secret storage; API keys and OAuth tokens are excluded from backups.
+- App-managed, device-bound encrypted secret storage; API keys and OAuth tokens are excluded from backups.
 
 </details>
 
 ## Local-first by design
 
 - **Your learning history stays inspectable.** Conversations, mastery evidence, profiles, and non-secret settings are stored on your device and can be backed up as readable JSON.
-- **Secrets are separate.** API keys and OAuth tokens use device-bound encrypted storage and never enter backups.
+- **Secrets are separate.** API keys and OAuth tokens use app-managed, device-bound encrypted storage and never enter backups.
 - **You choose the intelligence.** Bring your own provider or compatible endpoint instead of being locked to a hosted model selected by the app.
 - **Network use is explicit.** Content needed for a request is sent to the model, speech, or voice provider you configure; local providers can keep supported speech workflows on-device.
 
@@ -230,7 +230,6 @@ Its architectural rule is simple:
 | Document | Contents |
 |---|---|
 | [docs/design.md](docs/design.md) | Current product shape, core design principles, and development guidance |
-| [docs/memory-and-recording.md](docs/memory-and-recording.md) | Memory and recording system design, evidence model, and reference principles |
 | [AGENTS.md](AGENTS.md) | Working rules for AI coding agents in this repository |
 
 This keeps `mastery_key` stable across sentences and makes learning-state changes traceable and testable. See [docs/design.md](docs/design.md) for the product shape and long-term design principles. Implementation details live in code and tests.
