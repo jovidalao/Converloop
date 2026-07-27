@@ -10,6 +10,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "@/i18n";
 import { buildDrillAuthoringSpec } from "../drills/authoring-spec";
 import { parseDrillDocument } from "../drills/format";
+import {
+  parseTrainingImport,
+  type TrainingImportCandidate,
+} from "../drills/package";
 import type { DrillDefinition } from "../drills/types";
 import { generateDrillDocumentFromDescription } from "../orchestrator";
 import { Button } from "./ui/button";
@@ -61,6 +65,9 @@ export function DrillDocumentDialog({
   const [generateError, setGenerateError] = useState<string | null>(null);
   const [specCopied, setSpecCopied] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [importCandidates, setImportCandidates] = useState<
+    TrainingImportCandidate[]
+  >([]);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -82,9 +89,18 @@ export function DrillDocumentDialog({
     window.setTimeout(() => setSpecCopied(false), 2500);
   }
 
-  async function importMarkdown(file: File) {
-    setDoc(await file.text());
-    if (fileRef.current) fileRef.current.value = "";
+  async function importTraining(file: File) {
+    try {
+      const candidates = parseTrainingImport(await file.text());
+      setImportCandidates(candidates);
+      setDoc(candidates[0].sourceMd);
+      setGenerateError(null);
+    } catch (error) {
+      setImportCandidates([]);
+      setGenerateError(error instanceof Error ? error.message : String(error));
+    } finally {
+      if (fileRef.current) fileRef.current.value = "";
+    }
   }
 
   async function generate() {
@@ -95,6 +111,7 @@ export function DrillDocumentDialog({
     try {
       const { sourceMd, result } =
         await generateDrillDocumentFromDescription(request);
+      setImportCandidates([]);
       setDoc(sourceMd);
       if (!result.ok) {
         setGenerateError(t("drillDialog.generateInvalid"));
@@ -198,7 +215,7 @@ export function DrillDocumentDialog({
                     onClick={() => fileRef.current?.click()}
                   >
                     <FileUpIcon size={13} />
-                    {t("drillDialog.importMarkdown")}
+                    {t("drillDialog.importTraining")}
                   </button>
                   <button
                     type="button"
@@ -219,11 +236,11 @@ export function DrillDocumentDialog({
               <input
                 ref={fileRef}
                 type="file"
-                accept=".md,.markdown,.txt,text/markdown,text/plain"
+                accept=".json,.md,.markdown,.txt,application/json,text/markdown,text/plain"
                 className="hidden"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
-                  if (file) void importMarkdown(file);
+                  if (file) void importTraining(file);
                 }}
               />
               {generateError && (
@@ -234,12 +251,39 @@ export function DrillDocumentDialog({
                   {generateError}
                 </p>
               )}
+              {importCandidates.length > 1 && (
+                <div className="rounded-md border bg-muted/40 p-2 text-ui-caption">
+                  <div className="mb-1.5 text-ui-muted">
+                    {t("drillDialog.importedChoices", {
+                      n: importCandidates.length,
+                    })}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {importCandidates.map((candidate, index) => (
+                      <Button
+                        key={`${candidate.name}-${index}`}
+                        type="button"
+                        size="sm"
+                        variant={
+                          candidate.sourceMd === doc ? "default" : "outline"
+                        }
+                        onClick={() => setDoc(candidate.sourceMd)}
+                      >
+                        {candidate.name}
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </>
           )}
 
           <Textarea
             value={doc}
-            onChange={(e) => setDoc(e.target.value)}
+            onChange={(e) => {
+              setDoc(e.target.value);
+              setImportCandidates([]);
+            }}
             placeholder={t("drillDialog.documentPlaceholder")}
             spellCheck={false}
             className="min-h-72 resize-y font-mono text-ui-caption leading-relaxed"

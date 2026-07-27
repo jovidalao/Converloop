@@ -16,6 +16,7 @@ import {
   listLearningAgents,
   updateLearningAgent,
 } from "../db/learning-agents";
+import { buildTrainingPackage } from "../drills/package";
 import {
   createDrill,
   deleteDrill,
@@ -223,7 +224,7 @@ export function CustomLearningView({
   async function exportDrill(id: string) {
     const record = await getDrill(id);
     if (!record) return;
-    await navigator.clipboard.writeText(record.sourceMd);
+    await navigator.clipboard.writeText(buildTrainingPackage(record));
     setExportedDrillId(id);
     window.setTimeout(
       () => setExportedDrillId((cur) => (cur === id ? null : cur)),

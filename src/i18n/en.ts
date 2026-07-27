@@ -433,6 +433,9 @@ export const en = {
     copySpec: "Copy AI authoring guide",
     insertExample: "Insert example",
     importMarkdown: "Import .md",
+    importTraining: "Import training",
+    importedChoices:
+      "This package contains {n} trainings. Choose one to review.",
     specCopied: "Copied",
     documentPlaceholder:
       "Paste or write a converloop/drill@1 Markdown document…",
@@ -580,6 +583,9 @@ export const en = {
     userVoice: "Your lines",
     aiVoice: "AI lines",
     voiceDefault: "Default (global)",
+    excludeSentence: "Remove from Listening and Dictation",
+    excludedCount: "{n} removed line(s)",
+    restoreExcluded: "Restore all",
     shortcutHint: "Space play/pause · ← → previous/next",
   },
   dictationReview: {
@@ -609,6 +615,8 @@ export const en = {
       "This clears mastery for the current replay queue and mode only. Conversation history stays unchanged.",
     settingsLabel: "Replay settings",
     contentLabel: "Lines to replay",
+    queuePreview: "Queue preview",
+    queueMore: "+{n} more lines",
     revealShape: "Show word count & length",
     inputPlaceholder: "Type what you hear…",
     inputPlaceholderMeaning: "Write the original sentence…",
