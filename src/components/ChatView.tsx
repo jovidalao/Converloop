@@ -846,19 +846,23 @@ export function ChatView({
     const regenerate = drillReloadTick > 0;
     setDrillTopicsRefreshing(true);
     setDrillTopicsError(null);
-    // On regenerate, clear the chips so the centered spinner shows and the new set is unmistakable.
-    if (regenerate) setDrillTopics(null);
     void (async () => {
-      // Initial open: reuse the cached chips verbatim and stop — no model call, no record reads.
+      // Initial open: a fresh context-matched cache is instant. An expired cache stays visible while a
+      // replacement is generated; a cache from a different language/learning context is ignored.
       if (!regenerate) {
         const cached = useScenarioRecommender
           ? await loadCachedQuickfireTopics()
           : guidedDrill
-            ? await loadCachedDrillTopics(guidedDrill.id)
+            ? await loadCachedDrillTopics(
+                guidedDrill.id,
+                guidedDrill.guidance,
+              )
             : await loadCachedConversationTopics();
         if (cancelled) return;
-        if (cached.length > 0) {
-          setDrillTopics(cached);
+        if (cached.topics.length > 0) {
+          setDrillTopics(cached.topics);
+        }
+        if (cached.topics.length > 0 && !cached.stale) {
           setDrillTopicsRefreshing(false);
           return;
         }
@@ -903,13 +907,14 @@ export function ChatView({
     const regenerate = newChatReloadTick > 0;
     setNewChatTopicsRefreshing(true);
     setNewChatTopicsError(null);
-    if (regenerate) setNewChatTopics(null);
     void (async () => {
       if (!regenerate) {
         const cached = await loadCachedConversationTopics();
         if (cancelled) return;
-        if (cached.length > 0) {
-          setNewChatTopics(cached);
+        if (cached.topics.length > 0) {
+          setNewChatTopics(cached.topics);
+        }
+        if (cached.topics.length > 0 && !cached.stale) {
           setNewChatTopicsRefreshing(false);
           return;
         }

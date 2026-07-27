@@ -7,15 +7,14 @@ import { generateQuickfireTopics } from "../agents/quickfire-topics";
 import { getProvider, loadConfig } from "../config";
 import { getAppState, setAppState } from "../db/app-state";
 import {
-  DEFAULT_CONVERSATION_TITLE,
   getConversation,
   getConversationModelOverride,
-  listConversations,
 } from "../db/conversations";
 import { getReviewDueList, getWeakList } from "../db/mastery";
 import { formatTurns, getTurnsAfterId } from "../db/turns";
 import { emitAppEvent } from "../lib/app-events";
 import { profileSliceForConversation, readProfile } from "../profile/profile";
+import { extractSectionBlock } from "../profile/sanity";
 import {
   type CachedInputHints,
   INPUT_HINTS_CACHE_PREFIX,
@@ -118,33 +117,164 @@ export async function generateInputHintsForConversation(
   }
 }
 
-// Cached topic recommendations (one global list per start page, derived from the learner's records rather than any one
-// conversation). The start page reuses this list verbatim on every open — no model call, no record reads — so
-// reopening Rapid Q&A / new chat is instant and stable. The first generated set sticks until the learner taps
-// Regenerate, which forces a fresh set. The cache holds just the topic strings; nothing else.
+// Topic recommendations are global learning-state projections, never conversation-history projections. The cache is
+// versioned and signed with its minimal learning context so a language/profile/mastery change invalidates it without
+// sending conversation titles or raw turns to a model. Same-context expired entries are returned as stale so the UI
+// can keep them visible while refreshing in the background.
 const QUICKFIRE_TOPICS_CACHE_KEY = "quickfireTopics";
 const CONVERSATION_TOPICS_CACHE_KEY = "conversationTopics";
+const TOPIC_CACHE_VERSION = 2;
+const TOPIC_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 
-// Read the cached chip list. Accepts both the current bare-array shape and the legacy { topics, signature } wrapper so
-// existing caches survive the upgrade without a forced regenerate.
-async function loadCachedTopics(key: string): Promise<string[]> {
-  const raw = await getAppState(key);
-  if (!raw) return [];
+export interface TopicCacheResult {
+  topics: string[];
+  stale: boolean;
+}
+
+interface TopicCacheEnvelope {
+  version: typeof TOPIC_CACHE_VERSION;
+  generatedAt: number;
+  signature: string;
+  topics: string[];
+}
+
+interface RecommendationLearningContext {
+  targetLanguage: string;
+  nativeLanguage: string;
+  level: string;
+  learningGoals: string[];
+  practicePreferences: string[];
+  weakItems: string[];
+  dueItems: string[];
+}
+
+function compactLearningText(value: string, maxChars = 160): string {
+  return value.normalize("NFKC").replace(/\s+/g, " ").trim().slice(0, maxChars);
+}
+
+export function profileLearningEntries(md: string, title: string): string[] {
+  const block = extractSectionBlock(md, title);
+  if (!block) return [];
+  const seen = new Set<string>();
+  const entries: string[] = [];
+  for (const raw of block.split(/\r?\n/).slice(1)) {
+    if (/^\s*#{1,6}\s+/.test(raw)) continue;
+    const value = compactLearningText(
+      raw.replace(/^\s*(?:[-*•]+|\d+[.)])\s*/, ""),
+    );
+    if (!value || value === "-") continue;
+    const key = value.toLocaleLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    entries.push(value);
+    if (entries.length >= 8) break;
+  }
+  return entries;
+}
+
+function stableSignature(value: unknown): string {
+  const input = JSON.stringify(value);
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return `v${TOPIC_CACHE_VERSION}:${(hash >>> 0).toString(16)}`;
+}
+
+async function recommendationLearningContext(): Promise<RecommendationLearningContext> {
+  const config = loadConfig();
+  const [profileMd, weakList, dueReview] = await Promise.all([
+    readProfile(config),
+    getWeakList(12),
+    getReviewDueList(12),
+  ]);
+  return {
+    targetLanguage: compactLearningText(config.targetLanguage, 80),
+    nativeLanguage: compactLearningText(config.nativeLanguage, 80),
+    level: compactLearningText(config.level, 80),
+    learningGoals: profileLearningEntries(profileMd, "Learning goals"),
+    practicePreferences: profileLearningEntries(
+      profileMd,
+      "Practice preferences",
+    ),
+    weakItems: weakList.map((item) => compactLearningText(item.label)).filter(Boolean),
+    dueItems: dueReview.map((item) => compactLearningText(item.label)).filter(Boolean),
+  };
+}
+
+function cacheSignature(
+  context: RecommendationLearningContext,
+  mode: "conversation" | "quickfire" | "drill",
+  drill?: { id: string; guidance: string },
+): string {
+  return stableSignature({
+    mode,
+    context,
+    drill: drill
+      ? {
+          id: compactLearningText(drill.id, 160),
+          guidance: compactLearningText(drill.guidance, 1200),
+        }
+      : null,
+  });
+}
+
+export function decodeTopicCache(
+  raw: string | null,
+  signature: string,
+  now = Date.now(),
+): TopicCacheResult {
+  if (!raw) return { topics: [], stale: true };
   try {
-    const parsed = JSON.parse(raw) as unknown;
-    const arr = Array.isArray(parsed)
-      ? parsed
-      : (parsed as { topics?: unknown } | null)?.topics;
-    if (Array.isArray(arr) && arr.every((s) => typeof s === "string"))
-      return arr as string[];
+    const parsed = JSON.parse(raw) as Partial<TopicCacheEnvelope>;
+    if (
+      parsed.version !== TOPIC_CACHE_VERSION ||
+      parsed.signature !== signature ||
+      typeof parsed.generatedAt !== "number" ||
+      !Array.isArray(parsed.topics) ||
+      !parsed.topics.every((topic) => typeof topic === "string")
+    ) {
+      return { topics: [], stale: true };
+    }
+    return {
+      topics: parsed.topics,
+      stale: now - parsed.generatedAt >= TOPIC_CACHE_TTL_MS,
+    };
   } catch {
     // Corrupt cache entry — treat as a miss.
   }
-  return [];
+  return { topics: [], stale: true };
 }
 
-export async function loadCachedQuickfireTopics(): Promise<string[]> {
-  return loadCachedTopics(QUICKFIRE_TOPICS_CACHE_KEY);
+async function loadCachedTopics(
+  key: string,
+  signature: string,
+  now = Date.now(),
+): Promise<TopicCacheResult> {
+  return decodeTopicCache(await getAppState(key), signature, now);
+}
+
+async function storeCachedTopics(
+  key: string,
+  signature: string,
+  topics: string[],
+): Promise<void> {
+  const envelope: TopicCacheEnvelope = {
+    version: TOPIC_CACHE_VERSION,
+    generatedAt: Date.now(),
+    signature,
+    topics,
+  };
+  await setAppState(key, JSON.stringify(envelope));
+}
+
+export async function loadCachedQuickfireTopics(): Promise<TopicCacheResult> {
+  const context = await recommendationLearningContext();
+  return loadCachedTopics(
+    QUICKFIRE_TOPICS_CACHE_KEY,
+    cacheSignature(context, "quickfire"),
+  );
 }
 
 // Generate umbrella scenarios for the rapid-fire Q&A start page from the learner's records: weak mastery items,
@@ -156,7 +286,6 @@ export async function recommendQuickfireTopics(opts?: {
   avoid?: string[];
   throwOnError?: boolean;
 }): Promise<string[]> {
-  const config = loadConfig();
   const avoid = opts?.avoid ?? [];
   const provider = await getProvider();
   if (!provider) {
@@ -165,30 +294,14 @@ export async function recommendQuickfireTopics(opts?: {
   }
 
   try {
-    const [weakList, profileMd, convs] = await Promise.all([
-      getWeakList(),
-      readProfile(config),
-      listConversations(),
-    ]);
-    const recentTopics = convs
-      .filter(
-        (c) => c.kind === "practice" && c.title !== DEFAULT_CONVERSATION_TITLE,
-      )
-      .slice(0, 8)
-      .map((c) => c.title);
-    const profileSlice = profileSliceForConversation(profileMd);
-    const weakItems = weakList.map((w) => w.label);
+    const context = await recommendationLearningContext();
+    const signature = cacheSignature(context, "quickfire");
 
     let usedFallback = false;
     const topics = await generateQuickfireTopics(
       provider,
       {
-        targetLanguage: config.targetLanguage,
-        nativeLanguage: config.nativeLanguage,
-        level: config.level,
-        profileSlice,
-        weakItems,
-        recentTopics,
+        ...context,
         avoid,
       },
       (info) => {
@@ -198,7 +311,7 @@ export async function recommendQuickfireTopics(opts?: {
     // Cache only a genuine model result — never the hardcoded fallback, so a transient failure retries next time
     // rather than pinning the fallback list.
     if (topics.length > 0 && !usedFallback) {
-      await setAppState(QUICKFIRE_TOPICS_CACHE_KEY, JSON.stringify(topics));
+      await storeCachedTopics(QUICKFIRE_TOPICS_CACHE_KEY, signature, topics);
     }
     return topics;
   } catch (error) {
@@ -207,8 +320,12 @@ export async function recommendQuickfireTopics(opts?: {
   }
 }
 
-export async function loadCachedConversationTopics(): Promise<string[]> {
-  return loadCachedTopics(CONVERSATION_TOPICS_CACHE_KEY);
+export async function loadCachedConversationTopics(): Promise<TopicCacheResult> {
+  const context = await recommendationLearningContext();
+  return loadCachedTopics(
+    CONVERSATION_TOPICS_CACHE_KEY,
+    cacheSignature(context, "conversation"),
+  );
 }
 
 // Per-drill chip cache for drills that customize their recommender via a # Setup section (drills
@@ -217,8 +334,14 @@ const DRILL_TOPICS_CACHE_PREFIX = "drillTopics:";
 
 export async function loadCachedDrillTopics(
   drillId: string,
-): Promise<string[]> {
-  return loadCachedTopics(DRILL_TOPICS_CACHE_PREFIX + drillId);
+  guidance: string,
+): Promise<TopicCacheResult> {
+  const context = await recommendationLearningContext();
+  const drill = { id: drillId, guidance };
+  return loadCachedTopics(
+    DRILL_TOPICS_CACHE_PREFIX + drillId,
+    cacheSignature(context, "drill", drill),
+  );
 }
 
 // Generate conversation topics for the new-chat start page from the learner's profile and recent conversation topics
@@ -232,7 +355,6 @@ export async function recommendConversationTopics(opts?: {
   /** Drill start pages: the drill's # Setup guidance; results cache per drill instead of globally. */
   drill?: { id: string; guidance: string };
 }): Promise<string[]> {
-  const config = loadConfig();
   const avoid = opts?.avoid ?? [];
   const provider = await getProvider();
   if (!provider) {
@@ -241,27 +363,15 @@ export async function recommendConversationTopics(opts?: {
   }
 
   try {
-    const [profileMd, convs] = await Promise.all([
-      readProfile(config),
-      listConversations(),
-    ]);
-    const recentTopics = convs
-      .filter(
-        (c) => c.kind === "practice" && c.title !== DEFAULT_CONVERSATION_TITLE,
-      )
-      .slice(0, 8)
-      .map((c) => c.title);
-    const profileSlice = profileSliceForConversation(profileMd);
+    const context = await recommendationLearningContext();
+    const cacheMode = opts?.drill ? "drill" : "conversation";
+    const signature = cacheSignature(context, cacheMode, opts?.drill);
 
     let usedFallback = false;
     const topics = await generateConversationTopics(
       provider,
       {
-        targetLanguage: config.targetLanguage,
-        nativeLanguage: config.nativeLanguage,
-        level: config.level,
-        profileSlice,
-        recentTopics,
+        ...context,
         avoid,
         drillGuidance: opts?.drill?.guidance,
       },
@@ -270,11 +380,12 @@ export async function recommendConversationTopics(opts?: {
       },
     );
     if (topics.length > 0 && !usedFallback) {
-      await setAppState(
+      await storeCachedTopics(
         opts?.drill
           ? DRILL_TOPICS_CACHE_PREFIX + opts.drill.id
           : CONVERSATION_TOPICS_CACHE_KEY,
-        JSON.stringify(topics),
+        signature,
+        topics,
       );
     }
     return topics;
