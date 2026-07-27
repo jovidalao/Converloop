@@ -1,0 +1,164 @@
+{
+  "data": {
+    "conversations": [
+      {
+        "createdAt": "2026-07-27T23:58:00Z",
+        "id": "7C4E122B-6256-4A59-A110-79D23EF21724",
+        "kind": "practice",
+        "pinned": false,
+        "title": "Coffee order practice",
+        "titleTurnCount": 1,
+        "updatedAt": "2026-07-28T00:02:00Z"
+      }
+    ],
+    "masteryEvents": [
+      {
+        "createdAt": "2026-07-28T00:02:00Z",
+        "id": "2E77A90D-8D9B-45E8-926D-DC4FB213C54A",
+        "key": "grammar:polite_requests",
+        "kind": "introduced",
+        "label": "Polite requests",
+        "source": "tutor",
+        "turnID": "14E6F68B-7478-49DE-A0AB-D8A48653DBAB",
+        "type": "grammar"
+      }
+    ],
+    "masteryItems": [
+      {
+        "errorCount": 0,
+        "id": "8D266E0C-4A42-42F0-A85D-2C1784D56589",
+        "key": "grammar:polite_requests",
+        "label": "Polite requests",
+        "lastSeenAt": "2026-07-28T00:02:00Z",
+        "seenCount": 1,
+        "status": "familiar",
+        "type": "grammar"
+      }
+    ],
+    "profile": {
+      "createdAt": "2026-07-27T23:55:00Z",
+      "id": "learner-profile",
+      "level": "B1",
+      "nativeLanguage": "Simplified Chinese",
+      "profileMarkdown": "# Learner Profile\n\n## Working on\n- Polite requests\n",
+      "targetLanguage": "English",
+      "updatedAt": "2026-07-28T00:02:00Z"
+    },
+    "turns": [
+      {
+        "bilingualCount": 0,
+        "conversationID": "7C4E122B-6256-4A59-A110-79D23EF21724",
+        "createdAt": "2026-07-28T00:01:00Z",
+        "excludeFromContext": false,
+        "explainCount": 0,
+        "id": "14E6F68B-7478-49DE-A0AB-D8A48653DBAB",
+        "origin": "user_authored",
+        "reply": "Of course. What would you like?",
+        "userInput": "Could I have a flat white, please?"
+      }
+    ]
+  },
+  "exportedAt": "2026-07-28T00:05:00Z",
+  "extensions": {
+    "iosBackupV5": {
+      "agentJobs": [],
+      "appConfiguration": {
+        "accentColor": "blue",
+        "autoSpeakReplies": false,
+        "backgroundModel": "gpt-5-mini",
+        "chatModel": "gpt-5-mini",
+        "colorScheme": "system",
+        "contextTokens": 128000,
+        "level": "B1",
+        "llmBaseURL": "https://api.openai.com/v1",
+        "llmProvider": "openai",
+        "nativeLanguage": "Simplified Chinese",
+        "sonioxModel": "stt-rt-preview",
+        "speechInputProvider": "apple",
+        "speechOutputProvider": "apple",
+        "sttBaseURL": "",
+        "sttModel": "",
+        "targetLanguage": "English",
+        "ttsBaseURL": "",
+        "ttsModel": "",
+        "ttsVoice": "",
+        "tutorModel": "gpt-5-mini",
+        "uiLanguage": "auto"
+      },
+      "appStates": [],
+      "communicationSkillEvents": [],
+      "communicationSkills": [],
+      "conversations": [
+        {
+          "createdAt": "2026-07-27T23:58:00Z",
+          "id": "7C4E122B-6256-4A59-A110-79D23EF21724",
+          "kind": "practice",
+          "pinned": false,
+          "title": "Coffee order practice",
+          "titleTurnCount": 1,
+          "updatedAt": "2026-07-28T00:02:00Z"
+        }
+      ],
+      "exportedAt": "2026-07-28T00:05:00Z",
+      "learnerProfiles": [
+        {
+          "createdAt": "2026-07-27T23:55:00Z",
+          "id": "learner-profile",
+          "level": "B1",
+          "nativeLanguage": "Simplified Chinese",
+          "profileMarkdown": "# Learner Profile\n\n## Working on\n- Polite requests\n",
+          "targetLanguage": "English",
+          "updatedAt": "2026-07-28T00:02:00Z"
+        }
+      ],
+      "learningAgents": [],
+      "masteryEvents": [
+        {
+          "createdAt": "2026-07-28T00:02:00Z",
+          "id": "2E77A90D-8D9B-45E8-926D-DC4FB213C54A",
+          "key": "grammar:polite_requests",
+          "kind": "introduced",
+          "label": "Polite requests",
+          "source": "tutor",
+          "turnID": "14E6F68B-7478-49DE-A0AB-D8A48653DBAB",
+          "type": "grammar"
+        }
+      ],
+      "masteryItems": [
+        {
+          "errorCount": 0,
+          "id": "8D266E0C-4A42-42F0-A85D-2C1784D56589",
+          "key": "grammar:polite_requests",
+          "label": "Polite requests",
+          "lastSeenAt": "2026-07-28T00:02:00Z",
+          "seenCount": 1,
+          "status": "familiar",
+          "type": "grammar"
+        }
+      ],
+      "providerSettings": {},
+      "savedPractices": [],
+      "turnAnnotations": [],
+      "turns": [
+        {
+          "bilingualCount": 0,
+          "conversationID": "7C4E122B-6256-4A59-A110-79D23EF21724",
+          "createdAt": "2026-07-28T00:01:00Z",
+          "excludeFromContext": false,
+          "explainCount": 0,
+          "id": "14E6F68B-7478-49DE-A0AB-D8A48653DBAB",
+          "origin": "user_authored",
+          "reply": "Of course. What would you like?",
+          "userInput": "Could I have a flat white, please?"
+        }
+      ],
+      "version": 5
+    }
+  },
+  "kind": "converloop.portable-backup",
+  "source": {
+    "appVersion": "0.1.0",
+    "platform": "ios"
+  },
+  "version": 1
+}
