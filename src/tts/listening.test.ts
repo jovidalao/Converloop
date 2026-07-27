@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 import type { TutorAnalysis } from "../agents/schema";
 import type { ConversationMeta } from "../db/conversations";
 import type { ChatTurn } from "../db/turns";
-import { buildConversationItems } from "./listening";
+import {
+  buildConversationItems,
+  buildListeningQueueItems,
+  type ListeningItem,
+  reconcileListeningQueueIndex,
+} from "./listening";
+import { playbackSentenceKey } from "./playback-sentence-filter";
 
 // Minimal target-language analysis (no expression gap). `natural` defaults to `corrected`.
 function analysis(
@@ -167,5 +173,84 @@ describe("buildConversationItems", () => {
       }),
     ]);
     expect(items.map((i) => i.side)).toEqual(["user", "ai"]);
+  });
+});
+
+describe("buildListeningQueueItems", () => {
+  const options = {
+    targetLanguage: "English",
+    nativeLanguage: "Chinese",
+    purpose: "listening" as const,
+  };
+
+  it("splits source replies, filters unsuitable lines, and keeps stable source indices", () => {
+    const source = buildConversationItems(plain, [
+      turn({
+        id: "t1",
+        partnerText:
+          "Correction: I went home. We can meet after lunch. See you tomorrow morning!",
+      }),
+    ]);
+    const queue = buildListeningQueueItems(source, options);
+    expect(queue.map((item) => item.text)).toEqual([
+      "We can meet after lunch.",
+      "See you tomorrow morning!",
+    ]);
+    expect(queue.map((item) => item.id)).toEqual([
+      `t1:ai#sentence:0:${playbackSentenceKey("We can meet after lunch.")}`,
+      `t1:ai#sentence:1:${playbackSentenceKey("See you tomorrow morning!")}`,
+    ]);
+  });
+
+  it("uses the same content exclusion key for every source occurrence", () => {
+    const sentence = "Please bring your notes tomorrow.";
+    const source = buildConversationItems(plain, [
+      turn({ id: "t1", partnerText: sentence }),
+      turn({ id: "t2", partnerText: sentence }),
+    ]);
+    expect(
+      buildListeningQueueItems(source, {
+        ...options,
+        excludedKeys: new Set([playbackSentenceKey(sentence)]),
+      }),
+    ).toEqual([]);
+  });
+
+  it("drops a source-level native prompt when filtering removed part of the source", () => {
+    const source: ListeningItem[] = [
+      {
+        id: "turn:ai",
+        conversationId: "conversation",
+        turnId: "turn",
+        side: "ai",
+        text: "Note. We can meet after lunch.",
+        nativePrompt: "整段来源翻译",
+      },
+    ];
+    const queue = buildListeningQueueItems(source, options);
+    expect(queue).toHaveLength(1);
+    expect(queue[0]?.text).toBe("We can meet after lunch.");
+    expect(queue[0]?.nativePrompt).toBeUndefined();
+    expect(queue[0]?.id).not.toBe(source[0]?.id);
+  });
+});
+
+describe("reconcileListeningQueueIndex", () => {
+  const ids = (...values: string[]) => values.map((id) => ({ id }));
+
+  it("keeps the same active id when a preceding queue row is removed", () => {
+    expect(
+      reconcileListeningQueueIndex(ids("a", "b", "c"), ids("b", "c"), 1),
+    ).toEqual({ index: 0, activeRemoved: false });
+  });
+
+  it("selects the nearest valid row and flags when the active row was removed", () => {
+    expect(
+      reconcileListeningQueueIndex(ids("a", "b", "c"), ids("a", "c"), 1),
+    ).toEqual({ index: 1, activeRemoved: true });
+    expect(reconcileListeningQueueIndex(ids("a"), [], 0)).toEqual({
+      index: 0,
+      activeRemoved: true,
+    });
   });
 });

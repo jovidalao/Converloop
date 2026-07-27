@@ -10,6 +10,10 @@ import {
   type PersonaSpeechProfile,
   resolvePersonaSpeechOptions,
 } from "./persona";
+import {
+  filterPlaybackSentences,
+  type PlaybackSentenceFilterOptions,
+} from "./playback-sentence-filter";
 
 export type ListeningSide = "user" | "ai";
 
@@ -23,6 +27,8 @@ export interface ListeningItem {
   turnId: string;
   side: ListeningSide;
   text: string;
+  /** Stable content key on filtered queue items; absent on raw source lines. */
+  sentenceKey?: string;
   /** Native-language meaning of `text`, when already known (an expression-gap source). The by-meaning
    *  dictation mode shows it as the prompt; items without one are translated on demand. */
   nativePrompt?: string;
@@ -36,6 +42,55 @@ export interface ListeningPersona extends PersonaSpeechProfile {
   id: string;
   name: string;
   icon: string;
+}
+
+/**
+ * Expand raw conversation lines into the same admitted sentence units used by
+ * Listening and Dictation. Source metadata survives; split ids include the
+ * pre-filter source index so exclusions never renumber later queue entries.
+ */
+export function buildListeningQueueItems(
+  sourceItems: readonly ListeningItem[],
+  options: PlaybackSentenceFilterOptions,
+): ListeningItem[] {
+  return sourceItems.flatMap((item) =>
+    filterPlaybackSentences(item.text, options).map((sentence) => ({
+      ...item,
+      id:
+        sentence.isWholeSource && sentence.text === item.text.trim()
+          ? item.id
+          : `${item.id}#sentence:${sentence.sourceIndex}:${sentence.key}`,
+      text: sentence.text,
+      sentenceKey: sentence.key,
+      // A source-level native prompt cannot safely describe one fragment of a
+      // split reply. Single-sentence formatting cleanup keeps the same meaning.
+      nativePrompt: sentence.isWholeSource ? item.nativePrompt : undefined,
+    })),
+  );
+}
+
+export interface ListeningQueueReconciliation {
+  index: number;
+  activeRemoved: boolean;
+}
+
+/** Pure cursor reconciliation used when a source/filter/exclusion changes the queue. */
+export function reconcileListeningQueueIndex(
+  previousItems: readonly Pick<ListeningItem, "id">[],
+  nextItems: readonly Pick<ListeningItem, "id">[],
+  currentIndex: number,
+): ListeningQueueReconciliation {
+  const previousActive = previousItems[currentIndex];
+  if (previousActive) {
+    const movedTo = nextItems.findIndex(
+      (item) => item.id === previousActive.id,
+    );
+    if (movedTo >= 0) return { index: movedTo, activeRemoved: false };
+  }
+  return {
+    index: Math.max(0, Math.min(currentIndex, nextItems.length - 1)),
+    activeRemoved: !!previousActive,
+  };
 }
 
 export function resolveListeningItemSpeech(

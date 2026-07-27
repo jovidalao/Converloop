@@ -8,6 +8,7 @@ import {
   Settings2Icon,
   SkipBackIcon,
   SkipForwardIcon,
+  XIcon,
 } from "lucide-react";
 import {
   type ReactNode,
@@ -19,6 +20,7 @@ import {
 } from "react";
 import { useTranslation } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { loadConfig } from "../config";
 import type { ConversationMeta } from "../db/conversations";
 import {
   EDGE_VOICES,
@@ -27,7 +29,9 @@ import {
   TTS_CONFIG_CHANGED_EVENT,
 } from "../tts/config";
 import {
+  buildListeningQueueItems,
   type ListeningItem,
+  reconcileListeningQueueIndex,
   resolveListeningItemSpeech,
 } from "../tts/listening";
 import { loadConversationListeningItems } from "../tts/listening-source";
@@ -38,6 +42,12 @@ import {
   seekSpeech,
   stopSpeech,
 } from "../tts/playback";
+import {
+  clearPlaybackSentenceExclusions,
+  excludePlaybackSentence,
+  loadSentenceExclusionKeys,
+  subscribeSentenceExclusions,
+} from "../tts/sentence-exclusions";
 import { speakText } from "../tts/speak";
 import { ConversationPickerPopover } from "./ConversationPicker";
 import { type ProviderKind, ProviderStatus } from "./ProviderStatus";
@@ -172,6 +182,7 @@ function useListeningPlayer(
   const playingRef = useRef(false);
   const pausedRef = useRef(false);
   const itemsRef = useRef(items);
+  const previousItemsRef = useRef(items);
   itemsRef.current = items;
   const waitCancelRef = useRef<(() => void) | null>(null);
   // Resolver that unblocks the run loop's pause gate; set while paused at a non-audio checkpoint.
@@ -385,12 +396,20 @@ function useListeningPlayer(
     jumpTo(i);
   }, [jumpTo, settingsRef]);
 
-  // Playlist shrank past the cursor (deselected a conversation): reset to the top.
+  // Preserve the active sentence by stable id when queue filters or exclusions change.
+  // If that sentence itself disappeared, stop it and keep the nearest valid position.
   useEffect(() => {
-    if (indexRef.current >= items.length) {
+    const previous = previousItemsRef.current;
+    previousItemsRef.current = items;
+    const reconciled = reconcileListeningQueueIndex(
+      previous,
+      items,
+      indexRef.current,
+    );
+    if (reconciled.activeRemoved || reconciled.index !== indexRef.current) {
       stop();
-      indexRef.current = 0;
-      setIndex(0);
+      indexRef.current = reconciled.index;
+      setIndex(reconciled.index);
       setRep(0);
       setProgress(0);
     }
@@ -446,6 +465,8 @@ function SettingsPopover({
   aiVoice,
   setAiVoice,
   voiceOptions,
+  excludedCount,
+  onRestoreExcluded,
 }: {
   repeat: number;
   setRepeat: (n: number) => void;
@@ -458,6 +479,8 @@ function SettingsPopover({
   aiVoice: string;
   setAiVoice: (v: string) => void;
   voiceOptions: { id: string; label: string }[];
+  excludedCount: number;
+  onRestoreExcluded: () => void;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -554,6 +577,19 @@ function SettingsPopover({
             options={voiceOptions}
           />
         </SettingRow>
+        {excludedCount > 0 && (
+          <SettingRow
+            label={t("listening.excludedCount", { n: excludedCount })}
+          >
+            <button
+              type="button"
+              onClick={onRestoreExcluded}
+              className="rounded px-2 py-1 text-ui-caption font-medium text-primary hover:bg-accent"
+            >
+              {t("listening.restoreExcluded")}
+            </button>
+          </SettingRow>
+        )}
       </AnchoredPopover>
     </div>
   );
@@ -581,12 +617,15 @@ export function ListeningView({
   const [userVoice, setUserVoice] = useState(initial.userVoice);
   const [aiVoice, setAiVoice] = useState(initial.aiVoice);
   const [voiceOptions, setVoiceOptions] = useState(currentVoiceOptions);
+  const [excludedKeys, setExcludedKeys] = useState(loadSentenceExclusionKeys);
 
   const [itemsByConv, setItemsByConv] = useState<
     Record<string, ListeningItem[]>
   >({});
   const [loadingIds, setLoadingIds] = useState<Set<string>>(new Set());
   const loadingRef = useRef(new Set<string>());
+
+  useEffect(() => subscribeSentenceExclusions(setExcludedKeys), []);
 
   // Track the active provider's voice list (it changes if TTS settings are edited elsewhere).
   useEffect(() => {
@@ -638,9 +677,30 @@ export function ListeningView({
     }
   }, [selectedIds, conversations, itemsByConv]);
 
+  const languageConfig = loadConfig();
+  const queueItemsByConv = useMemo(
+    () =>
+      Object.fromEntries(
+        Object.entries(itemsByConv).map(([id, sourceItems]) => [
+          id,
+          buildListeningQueueItems(sourceItems, {
+            targetLanguage: languageConfig.targetLanguage,
+            nativeLanguage: languageConfig.nativeLanguage,
+            purpose: "listening",
+            excludedKeys,
+          }),
+        ]),
+      ) as Record<string, ListeningItem[]>,
+    [
+      excludedKeys,
+      itemsByConv,
+      languageConfig.nativeLanguage,
+      languageConfig.targetLanguage,
+    ],
+  );
   const items = useMemo(
-    () => selectedIds.flatMap((id) => itemsByConv[id] ?? []),
-    [selectedIds, itemsByConv],
+    () => selectedIds.flatMap((id) => queueItemsByConv[id] ?? []),
+    [selectedIds, queueItemsByConv],
   );
 
   const settingsRef = useRef({ repeat, rate, gapMs, loop, userVoice, aiVoice });
@@ -703,6 +763,13 @@ export function ListeningView({
         ? t("listening.sideUser")
         : t("listening.sideAi");
   const hasItems = items.length > 0;
+  const showSettings = hasItems || excludedKeys.size > 0;
+  const excludeSentence = useCallback((text: string) => {
+    setExcludedKeys(excludePlaybackSentence(text));
+  }, []);
+  const restoreExcluded = useCallback(() => {
+    setExcludedKeys(clearPlaybackSentenceExclusions());
+  }, []);
 
   // Seek bar. The current line's audio element exists only during the "playing" phase (it survives a
   // mid-line pause, which keeps phase === "playing"), so scrubbing is enabled exactly then. While
@@ -769,13 +836,13 @@ export function ListeningView({
               <ConversationPickerPopover
                 conversations={conversations}
                 selectedIds={selectedIds}
-                itemsByConv={itemsByConv}
+                itemsByConv={queueItemsByConv}
                 loadingIds={loadingIds}
                 onToggle={toggleConv}
                 onSelectAll={selectAll}
                 onClear={() => setSelectedIds([])}
               />
-              {hasItems && (
+              {showSettings && (
                 <SettingsPopover
                   repeat={repeat}
                   setRepeat={setRepeat}
@@ -788,6 +855,8 @@ export function ListeningView({
                   aiVoice={aiVoice}
                   setAiVoice={setAiVoice}
                   voiceOptions={voiceOptions}
+                  excludedCount={excludedKeys.size}
+                  onRestoreExcluded={restoreExcluded}
                 />
               )}
             </div>
@@ -988,42 +1057,55 @@ export function ListeningView({
                 {items.map((it, i) => {
                   const active = i === player.index;
                   return (
-                    <button
+                    <div
                       key={it.id}
-                      type="button"
-                      onClick={() => player.jumpTo(i)}
                       data-active={active}
-                      className="flex w-full items-start gap-2.5 border-b px-3 py-2 text-left text-ui-body last:border-0 hover:bg-accent/60 data-[active=true]:bg-accent"
+                      className="flex w-full items-start border-b text-ui-body last:border-0 hover:bg-accent/60 data-[active=true]:bg-accent"
                     >
-                      <span className="w-6 shrink-0 pt-0.5 text-right tabular-nums text-ui-caption text-ui-muted">
-                        {i + 1}
-                      </span>
-                      <span
-                        className={cn(
-                          "mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-ui-caption font-medium",
-                          it.side === "user"
-                            ? "bg-primary/10 text-primary"
-                            : "bg-accent text-ui-muted",
-                        )}
+                      <button
+                        type="button"
+                        onClick={() => player.jumpTo(i)}
+                        className="flex min-w-0 flex-1 items-start gap-2.5 px-3 py-2 text-left"
                       >
-                        {itemLabel(it)}
-                      </span>
-                      <span
-                        className={cn(
-                          // -mx-2 px-2: same blur-room trick as the main line; the negative margin
-                          // keeps the row layout unchanged while padding pushes the truncate/clip
-                          // box past the glyphs so the blur fades instead of cutting off.
-                          "-mx-2 min-w-0 flex-1 truncate px-2 pt-0.5",
-                          active ? "text-foreground" : "text-ui-muted",
-                          blurLine(i) && "select-none blur-[5px]",
+                        <span className="w-6 shrink-0 pt-0.5 text-right tabular-nums text-ui-caption text-ui-muted">
+                          {i + 1}
+                        </span>
+                        <span
+                          className={cn(
+                            "mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-ui-caption font-medium",
+                            it.side === "user"
+                              ? "bg-primary/10 text-primary"
+                              : "bg-accent text-ui-muted",
+                          )}
+                        >
+                          {itemLabel(it)}
+                        </span>
+                        <span
+                          className={cn(
+                            // -mx-2 px-2: same blur-room trick as the main line; the negative margin
+                            // keeps the row layout unchanged while padding pushes the truncate/clip
+                            // box past the glyphs so the blur fades instead of cutting off.
+                            "-mx-2 min-w-0 flex-1 truncate px-2 pt-0.5",
+                            active ? "text-foreground" : "text-ui-muted",
+                            blurLine(i) && "select-none blur-[5px]",
+                          )}
+                        >
+                          {it.text}
+                        </span>
+                        {active && player.playing && (
+                          <PlayIcon className="mt-1 size-3 shrink-0 text-primary" />
                         )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => excludeSentence(it.text)}
+                        className="m-1.5 inline-flex size-7 shrink-0 items-center justify-center rounded text-ui-muted hover:bg-background hover:text-foreground"
+                        aria-label={t("listening.excludeSentence")}
+                        title={t("listening.excludeSentence")}
                       >
-                        {it.text}
-                      </span>
-                      {active && player.playing && (
-                        <PlayIcon className="mt-1 size-3 shrink-0 text-primary" />
-                      )}
-                    </button>
+                        <XIcon className="size-3.5" />
+                      </button>
+                    </div>
                   );
                 })}
               </div>

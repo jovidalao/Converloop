@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
+import type { ListeningItem } from "../tts/listening";
+import { playbackSentenceKey } from "../tts/playback-sentence-filter";
 import {
+  buildDictationQueueItems,
   segmentDictationSentences,
   toDictationPlainText,
 } from "./dictation-text";
@@ -84,6 +87,54 @@ describe("segmentDictationSentences", () => {
   it("does not split a short sentence that has commas", () => {
     expect(segmentDictationSentences("Yes, of course.")).toEqual([
       "Yes, of course.",
+    ]);
+  });
+
+  it("never drops a short tail when hard-splitting above the 24-word cap", () => {
+    const runOn = Array.from({ length: 25 }, (_, i) => `word${i + 1}`).join(
+      " ",
+    );
+    const out = segmentDictationSentences(runOn);
+    expect(out.length).toBe(2);
+    expect(out.join(" ")).toBe(runOn);
+    expect(out.every((part) => part.split(/\s+/).length <= 24)).toBe(true);
+  });
+});
+
+describe("buildDictationQueueItems", () => {
+  const source: ListeningItem[] = [
+    {
+      id: "turn:ai",
+      conversationId: "conversation",
+      turnId: "turn",
+      side: "ai",
+      text: "We can meet after lunch. Please bring your notes tomorrow.",
+      nativePrompt: "source-level translation",
+    },
+  ];
+
+  it("builds preview/practice from the same filtered queue and drops split prompts", () => {
+    const queue = buildDictationQueueItems(source, {
+      targetLanguage: "English",
+      nativeLanguage: "Chinese",
+    });
+    expect(queue.map((item) => item.text)).toEqual([
+      "We can meet after lunch.",
+      "Please bring your notes tomorrow.",
+    ]);
+    expect(queue.every((item) => item.masteryKey.length > 0)).toBe(true);
+    expect(queue.every((item) => item.nativePrompt === undefined)).toBe(true);
+  });
+
+  it("honors the same shared exclusion as Listening", () => {
+    const excluded = "Please bring your notes tomorrow.";
+    const queue = buildDictationQueueItems(source, {
+      targetLanguage: "English",
+      nativeLanguage: "Chinese",
+      excludedKeys: new Set([playbackSentenceKey(excluded)]),
+    });
+    expect(queue.map((item) => item.text)).toEqual([
+      "We can meet after lunch.",
     ]);
   });
 });

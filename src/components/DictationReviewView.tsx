@@ -11,6 +11,7 @@ import {
   SkipBackIcon,
   SkipForwardIcon,
   Volume2Icon,
+  XIcon,
 } from "lucide-react";
 import {
   type ReactNode,
@@ -47,6 +48,12 @@ import {
   setSpeechRate,
   stopSpeech,
 } from "../tts/playback";
+import {
+  clearPlaybackSentenceExclusions,
+  excludePlaybackSentence,
+  loadSentenceExclusionKeys,
+  subscribeSentenceExclusions,
+} from "../tts/sentence-exclusions";
 import { speakText } from "../tts/speak";
 import { ConversationPickerPopover } from "./ConversationPicker";
 import { useConfirm } from "./confirm";
@@ -55,7 +62,6 @@ import {
   createEmptyDictationProgress,
   DICTATION_PROGRESS_KEY,
   type DictationPromptMode,
-  dictationMasteryKey,
   findNextUnmasteredItem,
   getDictationCursor,
   isDictationMastered,
@@ -66,8 +72,8 @@ import {
   setDictationCursor,
 } from "./dictation-progress";
 import {
-  segmentDictationSentences,
-  toDictationPlainText,
+  buildDictationQueueItems,
+  type DictationQueueItem,
 } from "./dictation-text";
 import {
   NO_PROVIDER,
@@ -335,6 +341,10 @@ function SettingsPopover({
   setAutoplay,
   revealShape,
   setRevealShape,
+  queueItems,
+  onExcludeSentence,
+  excludedCount,
+  onRestoreExcluded,
 }: {
   mode: DictationPromptMode;
   includeAi: boolean;
@@ -345,6 +355,10 @@ function SettingsPopover({
   setAutoplay: (v: boolean) => void;
   revealShape: boolean;
   setRevealShape: (v: boolean) => void;
+  queueItems: readonly DictationQueueItem[];
+  onExcludeSentence: (text: string) => void;
+  excludedCount: number;
+  onRestoreExcluded: () => void;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -368,7 +382,7 @@ function SettingsPopover({
         open={open}
         anchorRef={triggerRef}
         onClose={() => setOpen(false)}
-        width={256}
+        width={360}
         className="overflow-y-auto rounded-lg border bg-popover px-3 text-popover-foreground shadow-minimal"
       >
         <div className="border-b py-2 text-ui-caption font-medium text-ui-muted">
@@ -388,6 +402,59 @@ function SettingsPopover({
         <SettingRow label={t("dictationReview.revealShape")}>
           <Switch checked={revealShape} onCheckedChange={setRevealShape} />
         </SettingRow>
+        {excludedCount > 0 && (
+          <SettingRow
+            label={t("listening.excludedCount", { n: excludedCount })}
+          >
+            <button
+              type="button"
+              onClick={onRestoreExcluded}
+              className="rounded px-2 py-1 text-ui-caption font-medium text-primary hover:bg-accent"
+            >
+              {t("listening.restoreExcluded")}
+            </button>
+          </SettingRow>
+        )}
+        <div className="py-2">
+          <div className="mb-1.5 flex items-center justify-between gap-3 text-ui-caption font-medium text-ui-muted">
+            <span>{t("dictationReview.queuePreview")}</span>
+            <span className="tabular-nums">{queueItems.length}</span>
+          </div>
+          <div className="max-h-56 overflow-y-auto rounded-md border">
+            {queueItems.slice(0, 100).map((item, index) => (
+              <div
+                key={item.id}
+                className="flex items-start gap-2 border-b px-2 py-1.5 text-ui-caption last:border-0"
+              >
+                <span className="w-5 shrink-0 text-right tabular-nums text-ui-muted">
+                  {index + 1}
+                </span>
+                <span className="min-w-0 flex-1 line-clamp-2 text-foreground">
+                  {item.text}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onExcludeSentence(item.text)}
+                  className="inline-flex size-6 shrink-0 items-center justify-center rounded text-ui-muted hover:bg-accent hover:text-foreground"
+                  aria-label={t("listening.excludeSentence")}
+                  title={t("listening.excludeSentence")}
+                >
+                  <XIcon className="size-3.5" />
+                </button>
+              </div>
+            ))}
+            {queueItems.length === 0 && (
+              <p className="m-0 px-2 py-3 text-center text-ui-caption text-ui-muted">
+                {t("dictationReview.noItems")}
+              </p>
+            )}
+          </div>
+          {queueItems.length > 100 && (
+            <p className="m-0 mt-1 text-center text-ui-caption text-ui-muted">
+              {t("dictationReview.queueMore", { n: queueItems.length - 100 })}
+            </p>
+          )}
+        </div>
       </AnchoredPopover>
     </div>
   );
@@ -415,6 +482,7 @@ export function DictationReviewView({
   const [includeUser, setIncludeUser] = useState(initial.includeUser);
   const [autoplay, setAutoplay] = useState(initial.autoplay);
   const [revealShape, setRevealShape] = useState(initial.revealShape);
+  const [excludedKeys, setExcludedKeys] = useState(loadSentenceExclusionKeys);
   // By-meaning mode needs an LLM to translate lines on demand; null while we detect a provider.
   const [llmAvailable, setLlmAvailable] = useState<boolean | null>(null);
 
@@ -439,6 +507,8 @@ export function DictationReviewView({
   const [promptError, setPromptError] = useState<string | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const nextRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => subscribeSentenceExclusions(setExcludedKeys), []);
 
   const {
     play,
@@ -569,32 +639,47 @@ export function DictationReviewView({
     [includeAi, includeUser],
   );
 
-  // The source queue: selected conversations' lines, filtered to the enabled types, in order. Each line
-  // carries a content-based masteryKey so the same sentence (across conversations or a regenerate) is one
-  // unit and duplicates never re-drill.
+  const languageConfig = loadConfig();
+  const queueItemsByConv = useMemo(
+    () =>
+      Object.fromEntries(
+        Object.entries(itemsByConv).map(([id, sourceItems]) => [
+          id,
+          buildDictationQueueItems(sourceItems, {
+            targetLanguage: languageConfig.targetLanguage,
+            nativeLanguage: languageConfig.nativeLanguage,
+            excludedKeys,
+          }),
+        ]),
+      ) as Record<string, DictationQueueItem[]>,
+    [
+      excludedKeys,
+      itemsByConv,
+      languageConfig.nativeLanguage,
+      languageConfig.targetLanguage,
+    ],
+  );
+
+  // The source queue: the same admitted sentence units as Listening, with the
+  // dictation-only word cap and content mastery key layered on top.
   const items = useMemo(
     () =>
       selectedIds
-        .flatMap((id) => itemsByConv[id] ?? [])
-        .filter((it) => includes(it.side))
-        .flatMap((item) => {
-          const plain = toDictationPlainText(item.text);
-          // Split long, multi-sentence lines into per-sentence (and per-clause) items — for AI replies
-          // and the learner's own lines alike, since either can be long.
-          const segments = segmentDictationSentences(plain);
-          const split = segments.length > 1;
-          return segments.map((text, i) => ({
-            ...item,
-            id: split ? `${item.id}#${i}` : item.id,
-            masteryKey: dictationMasteryKey(text),
-            // A split line's stored native prompt covers the whole line, not each piece — drop it so
-            // by-meaning mode translates each piece on demand instead of showing the wrong prompt.
-            nativePrompt: split ? undefined : item.nativePrompt,
-          }));
-        })
-        .filter((item) => item.masteryKey.length > 0),
-    [selectedIds, itemsByConv, includes],
+        .flatMap((id) => queueItemsByConv[id] ?? [])
+        .filter((item) => includes(item.side)),
+    [selectedIds, queueItemsByConv, includes],
   );
+
+  const excludeSentence = useCallback(
+    (text: string) => {
+      stop();
+      setExcludedKeys(excludePlaybackSentence(text));
+    },
+    [stop],
+  );
+  const restoreExcluded = useCallback(() => {
+    setExcludedKeys(clearPlaybackSentenceExclusions());
+  }, []);
 
   const selectedKey = useMemo(() => selectionKey(selectedIds), [selectedIds]);
   const cursorScope = `${selectedKey}:${mode}`;
@@ -605,6 +690,12 @@ export function DictationReviewView({
     : undefined;
   const answered = result !== null;
   const cursorScopeRef = useRef<string | null>(null);
+
+  // A shared exclusion or content filter can remove the active row outside this
+  // view. Stop its audio immediately even when autoplay is disabled.
+  useEffect(() => {
+    if (currentId && !current) stop();
+  }, [current, currentId, stop]);
 
   // Restore the saved line once the complete selected queue has loaded. A changed conversation
   // selection or prompt mode gets its own cursor; mastered lines are never restored in that mode.
@@ -689,7 +780,7 @@ export function DictationReviewView({
       const item = items[(start + step) % items.length];
       if (
         item.nativePrompt ||
-        isDictationMastered(progress, item.id, "meaning")
+        isDictationMastered(progress, item.masteryKey, "meaning")
       )
         continue;
       sentences.push(item.text);
@@ -1033,7 +1124,7 @@ export function DictationReviewView({
               <ConversationPickerPopover
                 conversations={conversations}
                 selectedIds={selectedIds}
-                itemsByConv={itemsByConv}
+                itemsByConv={queueItemsByConv}
                 loadingIds={loadingIds}
                 onToggle={toggleConv}
                 onSelectAll={pickConversations}
@@ -1049,6 +1140,10 @@ export function DictationReviewView({
                 setAutoplay={setAutoplay}
                 revealShape={revealShape}
                 setRevealShape={setRevealShape}
+                queueItems={items}
+                onExcludeSentence={excludeSentence}
+                excludedCount={excludedKeys.size}
+                onRestoreExcluded={restoreExcluded}
               />
             </div>
           </div>
@@ -1384,6 +1479,17 @@ export function DictationReviewView({
                   <span className="shrink-0 text-ui-caption tabular-nums text-ui-muted">
                     {masteredCount} / {items.length}
                   </span>
+                )}
+                {current && (
+                  <button
+                    type="button"
+                    onClick={() => excludeSentence(current.text)}
+                    className="inline-flex size-9 items-center justify-center rounded-md text-ui-muted transition-colors hover:bg-accent hover:text-foreground"
+                    aria-label={t("listening.excludeSentence")}
+                    title={t("listening.excludeSentence")}
+                  >
+                    <XIcon className="size-4" />
+                  </button>
                 )}
                 {!answered && (
                   <button
