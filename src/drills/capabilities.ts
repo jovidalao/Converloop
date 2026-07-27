@@ -81,6 +81,15 @@ export const DRILL_CAPABILITIES: DrillCapability[] = [
 - \`listening-words\`: the app appends the learner's tracked listening-weak words with instructions to re-expose one per sentence (dictation-style drills).`,
   },
   {
+    key: "speech",
+    frontmatterKeys: ["autoSpeak", "speakTarget"],
+    bodySections: [],
+    core: true,
+    doc: `Training speech is code-owned rather than inferred from prompt prose:
+- \`autoSpeak\`: \`inherit\` (default) | \`always\` | \`never\`. Use \`never\` when replies mix native-language feedback with a target-language task; use \`always\` only when listening is the exercise.
+- \`speakTarget\`: \`full\` (default) | \`last-line\`. Use \`last-line\` when the target-language sentence is deliberately the final non-empty line of a teaching reply.`,
+  },
+  {
     key: "locales",
     frontmatterKeys: ["locales"],
     bodySections: [],

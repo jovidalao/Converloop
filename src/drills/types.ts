@@ -19,6 +19,12 @@ export type DrillMastery = "production" | "review" | "listening" | "none";
 /** Per-turn data the app feeds into the drill instructions. */
 export type DrillFeed = "none" | "listening-words";
 
+/** Whether this training reads completed assistant replies aloud. */
+export type DrillAutoSpeak = "inherit" | "always" | "never";
+
+/** Which part of a mixed teaching reply is eligible for automatic speech. */
+export type DrillSpeakTarget = "full" | "last-line";
+
 export interface DrillLocaleOverride {
   name?: string;
   description?: string;
@@ -45,6 +51,8 @@ export interface DrillDefinition {
   mastery: DrillMastery;
   hints: "on" | "off";
   feed: DrillFeed;
+  autoSpeak: DrillAutoSpeak;
+  speakTarget: DrillSpeakTarget;
   /** Longer start-page description (defaults to `description`). */
   intro?: string;
   /** # Task — per-turn instruction block injected into the conversation agent. */

@@ -14,6 +14,7 @@ setup: topic
 grading: tutor
 mastery: production
 hints: off
+autoSpeak: never
 ---
 
 # Task

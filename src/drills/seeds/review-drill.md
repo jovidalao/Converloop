@@ -14,6 +14,7 @@ setup: review-items
 grading: tutor
 mastery: review
 hints: off
+autoSpeak: never
 ---
 
 # Task

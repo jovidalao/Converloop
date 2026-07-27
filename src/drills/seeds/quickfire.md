@@ -13,7 +13,7 @@ interaction: chat
 setup: topic
 grading: tutor
 mastery: production
-hints: off
+hints: on
 ---
 
 # Task

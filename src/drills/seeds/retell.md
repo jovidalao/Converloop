@@ -14,6 +14,8 @@ setup: topic
 grading: tutor
 mastery: listening
 hints: off
+autoSpeak: always
+speakTarget: last-line
 ---
 
 # Task

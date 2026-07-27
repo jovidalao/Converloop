@@ -51,6 +51,8 @@ const Frontmatter = z
       .default("production"),
     hints: z.enum(["on", "off"]).default("off"),
     feed: z.enum(["none", "listening-words"]).default("none"),
+    autoSpeak: z.enum(["inherit", "always", "never"]).default("inherit"),
+    speakTarget: z.enum(["full", "last-line"]).default("full"),
     observer: z
       .object({
         scopes: z.array(z.string()).default([]),
@@ -222,6 +224,11 @@ export function parseDrillDocument(md: string): DrillParseResult {
       'mastery: "listening" is meant for say-hidden (dictation-style) drills; other interactions produce no listening evidence.',
     );
   }
+  if (fm.data.speakTarget === "last-line" && fm.data.autoSpeak === "never") {
+    warnings.push(
+      'speakTarget: "last-line" has no effect while autoSpeak is "never".',
+    );
+  }
   if (fm.data.setup === "review-items" && !task.includes("{{items}}")) {
     warnings.push(
       'setup: "review-items" selected but the # Task section never uses {{items}} — the selected review items would not reach the agent.',
@@ -261,6 +268,8 @@ export function parseDrillDocument(md: string): DrillParseResult {
     mastery: fm.data.mastery,
     hints: fm.data.hints,
     feed: fm.data.feed,
+    autoSpeak: fm.data.autoSpeak,
+    speakTarget: fm.data.speakTarget,
     intro: fm.data.intro?.trim() || undefined,
     task,
     opening,

@@ -63,6 +63,8 @@ Start now.
     expect(result.def.mastery).toBe("production");
     expect(result.def.hints).toBe("off");
     expect(result.def.feed).toBe("none");
+    expect(result.def.autoSpeak).toBe("inherit");
+    expect(result.def.speakTarget).toBe("full");
   });
 
   it("rejects a missing # Task section", () => {
@@ -172,6 +174,33 @@ describe("built-in drill seeds", () => {
       expect(zh.description, seed.id).not.toBe(parsed.def.description);
       expect(zh.intro, seed.id).not.toBe(parsed.def.intro);
     }
+  });
+
+  it("encodes the shared speech and hint behavior for every built-in", () => {
+    const byId = new Map(
+      BUILTIN_DRILL_SEEDS.map((seed) => {
+        const parsed = parseDrillDocument(seed.sourceMd);
+        if (!parsed.ok) throw new Error(`${seed.id} must parse`);
+        return [seed.id, parsed.def] as const;
+      }),
+    );
+    expect(byId.get("builtin:training:dictation")).toMatchObject({
+      autoSpeak: "always",
+      speakTarget: "last-line",
+    });
+    expect(byId.get("builtin:training:retell")).toMatchObject({
+      autoSpeak: "always",
+      speakTarget: "last-line",
+    });
+    for (const id of [
+      "builtin:training:weak-items",
+      "builtin:training:translation",
+      "builtin:training:paraphrase",
+    ]) {
+      expect(byId.get(id)?.autoSpeak, id).toBe("never");
+    }
+    expect(byId.get("builtin:training:scenario")?.hints).toBe("on");
+    expect(byId.get("builtin:training:debate")?.hints).toBe("on");
   });
 });
 

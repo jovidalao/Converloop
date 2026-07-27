@@ -15,6 +15,8 @@ grading: standard-answer
 mastery: listening
 hints: off
 feed: listening-words
+autoSpeak: always
+speakTarget: last-line
 ---
 
 # Task
