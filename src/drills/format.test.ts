@@ -285,7 +285,7 @@ describe("custom say drills (render pipeline)", () => {
     );
   });
 
-  it("substitutes language template variables", async () => {
+  it("turns language placeholders into references and keeps values in runtime data", async () => {
     const { renderDrillInstructions } = await import("./render");
     const parsed = parseDrillDocument(VALID_DOC);
     if (!parsed.ok) throw new Error("doc should parse");
@@ -294,9 +294,12 @@ describe("custom say drills (render pipeline)", () => {
       { setup: "x" },
       { nativeLanguage: "Chinese", targetLanguage: "English", level: "B1" },
     );
-    expect(block).toContain("ONE Chinese sentence");
-    expect(block).toContain("into English");
-    expect(block).toContain("calibrated to B1");
+    expect(block).toContain("ONE training_data.languages.native sentence");
+    expect(block).toContain("into training_data.languages.target");
+    expect(block).toContain("calibrated to training_data.level");
+    expect(block).toContain('"native": "Chinese"');
+    expect(block).toContain('"target": "English"');
+    expect(block).toContain('"level": "B1"');
   });
 });
 
