@@ -50,7 +50,7 @@ export interface ProviderSelection {
   model: string;
 }
 
-// Non-secret config is stored in localStorage; API keys go into a device-bound encrypted file (see keychain.ts → Rust secrets.rs).
+// Non-secret config is stored in localStorage; credentials go into the OS secure vault (see keychain.ts → Rust secrets.rs).
 const AppConfigSchema = z.object({
   providerType: z.enum(PROVIDER_TYPES),
   /** Per-provider baseUrl/model/context settings, persisted separately per provider. */

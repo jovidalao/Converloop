@@ -183,7 +183,7 @@ Persona、participant、关系记忆和已移除的 message 结构只作为旧�
 
 ### 凭据与网络
 
-凭据应使用操作系统安全存储：macOS Keychain、Windows Credential Manager，以及未来 Linux 版本的 Secret Service。迁移完成前，产品文案必须准确说明实际保护级别，不能把应用管理的混淆级存储称为操作系统安全存储。
+凭据使用操作系统安全存储：macOS Keychain、Windows Credential Manager、Linux Secret Service。旧版 `secrets.json` 只作为一次性迁移输入：成功写入系统凭据库后才删除，之后不再回退写入文件。
 
 学习记录默认保存在本机。只有完成用户请求所需的内容会发送给用户选择的模型、转写或语音 provider。不能宣称“所有内容绝不离开设备”，也不能在没有完整数据库加密时宣称本地数据库已加密。
 

@@ -165,14 +165,14 @@ shows how a conversation becomes future practice.
 
 - English and Chinese UI, onboarding, themes, accent colors, command palette, editable shortcuts, and update checks.
 - Readable JSON backup and restore for conversations, learning-only data, profile, and non-secret settings; retired personal and relationship memories are never exported or restored.
-- App-managed, device-bound encrypted secret storage; API keys and OAuth tokens are excluded from backups.
+- Operating-system secure credential storage; API keys and OAuth tokens are excluded from backups.
 
 </details>
 
 ## Local-first by design
 
 - **Your learning history stays inspectable.** Conversations, mastery evidence, profiles, and non-secret settings are stored on your device and can be backed up as readable JSON.
-- **Secrets are separate.** API keys and OAuth tokens use app-managed, device-bound encrypted storage and never enter backups.
+- **Secrets are separate.** API keys and OAuth tokens use the operating system's secure credential vault and never enter backups.
 - **You choose the intelligence.** Bring your own provider or compatible endpoint instead of being locked to a hosted model selected by the app.
 - **Network use is explicit.** Content needed for a request is sent to the model, speech, or voice provider you configure; local providers can keep supported speech workflows on-device.
 

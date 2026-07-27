@@ -901,7 +901,7 @@ export const en = {
       apiKeyStateSaved: "(saved · leave blank to keep)",
       apiKeyStateUnset: "(not set)",
       keyStorageNote:
-        "Stored in a device-bound encrypted file (no master password — protects against casual reads, not someone with full disk access). Never sent anywhere except the provider.",
+        "Stored in your operating system's secure credential vault and never included in backups. Sent only to the provider you configure.",
       saveKey: "Save key",
       clear: "Clear",
       clearKeyConfirmTitle: "Clear {provider} API key?",

@@ -852,7 +852,7 @@ export const zh: Messages = {
       apiKeyStateSaved: "(已保存 · 留空不改)",
       apiKeyStateUnset: "(未设置)",
       keyStorageNote:
-        "保存在设备绑定的本地加密文件中(无主密码——能挡随手翻看,挡不住能读整块磁盘的人)。除了发给所选 provider,不会发往任何其他地方。",
+        "保存在操作系统安全凭据库中，不进入备份；只会发送给你配置的 provider。",
       saveKey: "保存 key",
       clear: "清除",
       clearKeyConfirmTitle: "清除 {provider} API key？",

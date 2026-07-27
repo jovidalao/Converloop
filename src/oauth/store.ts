@@ -1,5 +1,5 @@
 // Local storage for subscription login (OAuth) tokens. Tokens {access,refresh,expires} are serialized to JSON
-// and stored through the same device-bound encrypted channel as API keys (keychain → Rust secrets.rs); the account key is
+// and stored through the same OS secure credential channel as API keys (keychain → Rust secrets.rs); the account key is
 // provided by config.oauthAccount(type). This module does not depend on config (to avoid circular imports) — it accesses by raw account string.
 
 import { deleteSecret, getSecret, setSecret } from "../keychain";

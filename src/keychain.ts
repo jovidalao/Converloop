@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 
-// Keychain wrapper (Rust side src/secrets.rs: device-bound encrypted file). Secrets never go into localStorage.
+// OS secure credential vault wrapper (Rust side src/secrets.rs). Secrets never go into localStorage or backups.
 export const getSecret = (account: string) =>
   invoke<string | null>("get_secret", { account });
 

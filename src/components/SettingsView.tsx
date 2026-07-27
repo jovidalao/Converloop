@@ -844,7 +844,7 @@ function SttSettings({ targetLanguage }: { targetLanguage: string }) {
 // Learning-data backup: export everything (SQLite + profile MD + settings) to a
 // single JSON file in Downloads; import fully replaces current data (confirmed,
 // then the app reloads so every module re-reads the restored state). Keys are
-// excluded — they are device-bound encrypted and never leave the machine.
+// excluded — they remain in the operating system's secure credential vault.
 function BackupSection() {
   const { t, locale } = useTranslation();
   const confirm = useConfirm();
