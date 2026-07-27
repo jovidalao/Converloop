@@ -22,13 +22,16 @@ import {
 } from "../db/mastery";
 import type { EvidenceContextInput } from "../db/mastery-logic";
 import { getProficiencySnapshot } from "../db/proficiency";
+import type { TurnOrigin } from "../db/schema";
 import {
+  effectiveTurnOrigin,
   formatTurns,
   getTurn,
   getTurnsAfterId,
   persistTurn,
   toHistoryTurns,
   updateTurnReply,
+  visibleTurnInput,
 } from "../db/turns";
 import { renderDrillInstructions, renderDrillOpening } from "../drills/render";
 import { staticT } from "../i18n";
@@ -147,6 +150,7 @@ async function runStandaloneSideQuestion(
   try {
     await persistTurn(conversationId, userInput, reply, null, id, {
       excludeFromContext: true,
+      origin: "user_authored",
     });
   } catch (e) {
     rejectPersisted(e); // persistence failed → observers abandon bookkeeping instead of awaiting forever
@@ -166,6 +170,11 @@ export async function runTurn(
   turnId?: string,
   opts: {
     offRecord?: boolean;
+    /** Stable source. runTurn accepts learner input and prompt commands; app kickoffs use the dedicated start functions below. */
+    origin?: Extract<TurnOrigin, "user_authored" | "prompt_command">;
+    /** One-turn-only prompt-command instruction, separated from the visible user command. */
+    internalInstruction?: string;
+    /** Legacy/UI compatibility copy of the visible prompt command. */
     displayText?: string;
     signal?: AbortSignal;
     /** Dictation: replays of the previous sentence before this answer (slow replays included). */
@@ -186,23 +195,54 @@ export async function runTurn(
 ): Promise<TurnResult> {
   // Off-record turn (/btw "by the way"): standalone helper answer, no correction, not counted in future context, no compression.
   const offRecord = opts.offRecord ?? false;
-  // Prompt-macro turn (/topic, /learn, /surprise): userInput is the expanded English prompt — fed to the agent as an
-  // APP INSTRUCTION and kept in context, but not graded. The bubble shows opts.displayText (the verbatim command).
-  const isPromptMacro = opts.displayText !== undefined;
+  const origin =
+    opts.origin ?? (opts.displayText ? "prompt_command" : "user_authored");
+  const isPromptMacro = origin === "prompt_command";
+  // Pre-v59 callers passed expanded prose as userInput plus displayText. Keep
+  // that API shape safe while new callers pass visible input + an explicit
+  // internalInstruction.
+  const visibleUserInput =
+    isPromptMacro && !opts.internalInstruction && opts.displayText
+      ? opts.displayText
+      : userInput;
+  const internalInstruction = isPromptMacro
+    ? opts.internalInstruction?.trim() ||
+      (opts.displayText ? userInput.trim() : "")
+    : undefined;
+  if (isPromptMacro && !internalInstruction) {
+    throw new Error("Prompt commands require an internal instruction");
+  }
   const conversation = await getConversation(conversationId);
   if (offRecord) {
-    return runStandaloneSideQuestion(userInput, conversationId, cb, turnId);
+    if (isPromptMacro) {
+      throw new Error("Prompt commands cannot be sent as off-record questions");
+    }
+    return runStandaloneSideQuestion(
+      visibleUserInput,
+      conversationId,
+      cb,
+      turnId,
+    );
   }
   if (conversation?.kind === "learning_agent") {
+    if (isPromptMacro) {
+      throw new Error("Prompt commands are unavailable during focused lessons");
+    }
     return runLearningTurn(
-      userInput,
+      visibleUserInput,
       conversationId,
       cb,
       false,
       turnId,
       offRecord,
-      opts.displayText,
     );
+  }
+
+  const agentModifiers = parseAgentModifiers(
+    conversation?.agentModifiersJson ?? null,
+  );
+  if (isPromptMacro && (agentModifiers.drill || agentModifiers.masteryLesson)) {
+    throw new Error("Prompt commands are unavailable during scripted training");
   }
 
   const provider = await getProvider(
@@ -231,9 +271,6 @@ export async function runTurn(
     ? getMasteryKeyHints()
     : Promise.resolve([]);
   // Session-level modifiers (difficulty/role/next-day from branching); normal conversations get an empty object, which the reply agent naturally ignores.
-  const agentModifiers = parseAgentModifiers(
-    conversation?.agentModifiersJson ?? null,
-  );
   const summaryData = await summaryPromise;
   const verbatimTurnsPromise = getTurnsAfterId(
     conversationId,
@@ -295,7 +332,7 @@ export async function runTurn(
   ]).then(([weakListRaw, keyHints]) => {
     const weakList = rankMasteryItemsForInput(
       weakListRaw,
-      userInput,
+      visibleUserInput,
       tutorHistory,
     );
     // Drills with snapshotted target items (setup: review-items): the items go to the FRONT of the tutor's weak list,
@@ -360,10 +397,10 @@ export async function runTurn(
     provider,
     conversationId,
     turnId: id,
-    userInput,
-    // Prompt macros steer the reply via the APP INSTRUCTION path (same as derived openings), so the agent treats the
-    // expanded prompt as a directive rather than learner speech; userInput is still persisted for future context.
-    openingInstruction: isPromptMacro ? userInput : undefined,
+    userInput: visibleUserInput,
+    // Prompt macros steer only this reply via the APP INSTRUCTION path. Later
+    // history sees visibleUserInput and never the stored internal instruction.
+    openingInstruction: internalInstruction,
     langs,
     profileSlice,
     conversationPreferences,
@@ -414,12 +451,12 @@ export async function runTurn(
   ]);
   ctx.comfortableItems = rankMasteryItemsForInput(
     comfortableItemsRaw,
-    userInput,
+    visibleUserInput,
     history,
   );
   ctx.reviewItems = rankMasteryItemsForInput(
     reviewItemsRaw,
-    userInput,
+    visibleUserInput,
     history,
   );
   ctx.proficiency = proficiency;
@@ -445,9 +482,11 @@ export async function runTurn(
   const { visible: reply, hint: trailerHint } = splitReplyTrailer(rawReply);
 
   try {
-    await persistTurn(conversationId, userInput, reply, null, id, {
+    await persistTurn(conversationId, visibleUserInput, reply, null, id, {
       excludeFromContext: offRecord,
       displayText: opts.displayText,
+      origin,
+      internalInstruction,
     });
   } catch (e) {
     rejectPersisted(e); // persistence failed → observers abandon bookkeeping instead of awaiting forever
@@ -504,7 +543,7 @@ export async function retryTurnAnalysis(
   }
   if (
     target.excludeFromContext === 1 ||
-    target.displayText ||
+    effectiveTurnOrigin(target) !== "user_authored" ||
     !target.userInput.trim()
   ) {
     cb.onAnalysis(null);
@@ -634,6 +673,7 @@ export async function startLearningSession(
 async function openConversationWithInstruction(
   conversationId: string,
   openingInstruction: string,
+  origin: Extract<TurnOrigin, "training_kickoff" | "system_action">,
   cb: TurnCallbacks,
   turnId?: string,
 ): Promise<TurnResult> {
@@ -724,7 +764,10 @@ async function openConversationWithInstruction(
   };
 
   const reply = await dispatchReply(ctx, cb.onReplyDelta);
-  await persistTurn(conversationId, "", reply, null, id);
+  await persistTurn(conversationId, "", reply, null, id, {
+    origin,
+    internalInstruction: openingInstruction,
+  });
   cb.onReplyComplete?.(reply);
   cb.onAnalysis(null);
 
@@ -758,6 +801,7 @@ export async function startDerivedConversation(
   return openConversationWithInstruction(
     conversationId,
     openingInstruction,
+    "system_action",
     cb,
     turnId,
   );
@@ -783,7 +827,13 @@ export async function startDrillSession(
     drill.params,
     drillLangExtras(loadConfig()),
   );
-  return openConversationWithInstruction(conversationId, opening, cb, turnId);
+  return openConversationWithInstruction(
+    conversationId,
+    opening,
+    "training_kickoff",
+    cb,
+    turnId,
+  );
 }
 
 // Open a normal practice conversation on a chosen topic (the AI speaks first). The learner picked a recommended chip
@@ -800,6 +850,7 @@ export async function startTopicConversation(
   return openConversationWithInstruction(
     conversationId,
     openingInstruction,
+    "system_action",
     cb,
     turnId,
   );
@@ -818,6 +869,7 @@ export async function startMasteryLessonConversation(
   return openConversationWithInstruction(
     conversationId,
     openingInstruction,
+    "training_kickoff",
     cb,
     turnId,
   );
@@ -830,7 +882,6 @@ async function runLearningTurn(
   kickoff: boolean,
   turnId?: string,
   offRecord = false,
-  displayText?: string,
 ): Promise<TurnResult> {
   const conversation = await getConversation(conversationId);
   const provider = await getProvider(
@@ -893,7 +944,7 @@ async function runLearningTurn(
 
   await persistTurn(conversationId, userInput, reply, null, id, {
     excludeFromContext: offRecord,
-    displayText,
+    origin: kickoff ? "training_kickoff" : "user_authored",
   });
   resolvePersisted(id);
   cb.onReplyComplete?.(reply);
@@ -952,16 +1003,18 @@ export async function regenerateReply(
   const idx = verbatimTurns.findIndex((t) => t.id === turnId);
   if (idx < 0) throw new Error(staticT("errors.regenerateTurnNotFound"));
   const target = verbatimTurns[idx];
+  const targetVisibleInput = visibleTurnInput(target);
+  const targetOrigin = effectiveTurnOrigin(target);
   // History uses only verbatim turns "before this turn": exclude the regenerated turn and everything after it, to avoid feeding the old reply back in.
   const history = formatTurns(verbatimTurns.slice(0, idx));
   const reviewItems = rankMasteryItemsForInput(
     reviewItemsRaw,
-    target.userInput,
+    targetVisibleInput,
     history,
   );
   const comfortableItems = rankMasteryItemsForInput(
     comfortableItemsRaw,
-    target.userInput,
+    targetVisibleInput,
     history,
   );
   const experiencePreferences = formatExperiencePreferences(
@@ -992,7 +1045,11 @@ export async function regenerateReply(
       }),
       summary: summaryData.summary ?? "",
       historyTurns: toHistoryTurns(verbatimTurns.slice(0, idx)),
-      userInput: target.userInput,
+      userInput: targetVisibleInput,
+      openingInstruction:
+        targetOrigin === "user_authored"
+          ? undefined
+          : target.internalInstruction?.trim() || undefined,
       customInstructions: getBuiltinAgentOverride("builtin:conversation")
         ?.instructions,
     },

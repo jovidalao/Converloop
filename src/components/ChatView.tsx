@@ -10,6 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { splitHintParts } from "../agents/input-hints";
 import type { TutorAnalysis } from "../agents/schema";
 import {
+  blocksScriptCommands,
   matchSlashCommands,
   parseSlashInput,
   type SlashCommand,
@@ -19,6 +20,7 @@ import {
   apiKeyAccount,
   findModelOption,
   getContextLimitForSelection,
+  getProvider,
   isOAuthProvider,
   loadConfig,
   oauthAccount,
@@ -54,6 +56,7 @@ import {
 } from "../db/turns";
 import { BUILTIN_DRILL_IDS } from "../drills/builtins";
 import { localizeDrill } from "../drills/format";
+import { drillAutoSpeakEnabled, selectDrillSpeechText } from "../drills/speech";
 import type {
   DrillDefinition,
   DrillParams,
@@ -84,6 +87,7 @@ import {
   loadCachedDrillTopics,
   loadCachedInputHints,
   loadCachedQuickfireTopics,
+  MissingApiKeyError,
   recommendConversationTopics,
   recommendQuickfireTopics,
   regenerateReply,
@@ -256,6 +260,7 @@ export function ChatView({
   const [voiceInputBusy, setVoiceInputBusy] = useState(false);
   const abortControllerRef = useRef<AbortController | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
+  const conversationActionBusyRef = useRef(false);
   const [editChoice, setEditChoice] = useState<{
     turnId: string;
     text: string;
@@ -337,6 +342,9 @@ export function ChatView({
   const derivationStartedRef = useRef(false);
   const drillStartedRef = useRef(false);
   const topicStartedRef = useRef(false);
+  const sendStartedRef = useRef(false);
+  const drillDraftStartedRef = useRef(false);
+  const topicDraftStartedRef = useRef(false);
   const latestBilingualToggleRef = useRef<{
     turnId: string;
     toggle: () => void;
@@ -402,6 +410,9 @@ export function ChatView({
   const { nativeLanguage, autoBilingual } = config;
   const confirm = useConfirm();
   const learningMode = mode === "learning_agent";
+  const [masteryLessonActive, setMasteryLessonActive] = useState(
+    !!initialMasteryLesson,
+  );
 
   // App owns only the cross-conversation handoff. Once mounted, the composer
   // owns the value so revisiting this conversation cannot resurrect a stale draft.
@@ -426,6 +437,21 @@ export function ChatView({
     },
     [t],
   );
+
+  const ensureLlmReady = useCallback(async (): Promise<boolean> => {
+    try {
+      const conv = isDraft ? null : await getConversation(conversationId);
+      const provider = await getProvider(getConversationModelOverride(conv));
+      if (provider) return true;
+      const error = new MissingApiKeyError();
+      setError(describeError(error, t));
+      onOpenProviderSettings?.("llm");
+      return false;
+    } catch (error) {
+      setError(describeError(error, t));
+      return false;
+    }
+  }, [conversationId, isDraft, onOpenProviderSettings, t]);
 
   const showCapabilityError = useCallback(
     (e: unknown) => {
@@ -598,13 +624,22 @@ export function ChatView({
   const [slashDismissed, setSlashDismissed] = useState(false);
   // True while /reply is generating a suggested draft to drop into the composer.
   const [composingReply, setComposingReply] = useState(false);
+  const scriptCommandContext = useMemo(
+    () => ({
+      isLearning: learningMode,
+      isDrill: drillDraftActive || !!activeDrill,
+      isFocusedLesson: masteryLessonActive,
+    }),
+    [learningMode, drillDraftActive, activeDrill, masteryLessonActive],
+  );
+  const scriptCommandsBlocked = blocksScriptCommands(scriptCommandContext);
   const slashToken = useMemo(() => slashMenuToken(input), [input]);
   const slashCommands = useMemo(
     () =>
       slashToken !== null && !slashDismissed
-        ? matchSlashCommands(slashToken, { isLearning: learningMode })
+        ? matchSlashCommands(slashToken, scriptCommandContext)
         : [],
-    [slashToken, slashDismissed, learningMode],
+    [slashToken, slashDismissed, scriptCommandContext],
   );
   const slashOpen = !compact && !drillDraftActive && slashCommands.length > 0;
 
@@ -617,10 +652,12 @@ export function ChatView({
     const parsed = parseSlashInput(input);
     if (!parsed) return null;
     const c = parsed.command;
+    if (scriptCommandsBlocked && (c.kind === "prompt" || c.kind === "compose"))
+      return null;
     if (!c.argsHint || (c.kind !== "message" && c.kind !== "prompt"))
       return null;
     return { command: c, hasBody: parsed.rest.length > 0 };
-  }, [compact, draftComposerActive, slashToken, input]);
+  }, [compact, draftComposerActive, slashToken, input, scriptCommandsBlocked]);
 
   // When leaving the command context (no token), clear the "Esc-closed" flag so the next / re-opens the menu.
   useEffect(() => {
@@ -699,6 +736,7 @@ export function ChatView({
     setLessonInfo(null);
     setInputHints(null);
     setConversationModelOverrideState(null);
+    setMasteryLessonActive(!!initialMasteryLesson);
     setLastPromptTokens(null); // reset the context meter; repopulated on the next send in this conversation
     void (async () => {
       const [fallbackTurns, conv] = await Promise.all([
@@ -734,6 +772,7 @@ export function ChatView({
       }
       if (!learningMode) {
         const mods = parseAgentModifiers(conv?.agentModifiersJson ?? null);
+        setMasteryLessonActive(!!mods.masteryLesson);
         if (mods.derivedContext)
           setDerivedBanner({
             context: mods.derivedContext,
@@ -853,10 +892,7 @@ export function ChatView({
         const cached = useScenarioRecommender
           ? await loadCachedQuickfireTopics()
           : guidedDrill
-            ? await loadCachedDrillTopics(
-                guidedDrill.id,
-                guidedDrill.guidance,
-              )
+            ? await loadCachedDrillTopics(guidedDrill.id, guidedDrill.guidance)
             : await loadCachedConversationTopics();
         if (cancelled) return;
         if (cached.topics.length > 0) {
@@ -1044,8 +1080,12 @@ export function ChatView({
 
   async function startLesson(replacingId?: string) {
     if (!learningMode || replyBusy || kickoffStartedRef.current) return;
-    stopSpeech();
     kickoffStartedRef.current = true;
+    if (!(await ensureLlmReady())) {
+      kickoffStartedRef.current = false;
+      return;
+    }
+    stopSpeech();
     const turnGen = ++turnGenRef.current;
     const turnId = crypto.randomUUID();
     liveTurnIdsRef.current.add(turnId);
@@ -1058,6 +1098,7 @@ export function ChatView({
       {
         id: turnId,
         userText: "",
+        origin: "training_kickoff",
         analysis: null,
         analysisPending: false,
       },
@@ -1124,8 +1165,12 @@ export function ChatView({
 
   async function startDerived(replacingId?: string) {
     if (learningMode || replyBusy || derivationStartedRef.current) return;
-    stopSpeech();
     derivationStartedRef.current = true;
+    if (!(await ensureLlmReady())) {
+      derivationStartedRef.current = false;
+      return;
+    }
+    stopSpeech();
     const turnGen = ++turnGenRef.current;
     const turnId = crypto.randomUUID();
     liveTurnIdsRef.current.add(turnId);
@@ -1139,6 +1184,7 @@ export function ChatView({
       {
         id: turnId,
         userText: "",
+        origin: "system_action",
         analysis: null,
         analysisPending: false,
       },
@@ -1228,12 +1274,17 @@ export function ChatView({
   async function startDrill(
     defOverride?: DrillDefinition,
     replacingId?: string,
+    providerReady = false,
   ) {
     if (learningMode || replyBusy || drillStartedRef.current) return;
+    drillStartedRef.current = true;
+    if (!providerReady && !(await ensureLlmReady())) {
+      drillStartedRef.current = false;
+      return;
+    }
     const def = defOverride ?? drillDef;
     const sayDrill = def?.interaction === "say-hidden";
     stopSpeech();
-    drillStartedRef.current = true;
     const turnGen = ++turnGenRef.current;
     const turnId = crypto.randomUUID();
     liveTurnIdsRef.current.add(turnId);
@@ -1246,6 +1297,7 @@ export function ChatView({
       {
         id: turnId,
         userText: "",
+        origin: "training_kickoff",
         analysis: null,
         analysisPending: false,
       },
@@ -1256,14 +1308,16 @@ export function ChatView({
     abortControllerRef.current = controller;
     setStoppable(true);
     let acc = "";
-    const speaker = sayDrill
-      ? createReplySpeaker()
-      : loadTtsConfig().autoSpeak
-        ? createReplySpeaker()
-        : null;
+    const drillSpeechEnabled = drillAutoSpeakEnabled(
+      def,
+      loadTtsConfig().autoSpeak,
+    );
+    const speaker = drillSpeechEnabled ? createReplySpeaker() : null;
     const finishSpeaker = (reply: string) => {
-      if (sayDrill) speaker?.finish(parseDictationReply(reply).sentence);
-      else speaker?.finish(reply);
+      const speech = sayDrill
+        ? parseDictationReply(reply).sentence
+        : selectDrillSpeechText(reply, def?.speakTarget ?? "full");
+      if (speech) speaker?.finish(speech);
     };
     try {
       const result = await startDrillSession(
@@ -1324,18 +1378,32 @@ export function ChatView({
   // Commit the start-page params (chip / typed setup / Start button): first materialize the real drill
   // conversation so the AI kickoff can read the drill + params from its modifiers, then fire the opening.
   async function startDrillDraft(params: DrillParams) {
-    if (!drillDraft || replyBusy || drillStartedRef.current) return;
+    if (
+      !drillDraft ||
+      replyBusy ||
+      drillStartedRef.current ||
+      drillDraftStartedRef.current
+    )
+      return;
     if (drillDraft.setup === "topic" && !params.setup?.trim()) return;
     if (drillDraft.setup === "review-items" && !params.items?.length) return;
-    setInput("");
-    await onCreateDrillDraft?.(conversationId, drillDraft, params);
-    // Drive the mode badge + interaction mechanics immediately (state lands before the kickoff streams).
-    setActiveDrill({
-      modeId: drillDraft.id,
-      def: drillDraft.def,
-      itemCount: params.items?.length ?? 0,
-    });
-    await startDrill(drillDraft.def);
+    drillDraftStartedRef.current = true;
+    try {
+      if (!(await ensureLlmReady())) return;
+      setInput("");
+      await onCreateDrillDraft?.(conversationId, drillDraft, params);
+      // Drive the mode badge + interaction mechanics immediately (state lands before the kickoff streams).
+      setActiveDrill({
+        modeId: drillDraft.id,
+        def: drillDraft.def,
+        itemCount: params.items?.length ?? 0,
+      });
+      await startDrill(drillDraft.def, undefined, true);
+    } catch (error) {
+      showUnknownError(error);
+    } finally {
+      drillDraftStartedRef.current = false;
+    }
   }
 
   // "Next question" gate tap: the next sentence + its audio were prepared in the background after the last
@@ -1350,7 +1418,9 @@ export function ChatView({
       : "";
     if (sentence) {
       stopSpeech();
-      createReplySpeaker().finish(sentence);
+      if (drillAutoSpeakEnabled(drillDef, loadTtsConfig().autoSpeak)) {
+        createReplySpeaker().finish(sentence);
+      }
     }
     requestAnimationFrame(() => inputRef.current?.focus());
   }
@@ -1362,10 +1432,15 @@ export function ChatView({
     topic: string,
     replacingId?: string,
     masteryLesson?: MasteryLessonTarget,
+    providerReady = false,
   ) {
     if (learningMode || replyBusy || topicStartedRef.current) return;
-    stopSpeech();
     topicStartedRef.current = true;
+    if (!providerReady && !(await ensureLlmReady())) {
+      topicStartedRef.current = false;
+      return;
+    }
+    stopSpeech();
     const turnGen = ++turnGenRef.current;
     const turnId = crypto.randomUUID();
     liveTurnIdsRef.current.add(turnId);
@@ -1378,6 +1453,7 @@ export function ChatView({
       {
         id: turnId,
         userText: "",
+        origin: masteryLesson ? "training_kickoff" : "system_action",
         analysis: null,
         analysisPending: false,
       },
@@ -1476,29 +1552,55 @@ export function ChatView({
   // opening has a conversation row to read from, then let the AI open the chat on that topic.
   async function startTopicDraft(topic: string) {
     const s = topic.trim();
-    if (!s || replyBusy || topicStartedRef.current) return;
-    setInput("");
-    await onCreateTopicDraft?.(conversationId, s);
-    await startTopic(s);
+    if (
+      !s ||
+      replyBusy ||
+      topicStartedRef.current ||
+      topicDraftStartedRef.current
+    )
+      return;
+    topicDraftStartedRef.current = true;
+    try {
+      if (!(await ensureLlmReady())) return;
+      setInput("");
+      await onCreateTopicDraft?.(conversationId, s);
+      await startTopic(s, undefined, undefined, true);
+    } catch (error) {
+      showUnknownError(error);
+    } finally {
+      topicDraftStartedRef.current = false;
+    }
   }
 
   async function startMasteryLessonDraft(target: MasteryLessonTarget) {
-    if (replyBusy || topicStartedRef.current) return;
-    setInput("");
-    await onCreateMasteryLessonDraft?.(conversationId, target);
-    await startTopic(target.label, undefined, target);
+    if (replyBusy || topicStartedRef.current || topicDraftStartedRef.current)
+      return;
+    topicDraftStartedRef.current = true;
+    try {
+      if (!(await ensureLlmReady())) return;
+      setInput("");
+      await onCreateMasteryLessonDraft?.(conversationId, target);
+      setMasteryLessonActive(true);
+      await startTopic(target.label, undefined, target, true);
+    } catch (error) {
+      showUnknownError(error);
+    } finally {
+      topicDraftStartedRef.current = false;
+    }
   }
 
-  // opts.text: reuse original text on retry (don't pull from input box);
+  // opts.text: explicit visible text (commands and retries don't pull from the input box);
   // opts.replacingId: replace the failed old turn;
   // opts.offRecord: /btw off-record turn — answered as a standalone side question, not graded, not in context (bubble has a marker).
-  // opts.displayText: prompt-macro turn (/topic, /learn, /surprise) — text is the expanded prompt sent to the agent,
-  //   displayText is the verbatim command shown in the bubble; these turns are kept in context but not graded.
-  // opts.titleSeed: text to seed the auto-title from instead of `text` (the expanded prompt is a poor title source).
+  // opts.origin/internalInstruction: prompt commands persist visible text while their typed instruction is current-turn-only.
+  // opts.displayText: legacy/UI compatibility copy of the visible command.
+  // opts.titleSeed: text to seed the auto-title instead of the slash command.
   async function send(opts?: {
     text?: string;
     replacingId?: string;
     offRecord?: boolean;
+    origin?: "user_authored" | "prompt_command";
+    internalInstruction?: string;
     displayText?: string;
     titleSeed?: string;
     redo?: boolean;
@@ -1506,9 +1608,14 @@ export function ChatView({
     assistance?: EvidenceAssistance;
     responseLatencyMs?: number;
   }) {
-    const isRetry = opts?.text !== undefined;
+    const isRetry = opts?.replacingId !== undefined;
     const text = (opts?.text ?? input).trim();
-    if (!text || replyBusy) return;
+    if (!text || replyBusy || sendStartedRef.current) return;
+    sendStartedRef.current = true;
+    if (!(await ensureLlmReady())) {
+      sendStartedRef.current = false;
+      return;
+    }
     // Redo turn ("say it again"): captured before the banner state is consumed below, and carried through retries so
     // the conversation agent keeps treating the re-attempt as a redo, not a brand-new message.
     const redo = opts?.redo ?? redoActive;
@@ -1523,7 +1630,10 @@ export function ChatView({
         : undefined);
     const offRecord = opts?.offRecord ?? false;
     const displayText = opts?.displayText;
-    const isPromptMacro = displayText !== undefined;
+    const origin =
+      opts?.origin ?? (displayText ? "prompt_command" : "user_authored");
+    const internalInstruction = opts?.internalInstruction;
+    const isPromptMacro = origin === "prompt_command";
     const draftAtSend = isDraft;
     stopSpeech();
     const priorTurns = opts?.replacingId
@@ -1552,6 +1662,7 @@ export function ChatView({
         id: turnId,
         userText: text,
         displayText,
+        origin,
         analysis: null,
         analysisPending: !learningMode && !offRecord && !isPromptMacro,
         excludeFromContext: offRecord,
@@ -1573,11 +1684,15 @@ export function ChatView({
     // Not created when "auto-speak" is off in settings (the speaker icon can still be used manually).
     // Dictation never auto-plays the next sentence here — it is gated behind the "next question" tap (see speakReply).
     const ttsCfgAtSend = loadTtsConfig();
-    const autoSpeakReply =
-      !learningMode && !isSayDrill && ttsCfgAtSend.autoSpeak;
+    const drillSpeechEnabled = drillAutoSpeakEnabled(
+      drillDef,
+      ttsCfgAtSend.autoSpeak,
+    );
+    const autoSpeakReply = !learningMode && !isSayDrill && drillSpeechEnabled;
     const autoSpeakNatural =
       !learningMode &&
       !isSayDrill &&
+      !drillDef &&
       !offRecord &&
       !isPromptMacro &&
       ttsCfgAtSend.autoSpeakNatural;
@@ -1621,7 +1736,11 @@ export function ChatView({
         void speakText(parseDictationReply(reply).sentence).catch(() => {});
         return;
       }
-      const done = speaker?.finish(reply) ?? Promise.resolve();
+      const speech = drillDef
+        ? selectDrillSpeechText(reply, drillDef.speakTarget)
+        : reply;
+      const done =
+        (speech ? speaker?.finish(speech) : undefined) ?? Promise.resolve();
       if (resolveReplyAutoSpeak) void done.finally(finishReplyAutoSpeak);
     };
     try {
@@ -1670,6 +1789,8 @@ export function ChatView({
         turnId,
         {
           offRecord,
+          origin,
+          internalInstruction,
           displayText,
           signal: controller.signal,
           replayCount,
@@ -1721,6 +1842,8 @@ export function ChatView({
             text,
             replacingId: turnId,
             offRecord,
+            origin,
+            internalInstruction,
             displayText,
             titleSeed: opts?.titleSeed,
             redo,
@@ -1730,6 +1853,7 @@ export function ChatView({
           }),
       });
     } finally {
+      sendStartedRef.current = false;
       if (turnGenRef.current === turnGen) {
         setStreaming("");
         setReplyBusy(false);
@@ -1884,7 +2008,14 @@ export function ChatView({
     actionId: string,
     sourceTurnId?: string,
   ) {
-    if (actionBusy || replyBusy || voiceInputBusy) return;
+    if (
+      conversationActionBusyRef.current ||
+      actionBusy ||
+      replyBusy ||
+      voiceInputBusy
+    )
+      return;
+    conversationActionBusyRef.current = true;
     setActionBusy(true);
     try {
       if (input.trim()) {
@@ -1896,6 +2027,7 @@ export function ChatView({
         });
         if (!discardDraft) return;
       }
+      if (!(await ensureLlmReady())) return;
       setError(null);
       setRetry(null);
       const result = await beginAction(actionId, {
@@ -1907,19 +2039,23 @@ export function ChatView({
     } catch (e) {
       showUnknownError(e);
     } finally {
+      conversationActionBusyRef.current = false;
       setActionBusy(false);
     }
   }
 
-  // Prompt macro (/topic, /learn, /surprise): stays in the conversation as a turn — the bubble shows the verbatim
-  // command, the agent receives the expanded prompt. Requires-args commands with an empty body do nothing.
+  // Prompt macro (/topic, /learn, /surprise): the visible command is durable
+  // history; its typed internal instruction is used only for this dispatch.
   function runPromptMacro(command: SlashCommand, rest: string) {
+    if (scriptCommandsBlocked) return;
     if (!command.buildPrompt) return;
     if (command.requiresArgs && !rest) return;
     const displayText = rest ? `/${command.name} ${rest}` : `/${command.name}`;
-    setInput("");
+    const internalInstruction = command.buildPrompt(rest);
     void send({
-      text: command.buildPrompt(rest),
+      text: displayText,
+      origin: "prompt_command",
+      internalInstruction,
       displayText,
       titleSeed: rest,
     });
@@ -1930,7 +2066,7 @@ export function ChatView({
   // language for the learner to tweak and send. No-op when there is nothing to reply to yet, while a
   // reply is streaming, or in a focused lesson.
   async function composeSuggestedReply() {
-    if (replyBusy || composingReply || learningMode) return;
+    if (replyBusy || composingReply || scriptCommandsBlocked) return;
     if (!turns.some((tn) => tn.partnerText && !tn.excludeFromContext)) return;
     setInput("");
     setInputHints(null); // clear any stale ghost hint so the "drafting…" placeholder shows
@@ -1979,9 +2115,13 @@ export function ChatView({
       void send();
       return;
     }
+    if (
+      scriptCommandsBlocked &&
+      (parsed.command.kind === "prompt" || parsed.command.kind === "compose")
+    )
+      return;
     if (parsed.command.kind === "message") {
       if (!parsed.rest) return; // only the command was typed with no body text: don't send
-      setInput("");
       void send({ text: parsed.rest, offRecord: true });
       return;
     }
@@ -1997,6 +2137,11 @@ export function ChatView({
   // Select a command in the menu (Enter / click): "message"/"prompt" with args complete to "/name " for body input;
   // a no-arg "prompt" (/surprise, /recap) runs immediately; "compose" (/reply) drafts a suggestion on the spot.
   function activateSlashCommand(command: SlashCommand) {
+    if (
+      scriptCommandsBlocked &&
+      (command.kind === "prompt" || command.kind === "compose")
+    )
+      return;
     if (command.kind === "compose") {
       void composeSuggestedReply();
       return;
@@ -2014,6 +2159,11 @@ export function ChatView({
   // Tab-complete the command name: commands that take a body (have an argsHint, e.g. /btw, /topic, /learn) complete
   // to "/name " (body mode); the rest to "/name" (press Enter to run).
   function completeSlashCommand(command: SlashCommand) {
+    if (
+      scriptCommandsBlocked &&
+      (command.kind === "prompt" || command.kind === "compose")
+    )
+      return;
     setInput(command.argsHint ? `/${command.name} ` : `/${command.name}`);
     requestAnimationFrame(() => inputRef.current?.focus());
   }

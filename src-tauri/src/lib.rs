@@ -164,6 +164,59 @@ const ADD_LEARNING_AGENT_PACKAGE_META_JSON: &str =
 // normal turns keep it NULL and render user_input.
 const ADD_TURN_DISPLAY_TEXT: &str = "ALTER TABLE turn ADD COLUMN display_text TEXT;";
 
+// Turn provenance separates visible learner/app text from one-turn-only
+// instructions. Legacy prompt macros stored the expanded instruction in
+// user_input and the visible command in display_text; move those values into
+// their durable meanings before any future history/summary read can see them.
+// Empty historical openings can be classified from their conversation mode,
+// although their old hidden instruction was never persisted and cannot be
+// reconstructed.
+const ADD_TURN_PROVENANCE: &str = r#"
+ALTER TABLE turn ADD COLUMN origin TEXT NOT NULL DEFAULT 'user_authored';
+ALTER TABLE turn ADD COLUMN internal_instruction TEXT;
+
+UPDATE turn
+SET internal_instruction = user_input,
+    user_input = display_text,
+    origin = 'prompt_command'
+WHERE display_text IS NOT NULL
+  AND TRIM(display_text) <> '';
+
+-- A pre-v59 rolling summary may already contain the formerly exposed expanded
+-- command. Invalidate only affected conversations; the normal summarizer will
+-- rebuild them from normalized visible history.
+UPDATE conversation
+SET summary = NULL,
+    summary_through_id = NULL
+WHERE EXISTS (
+  SELECT 1
+  FROM turn t
+  WHERE t.conversation_id = conversation.id
+    AND t.display_text IS NOT NULL
+    AND TRIM(t.display_text) <> ''
+);
+
+UPDATE turn
+SET origin = 'training_kickoff'
+WHERE origin = 'user_authored'
+  AND TRIM(user_input) = ''
+  AND EXISTS (
+    SELECT 1
+    FROM conversation c
+    WHERE c.id = turn.conversation_id
+      AND (
+        c.kind = 'learning_agent'
+        OR c.agent_modifiers_json LIKE '%"drill"%'
+        OR c.agent_modifiers_json LIKE '%"masteryLesson"%'
+      )
+  );
+
+UPDATE turn
+SET origin = 'system_action'
+WHERE origin = 'user_authored'
+  AND TRIM(user_input) = '';
+"#;
+
 // History copied into an edit-created branch remains visible context, but is
 // marked so learning statistics and profile maintenance do not count it twice.
 const ADD_TURN_COPIED_FROM: &str = "ALTER TABLE turn ADD COLUMN copied_from_turn_id TEXT;";
@@ -831,6 +884,12 @@ pub fn run() {
             version: 58,
             description: "create_can_do_goal",
             sql: CREATE_CAN_DO_GOAL,
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 59,
+            description: "add_turn_provenance",
+            sql: ADD_TURN_PROVENANCE,
             kind: MigrationKind::Up,
         },
     ];

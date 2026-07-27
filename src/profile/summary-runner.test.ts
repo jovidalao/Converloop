@@ -14,6 +14,8 @@ function mkTurn(i: number, replyLen = 400): Turn {
     bilingualCount: 0,
     excludeFromContext: 0,
     displayText: null,
+    origin: "system_action",
+    internalInstruction: null,
     copiedFromTurnId: null,
   };
 }

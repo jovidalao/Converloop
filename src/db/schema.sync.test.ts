@@ -24,6 +24,7 @@ import {
 const LIB_RS_PATH = fileURLToPath(
   new URL("../../src-tauri/src/lib.rs", import.meta.url),
 );
+const RUST_SOURCE = readFileSync(LIB_RS_PATH, "utf-8");
 
 // Each Drizzle table paired with the SQL table name used in the Rust migrations.
 const TABLES: [string, Table][] = [
@@ -81,7 +82,7 @@ function rustColumnsByTable(rustSource: string): Record<string, Set<string>> {
 }
 
 describe("schema.ts stays in sync with src-tauri migrations", () => {
-  const rustColumns = rustColumnsByTable(readFileSync(LIB_RS_PATH, "utf-8"));
+  const rustColumns = rustColumnsByTable(RUST_SOURCE);
 
   it.each(TABLES)("%s matches the Rust table", (sqlTableName, table) => {
     const rust = rustColumns[sqlTableName];
@@ -107,5 +108,25 @@ describe("schema.ts stays in sync with src-tauri migrations", () => {
       missingInSchema,
       `lib.rs "${sqlTableName}" has columns schema.ts doesn't declare`,
     ).toEqual([]);
+  });
+
+  it("registers an append-only turn-provenance migration with legacy macro backfill", () => {
+    expect(RUST_SOURCE).toMatch(
+      /version:\s*59,[\s\S]*description:\s*"add_turn_provenance"/,
+    );
+    expect(RUST_SOURCE).toContain(
+      "ALTER TABLE turn ADD COLUMN origin TEXT NOT NULL DEFAULT 'user_authored'",
+    );
+    expect(RUST_SOURCE).toContain(
+      "ALTER TABLE turn ADD COLUMN internal_instruction TEXT",
+    );
+    expect(RUST_SOURCE).toMatch(
+      /SET internal_instruction = user_input,\s*user_input = display_text,\s*origin = 'prompt_command'/,
+    );
+    expect(RUST_SOURCE).toMatch(
+      /UPDATE conversation\s*SET summary = NULL,\s*summary_through_id = NULL/,
+    );
+    expect(RUST_SOURCE).toContain("origin = 'training_kickoff'");
+    expect(RUST_SOURCE).toContain("origin = 'system_action'");
   });
 });

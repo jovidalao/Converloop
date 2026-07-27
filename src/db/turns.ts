@@ -2,7 +2,34 @@ import { and, asc, count, desc, eq, gt, isNull, or, sql } from "drizzle-orm";
 import type { HistoryTurn } from "../agents/history-messages";
 import type { TutorAnalysis } from "../agents/schema";
 import { db } from "./client";
-import { conversation, type Turn, turn } from "./schema";
+import {
+  conversation,
+  TURN_ORIGIN_VALUES,
+  type Turn,
+  type TurnOrigin,
+  turn,
+} from "./schema";
+
+const TURN_ORIGINS = new Set<string>(TURN_ORIGIN_VALUES);
+
+export function effectiveTurnOrigin(
+  value: Pick<Turn, "origin" | "displayText">,
+): TurnOrigin {
+  if (TURN_ORIGINS.has(value.origin)) return value.origin;
+  return value.displayText ? "prompt_command" : "user_authored";
+}
+
+/** The only text a persisted turn may expose to bubbles, search, summaries, or later history. */
+export function visibleTurnInput(
+  value: Pick<Turn, "userInput" | "displayText" | "origin">,
+): string {
+  // displayText is a compatibility escape hatch for a legacy/imported prompt row
+  // whose user_input has not yet been normalized by migration v59.
+  if (effectiveTurnOrigin(value) === "prompt_command" && value.displayText) {
+    return value.displayText;
+  }
+  return value.userInput;
+}
 
 export async function persistTurn(
   conversationId: string,
@@ -13,18 +40,40 @@ export async function persistTurn(
   opts: {
     excludeFromContext?: boolean;
     displayText?: string;
+    origin?: TurnOrigin;
+    internalInstruction?: string;
     createdAt?: number;
   } = {},
 ): Promise<string> {
+  const origin =
+    opts.origin ?? (opts.displayText ? "prompt_command" : "user_authored");
+  let visibleInput = userInput;
+  let internalInstruction = opts.internalInstruction?.trim() || null;
+
+  // Keep callers compiled against the pre-v59 API safe: they passed the
+  // expanded instruction as userInput and the visible command as displayText.
+  if (origin === "prompt_command" && !internalInstruction && opts.displayText) {
+    visibleInput = opts.displayText;
+    internalInstruction = userInput.trim() || null;
+  }
+  if (origin === "prompt_command" && !internalInstruction) {
+    throw new Error("Prompt-command turns require an internal instruction");
+  }
+  if (origin === "user_authored" && internalInstruction) {
+    throw new Error("User-authored turns cannot carry an internal instruction");
+  }
+
   await db.insert(turn).values({
     id,
     createdAt: opts.createdAt ?? Date.now(),
-    userInput,
+    userInput: visibleInput,
     reply,
     analysisJson: analysis ? JSON.stringify(analysis) : null,
     conversationId,
     excludeFromContext: opts.excludeFromContext ? 1 : 0,
     displayText: opts.displayText ?? null,
+    origin,
+    internalInstruction,
   });
   return id;
 }
@@ -65,6 +114,8 @@ export interface ChatTurn {
   excludeFromContext?: boolean;
   /** Prompt-macro turn (/topic, /learn, /surprise): verbatim command text to render in the bubble instead of userText. */
   displayText?: string;
+  /** Stable source of this exchange. Optional only for optimistic/legacy UI objects. */
+  origin?: TurnOrigin;
   /** History inherited by an edit-created branch; visible context, not fresh practice evidence. */
   copiedFromTurnId?: string;
 }
@@ -137,6 +188,7 @@ export async function loadChatHistory(
       analysisDiagnostic: diagnostic,
       excludeFromContext: t.excludeFromContext === 1,
       displayText: t.displayText ?? undefined,
+      origin: effectiveTurnOrigin(t),
       copiedFromTurnId: t.copiedFromTurnId ?? undefined,
     };
   });
@@ -154,7 +206,13 @@ export async function getRecentProductionTurns(limit = 20): Promise<Turn[]> {
     .select({ turn, modifiers: conversation.agentModifiersJson })
     .from(turn)
     .leftJoin(conversation, eq(turn.conversationId, conversation.id))
-    .where(isNull(turn.copiedFromTurnId))
+    .where(
+      and(
+        isNull(turn.copiedFromTurnId),
+        eq(turn.origin, "user_authored"),
+        eq(turn.excludeFromContext, 0),
+      ),
+    )
     .orderBy(desc(turn.createdAt), desc(turn.id))
     .limit(limit * 3);
   const picked: Turn[] = [];
@@ -228,9 +286,11 @@ export async function getRecentTurnsForConversation(
 // The "user line" for a turn in history: for native-language/mixed-language turns (those with an expression_gap),
 // use the tutor's idiomatic target-language translation so the conversation continues coherently in the target language; otherwise use the raw input.
 function userLineForHistory(t: Turn): string {
+  const visible = visibleTurnInput(t);
+  if (effectiveTurnOrigin(t) !== "user_authored") return visible;
   const { analysis } = parseTurnFeedback(t.analysisJson);
   const target = analysis?.expression_gap?.target_expression?.trim();
-  return target || t.userInput;
+  return target || visible;
 }
 
 // Format a set of turns (passed in chronological order) into history text usable by both the conversation and tutor agents.

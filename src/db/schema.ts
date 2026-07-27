@@ -5,6 +5,15 @@ import {
   SIGNAL_KIND_VALUES,
 } from "./mastery-values";
 
+export const TURN_ORIGIN_VALUES = [
+  "user_authored",
+  "prompt_command",
+  "training_kickoff",
+  "system_action",
+] as const;
+
+export type TurnOrigin = (typeof TURN_ORIGIN_VALUES)[number];
+
 // Mirrors src-tauri's migration (create_mastery_item). Both sides kept in sync manually.
 export const masteryItem = sqliteTable("mastery_item", {
   id: text("id").primaryKey(),
@@ -269,8 +278,16 @@ export const turn = sqliteTable("turn", {
   // Off-record turns (/btw): 1 = still displayed in history, but skipped when building context / feeding the maintainer agent (migration v32).
   excludeFromContext: integer("exclude_from_context").notNull().default(0),
   // Prompt-macro turns (/topic, /learn, /surprise): the verbatim command text shown in the bubble; user_input holds the
-  // expanded English prompt fed to the agent and kept in context. NULL for normal turns (the bubble shows user_input). Migration v34.
+  // visible command for current rows. Kept for legacy import/UI compatibility; user_input is now always the visible
+  // learner/app text and internal_instruction owns the one-turn-only expanded command. Migration v34/v59.
   displayText: text("display_text"),
+  // Stable provenance controls grading, history serialization, and whether a turn represents learner production.
+  // The database default/backfill makes pre-v59 ordinary turns user-authored.
+  origin: text("origin", { enum: TURN_ORIGIN_VALUES })
+    .notNull()
+    .default("user_authored"),
+  // Hidden directive used only while producing this turn. It is never serialized as later learner history.
+  internalInstruction: text("internal_instruction"),
   // Non-null only for history copied into an edit-created branch. Copied turns
   // remain visible context but must not count as fresh learning evidence.
   copiedFromTurnId: text("copied_from_turn_id"),
