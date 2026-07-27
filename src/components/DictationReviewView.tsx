@@ -782,6 +782,7 @@ export function DictationReviewView({
             elicitation: "review_task",
             contextId: `dictation-review:${current.id}`,
           },
+          nextResult.correct,
         ).catch(() => {});
       }
     }

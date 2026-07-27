@@ -20,6 +20,7 @@ import {
   getReviewDueList,
   getWeakList,
 } from "../db/mastery";
+import type { EvidenceContextInput } from "../db/mastery-logic";
 import { getProficiencySnapshot } from "../db/proficiency";
 import {
   formatTurns,
@@ -322,6 +323,26 @@ export async function runTurn(
   // Reuse the turnId generated during optimistic rendering on the frontend (if provided): gives the UI bubble and the persisted DB row the same id,
   // so message editing (truncate by id) and "regenerate" (locate by id) can target this turn even before a refresh.
   const id = turnId ?? crypto.randomUUID();
+  const evidenceContext: EvidenceContextInput = {
+    // A say-hidden dictation turn measures comprehension from audio even though
+    // the learner types the answer into the desktop composer.
+    modality: isSayDrill ? "listening" : (opts.inputModality ?? "writing"),
+    assistance:
+      isSayDrill && (opts.replayCount ?? 0) > 0
+        ? "replay"
+        : (opts.assistance ?? "none"),
+    elicitation: drill
+      ? "review_task"
+      : agentModifiers.masteryLesson || opts.redo
+        ? "targeted"
+        : "spontaneous",
+    contextId: `conversation:${conversationId}`,
+    ...(typeof opts.responseLatencyMs === "number" &&
+    Number.isFinite(opts.responseLatencyMs) &&
+    opts.responseLatencyMs >= 0
+      ? { responseLatencyMs: Math.round(opts.responseLatencyMs) }
+      : {}),
+  };
   // Both observers and logs are attached to this turn; observers wait for turnPersisted before writing back, to avoid writing to a row not yet in the DB.
   let resolvePersisted!: (value: string) => void;
   let rejectPersisted!: (reason: unknown) => void;
@@ -364,6 +385,7 @@ export async function runTurn(
     dictationFocusWords: undefined,
     sayDrillReplayCount: opts.replayCount,
     redoTurn: opts.redo,
+    evidenceContext,
     includeHintTrailer: wantsInlineHint,
     callbacks: cb,
     turnPersisted,

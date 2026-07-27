@@ -10,7 +10,6 @@ import {
   foldRetentionModel,
   type MasteryCounters,
   type MasteryEventLike,
-  minSeenForKnown,
   normalizeKey,
   rankReviewDue,
   retentionScore,
@@ -222,24 +221,23 @@ describe("foldMasteryAccounting (event projector)", () => {
     });
   });
 
-  it("replays a mark_known event: bumps seen_count to the known floor for its errors", () => {
+  it("keeps mark_known audit-only without changing computed evidence", () => {
     const events = [sig("error", 1), sig("error", 2), manual("mark_known", 3)];
     expect(foldMasteryAccounting(events)).toEqual({
-      seenCount: minSeenForKnown(2),
+      seenCount: 2,
       errorCount: 2,
-      status: "known",
-      lastSeenAt: 3,
-      lastRetrievedAt: 3, // explicit user override starts a fresh review interval
+      status: "learning",
+      lastSeenAt: 2,
+      lastRetrievedAt: 2,
     });
   });
 
-  it("a set_status override is transient — the next signal recomputes status from counts", () => {
+  it("keeps set_status outside the computed projector", () => {
     const events = [
       sig("error", 1),
       manual("set_status", 2, { status: "known" }),
       sig("error", 3),
     ];
-    // override known at t=2, then a second error (seen2/err2, <3 seen) recomputes to learning.
     expect(foldMasteryAccounting(events)).toMatchObject({
       seenCount: 2,
       errorCount: 2,
@@ -248,7 +246,7 @@ describe("foldMasteryAccounting (event projector)", () => {
     });
   });
 
-  it("a trailing non-known set_status override sticks without moving the retrieval anchor", () => {
+  it("a trailing non-known override changes neither status nor evidence clocks", () => {
     const events = [
       sig("error", 1),
       manual("set_status", 2, { status: "struggling" }),
@@ -256,24 +254,24 @@ describe("foldMasteryAccounting (event projector)", () => {
     expect(foldMasteryAccounting(events)).toEqual({
       seenCount: 1,
       errorCount: 1,
-      status: "struggling",
-      lastSeenAt: 2,
-      lastRetrievedAt: 1, // the error at t=1; set_status at t=2 doesn't advance the retrieval anchor
+      status: "learning",
+      lastSeenAt: 1,
+      lastRetrievedAt: 1,
     });
   });
 
-  it("a trailing set_status known override starts a fresh review interval", () => {
+  it("a known override cannot create a fresh review interval", () => {
     const events = [manual("set_status", 2, { status: "known" })];
     expect(foldMasteryAccounting(events)).toEqual({
       seenCount: 0,
       errorCount: 0,
-      status: "known",
-      lastSeenAt: 2,
-      lastRetrievedAt: 2,
+      status: "learning",
+      lastSeenAt: 0,
+      lastRetrievedAt: null,
     });
   });
 
-  it("replays create_mastery_item seeds from its payload", () => {
+  it("does not treat manual item creation as learning evidence", () => {
     const events = [
       manual("create_mastery_item", 1, {
         status: "struggling",
@@ -282,10 +280,9 @@ describe("foldMasteryAccounting (event projector)", () => {
       }),
       sig("correct", 2),
     ];
-    // seeded seen1/err1, then a correct → seen2/err1 (still learning, <3 seen).
     expect(foldMasteryAccounting(events)).toMatchObject({
-      seenCount: 2,
-      errorCount: 1,
+      seenCount: 1,
+      errorCount: 0,
       status: "learning",
       lastSeenAt: 2,
     });
@@ -447,7 +444,7 @@ describe("retention", () => {
     );
   });
 
-  it("FSRS-lite starts a fresh retention interval for manual known overrides", () => {
+  it("FSRS-lite ignores manual known overrides", () => {
     const model = foldRetentionModel([
       sig(
         "correct",
@@ -456,8 +453,11 @@ describe("retention", () => {
         JSON.stringify({ manual_action: "set_status", status: "known" }),
       ),
     ]);
-    expect(model.lastRetrievedAt).toBe(5_000);
-    expect(model.stabilityDays).toBeGreaterThan(0);
+    expect(model).toEqual({
+      stabilityDays: 0,
+      difficulty: 0.5,
+      lastRetrievedAt: null,
+    });
   });
 
   it("decays over time", () => {

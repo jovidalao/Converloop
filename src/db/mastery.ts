@@ -15,7 +15,6 @@ import {
   foldRetentionModel,
   type MasteryStatus,
   type MasteryType,
-  minSeenForKnown,
   normalizeKey,
   rankReviewDue,
   type Signal,
@@ -306,8 +305,9 @@ export async function recordDictationAnalysis(
 // PURE decision for replay-review (DictationReviewView) listening bookkeeping. The offline grader can't
 // tell a mishearing from a typo, so — unlike the LLM path — replay NEVER creates new listening items: it
 // only reinforces words already tracked in the listening dimension (surfaced earlier by the tutor). For
-// each tracked listening word that appears in the spoken sentence: missed this attempt → error signal,
-// otherwise (heard correctly) → correct signal. Words not yet tracked are ignored entirely.
+// each tracked listening word that appears in the spoken sentence: a missed word → error signal. Correct
+// signals are emitted only when the whole expected sentence has no misses, so a partial failure cannot
+// simultaneously strengthen unrelated tracked words. Words not yet tracked are ignored entirely.
 // `missedTexts` are the raw display words the grader flagged "miss"; both they and the sentence are
 // normalized through sentenceWords so they share one comparison vocabulary with the tracked keys.
 export function deriveReplayListeningSignals(
@@ -315,6 +315,7 @@ export function deriveReplayListeningSignals(
   missedTexts: string[],
   tracked: { key: string; label: string }[],
   targetLanguage?: string,
+  attemptCorrect?: boolean,
 ): Signal[] {
   if (tracked.length === 0) return [];
   const heardWords = sentenceWords(sentence, targetLanguage);
@@ -323,19 +324,38 @@ export function deriveReplayListeningSignals(
     for (const word of sentenceWords(text, targetLanguage))
       missedWords.add(word);
   }
+  const canAwardCorrect =
+    (attemptCorrect ?? missedWords.size === 0) && missedWords.size === 0;
   return tracked
     .filter((item) =>
       heardWords.has(item.key.slice(LISTENING_KEY_PREFIX.length)),
     )
-    .map((item) => {
+    .flatMap((item): Signal[] => {
       const word = item.key.slice(LISTENING_KEY_PREFIX.length);
-      return {
-        key: item.key,
-        label: item.label,
-        type: "vocab" as const,
-        kind: missedWords.has(word) ? ("error" as const) : ("correct" as const),
-        example: sentence,
-      };
+      if (missedWords.has(word)) {
+        return [
+          {
+            key: item.key,
+            label: item.label,
+            type: "vocab",
+            kind: "error",
+            example: sentence,
+          },
+        ];
+      }
+      // A partially wrong dictation attempt is not affirmative evidence for every
+      // other tracked token that happened to appear in the sentence. Only a fully
+      // correct attempt may strengthen them; otherwise record the observed misses.
+      if (!canAwardCorrect) return [];
+      return [
+        {
+          key: item.key,
+          label: item.label,
+          type: "vocab",
+          kind: "correct",
+          example: sentence,
+        },
+      ];
     });
 }
 
@@ -348,6 +368,7 @@ export async function recordReplayListening(
   targetLanguage?: string,
   turnId?: string,
   evidenceContext?: EvidenceContextInput,
+  attemptCorrect?: boolean,
 ): Promise<void> {
   const tracked = await db
     .select({ key: masteryItem.key, label: masteryItem.label })
@@ -358,6 +379,7 @@ export async function recordReplayListening(
     missedTexts,
     tracked,
     targetLanguage,
+    attemptCorrect,
   ).map((signal) => ({
     ...signal,
     evidenceContext: evidenceContext
@@ -567,13 +589,14 @@ function manualTimelineNeedsBaseline(
     try {
       const payload = JSON.parse(event.payloadJson) as Record<string, unknown>;
       if (payload.manual_action === "projection_baseline") return false;
-      if (payload.manual_action === "create_mastery_item") {
-        return (
-          typeof payload.seenCount !== "number" ||
-          typeof payload.errorCount !== "number" ||
-          typeof payload.status !== "string"
-        );
-      }
+      // These are learner intent/audit records, not accounting inputs.
+      if (
+        payload.manual_action === "create_mastery_item" ||
+        payload.manual_action === "set_status" ||
+        payload.manual_action === "mark_known" ||
+        payload.manual_action === "clear_status_override"
+      )
+        return false;
       return payload.manual_action === "merge_mastery_items";
     } catch {
       return true;
@@ -630,6 +653,23 @@ async function rebuildMasteryInner(key: string): Promise<void> {
       },
     ];
   }
+
+  // A row with only learner/manual audit actions has no evidence to rebuild.
+  // Preserve its creation timestamp and computed snapshot; the override fields
+  // already live independently on mastery_item.
+  const hasAccountingInput = events.some((event) => {
+    if (event.source !== "manual") return true;
+    try {
+      const payload = JSON.parse(event.payloadJson ?? "null") as Record<
+        string,
+        unknown
+      > | null;
+      return payload?.manual_action === "projection_baseline";
+    } catch {
+      return false;
+    }
+  });
+  if (!hasAccountingInput) return;
 
   const acc = foldMasteryAccounting(events);
   await db
@@ -702,26 +742,24 @@ export async function createManualMasteryItem(input: {
     return;
   }
 
-  // Seed counts that make the chosen status self-consistent. Recorded in the event payload too, so the
-  // projector (foldMasteryAccounting) can replay this manual creation deterministically.
-  const seenCount = status === "known" ? 3 : status === "struggling" ? 1 : 0;
-  const errorCount = status === "struggling" ? 1 : 0;
-  const lastRetrievedAt = status === "known" ? now : null;
+  // Creating an item is learner intent, not proof that it was recalled or missed.
+  // Start the computed ledger empty and represent any requested status solely as
+  // an override; future practice evidence owns counts, computed status and retention.
+  const computedStatus = statusFromCounts(0, 0);
 
   await db.insert(masteryItem).values({
     id: crypto.randomUUID(),
     type: input.type,
     key,
     label: input.label.trim(),
-    status: statusFromCounts(0, 0),
-    statusOverride: status === statusFromCounts(0, 0) ? null : status,
-    statusOverrideAt: status === statusFromCounts(0, 0) ? null : now,
-    statusOverrideReason:
-      status === statusFromCounts(0, 0) ? null : "manual_create",
-    seenCount,
-    errorCount,
+    status: computedStatus,
+    statusOverride: status === computedStatus ? null : status,
+    statusOverrideAt: status === computedStatus ? null : now,
+    statusOverrideReason: status === computedStatus ? null : "manual_create",
+    seenCount: 0,
+    errorCount: 0,
     lastSeenAt: now,
-    lastRetrievedAt,
+    lastRetrievedAt: null,
     example: input.example?.trim() || null,
     notes: input.notes?.trim() || null,
   });
@@ -731,15 +769,11 @@ export async function createManualMasteryItem(input: {
       key,
       label: input.label.trim(),
       type: input.type,
-      kind: status === "known" ? "correct" : "introduced",
+      kind: "introduced",
       example: "Created by natural-language data edit",
       payload: {
         manual_action: "create_mastery_item",
-        status,
-        seenCount,
-        errorCount,
-        lastSeenAt: now,
-        lastRetrievedAt,
+        requested_status: status,
       },
     },
     now,
@@ -752,36 +786,70 @@ export async function setMasteryStatus(
   key: string,
   status: MasteryStatus,
 ): Promise<void> {
+  const normalized = normalizeKey(key);
   const [existing] = await db
     .select()
     .from(masteryItem)
-    .where(eq(masteryItem.key, key))
+    .where(eq(masteryItem.key, normalized))
     .limit(1);
   if (!existing) return;
 
   const now = Date.now();
-  const lastRetrievedAt = status === "known" ? now : existing.lastRetrievedAt;
   await db
     .update(masteryItem)
     .set({
-      status,
-      statusOverride: status === existing.status ? null : status,
-      statusOverrideAt: status === existing.status ? null : Date.now(),
-      statusOverrideReason:
-        status === existing.status ? null : "confirmed_manual_edit",
-      lastSeenAt: now,
-      lastRetrievedAt,
+      statusOverride: status,
+      statusOverrideAt: now,
+      statusOverrideReason: "confirmed_manual_edit",
     })
-    .where(eq(masteryItem.key, key));
+    .where(eq(masteryItem.key, normalized));
 
   await insertMasteryEvent(
     {
       key: existing.key,
       label: existing.label,
       type: existing.type,
-      kind: status === "known" ? "correct" : "introduced",
+      kind: "introduced",
       example: `Status set to ${status} by user`,
-      payload: { manual_action: "set_status", status, lastRetrievedAt },
+      payload: { manual_action: "set_status", status },
+    },
+    now,
+    undefined,
+    "manual",
+  );
+}
+
+/** Return an item to its evidence-derived status without changing evidence. */
+export async function clearMasteryStatusOverride(key: string): Promise<void> {
+  const normalized = normalizeKey(key);
+  const [existing] = await db
+    .select()
+    .from(masteryItem)
+    .where(eq(masteryItem.key, normalized))
+    .limit(1);
+  if (!existing?.statusOverride) return;
+
+  const now = Date.now();
+  await db
+    .update(masteryItem)
+    .set({
+      statusOverride: null,
+      statusOverrideAt: null,
+      statusOverrideReason: null,
+    })
+    .where(eq(masteryItem.key, normalized));
+
+  await insertMasteryEvent(
+    {
+      key: existing.key,
+      label: existing.label,
+      type: existing.type,
+      kind: "introduced",
+      example: "Returned to evidence-derived status by user",
+      payload: {
+        manual_action: "clear_status_override",
+        previous_status: existing.statusOverride,
+      },
     },
     now,
     undefined,
@@ -872,10 +940,11 @@ export async function mergeMasteryItems(
 }
 
 export async function markMasteryKnown(key: string): Promise<void> {
+  const normalized = normalizeKey(key);
   const [existing] = await db
     .select()
     .from(masteryItem)
-    .where(eq(masteryItem.key, key))
+    .where(eq(masteryItem.key, normalized))
     .limit(1);
   if (!existing) return;
 
@@ -886,22 +955,15 @@ export async function markMasteryKnown(key: string): Promise<void> {
       statusOverride: "known",
       statusOverrideAt: now,
       statusOverrideReason: "learner_marked_known",
-      seenCount: Math.max(
-        existing.seenCount,
-        minSeenForKnown(existing.errorCount),
-      ),
-      status: "known",
-      lastSeenAt: now,
-      lastRetrievedAt: now,
     })
-    .where(eq(masteryItem.key, key));
+    .where(eq(masteryItem.key, normalized));
 
   await insertMasteryEvent(
     {
       key: existing.key,
       label: existing.label,
       type: existing.type,
-      kind: "correct",
+      kind: "introduced",
       example: "Marked known by user",
       payload: { manual_action: "mark_known" },
     },

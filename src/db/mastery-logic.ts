@@ -261,13 +261,6 @@ export function applyEvidenceSignal(
   );
 }
 
-// Minimum seen_count that makes an item read as "known" given its errors: error rate lands just under the
-// 0.15 "known" threshold, and never below the 3-seen learning floor. Shared by markMasteryKnown (the live
-// path) and foldMasteryAccounting (replay) so the bump is computed in exactly one place.
-export function minSeenForKnown(errorCount: number): number {
-  return errorCount === 0 ? 3 : Math.floor(errorCount / 0.149) + 1;
-}
-
 // Minimal projection of a mastery_event row needed to recompute accounting. Pure — no DB.
 export interface MasteryEventLike {
   createdAt: number;
@@ -315,8 +308,8 @@ export function evidenceContextFromPayload(
 }
 
 export interface MasteryAccounting extends MasteryCounters {
-  // Last active-retrieval time across the timeline (correct/error/gap signals, or an explicit manual-known
-  // override); null if the item has only ever been passively exposed. Feeds the row's decay anchor.
+  // Last active-retrieval time across the evidence timeline (correct/error/gap signals); learner status
+  // overrides are intent, not recall evidence, so they never move this clock.
   lastRetrievedAt: number | null;
 }
 
@@ -385,17 +378,6 @@ function applyRetentionAttempt(
   };
 }
 
-function applyManualKnownRetention(
-  prev: RetentionModel,
-  createdAt: number,
-): RetentionModel {
-  return {
-    stabilityDays: Math.max(prev.stabilityDays, 4),
-    difficulty: clamp(prev.difficulty - 0.05, 0.1, 0.95),
-    lastRetrievedAt: createdAt,
-  };
-}
-
 export function foldRetentionModel(events: MasteryEventLike[]): RetentionModel {
   let model: RetentionModel = {
     stabilityDays: 0,
@@ -413,19 +395,11 @@ export function foldRetentionModel(events: MasteryEventLike[]): RetentionModel {
     }
 
     const action = parseManualAction(ev.payloadJson);
-    switch (action?.manual_action) {
-      case "create_mastery_item":
-      case "projection_baseline":
-        model = retentionSeedFromSnapshot(action);
-        break;
-      case "mark_known":
-        model = applyManualKnownRetention(model, ev.createdAt);
-        break;
-      case "set_status":
-        if (action.status === "known") {
-          model = applyManualKnownRetention(model, ev.createdAt);
-        }
-        break;
+    // A projection baseline is an internal migration/rebuild checkpoint, not a
+    // learner action. All real manual actions (create, status override, clear,
+    // merge audit) are deliberately retention-neutral.
+    if (action?.manual_action === "projection_baseline") {
+      model = retentionSeedFromSnapshot(action);
     }
   }
   return model;
@@ -433,10 +407,10 @@ export function foldRetentionModel(events: MasteryEventLike[]): RetentionModel {
 
 // PROJECTOR: deterministically recompute an item's accounting snapshot (counts/status/lastSeenAt and the
 // retrieval anchor) from its full event timeline. Signal events fold through the SAME applySignal the live
-// write uses, so replay and the incremental path can never diverge; manual events (create / set_status /
-// mark_known / merge) replay from their payloads. This is what makes a scoring-formula change safe: tweak
-// the formula, then rebuild from events. It recomputes ONLY the code-owned accounting — user-owned fields
-// (notes / label / example, some edited via paths that write no event) live on the row and are left as-is.
+// write uses, so replay and the incremental path can never diverge. Learner/manual actions are audit-only:
+// an override expresses intent and must never fabricate evidence, rewrite computed status, or reset
+// retention. The sole exception is an internal projection_baseline checkpoint used to migrate incomplete
+// legacy histories. User-owned fields (notes / label / example and override metadata) stay on the row.
 export function foldMasteryAccounting(
   events: MasteryEventLike[],
 ): MasteryAccounting {
@@ -465,7 +439,6 @@ export function foldMasteryAccounting(
     }
     const action = parseManualAction(ev.payloadJson);
     switch (action?.manual_action) {
-      case "create_mastery_item":
       case "projection_baseline":
         state = {
           seenCount: action.seenCount ?? state.seenCount,
@@ -478,30 +451,10 @@ export function foldMasteryAccounting(
             ? lastRetrievedAt
             : action.lastRetrievedAt;
         break;
-      case "set_status":
-        state = {
-          ...state,
-          status: action.status ?? state.status,
-          lastSeenAt: ev.createdAt,
-        };
-        if (action.status === "known") lastRetrievedAt = ev.createdAt;
-        break;
-      case "mark_known":
-        state = {
-          seenCount: Math.max(
-            state.seenCount,
-            minSeenForKnown(state.errorCount),
-          ),
-          errorCount: state.errorCount,
-          status: "known",
-          lastSeenAt: ev.createdAt,
-        };
-        lastRetrievedAt = ev.createdAt;
-        break;
       default:
-        // merge_mastery_items and any other audit-only manual event: the count changes already arrive via
-        // the (key-rewritten) signal events folded above — just advance the recency clock.
-        state = { ...state, lastSeenAt: ev.createdAt };
+        // create/set/mark/clear/merge and unknown manual actions are audit-only. Merge count changes arrive
+        // through the key-rewritten evidence events; no manual action advances evidence recency.
+        break;
     }
   }
   return { ...state, lastRetrievedAt };

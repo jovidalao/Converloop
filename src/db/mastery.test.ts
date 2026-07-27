@@ -22,6 +22,28 @@ describe("deriveReplayListeningSignals (replay-review listening bookkeeping)", (
     ]);
   });
 
+  it("does not award correct evidence to other words on a partially wrong attempt", () => {
+    const signals = deriveReplayListeningSignals(
+      "The receipt is in this aisle",
+      ["receipt"],
+      tracked("receipt", "aisle"),
+    );
+    expect(signals.map((s) => [s.key, s.kind])).toEqual([
+      ["listening:receipt", "error"],
+    ]);
+  });
+
+  it("does not award correct evidence when the attempt failed without a missed expected token", () => {
+    const signals = deriveReplayListeningSignals(
+      "The receipt is here",
+      [],
+      tracked("receipt"),
+      undefined,
+      false,
+    );
+    expect(signals).toEqual([]);
+  });
+
   it("marks a tracked word heard correctly (in the sentence, not missed) as correct", () => {
     const signals = deriveReplayListeningSignals(
       "Where is the receipt?",
