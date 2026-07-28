@@ -1,4 +1,5 @@
 mod backup;
+mod backup_restore;
 mod edge_tts;
 mod llm;
 mod material;
@@ -93,6 +94,88 @@ const CREATE_MASTERY_EVENT_KEY_INDEX: &str =
 
 const CREATE_MASTERY_EVENT_TURN_INDEX: &str =
     "CREATE INDEX IF NOT EXISTS mastery_event_turn_idx ON mastery_event (turn_id);";
+
+// Target-language namespace for the learning ledger. This rebuild removes the
+// original global UNIQUE(key) constraint and replaces it with
+// UNIQUE(target_language, key). The external mastery key stays `type:value`.
+//
+// Rust migrations cannot read the authoritative WebView localStorage config.
+// Existing rows therefore receive an empty sentinel; the settings-mirror boot
+// hook first restores localStorage when needed, then TypeScript claims every
+// sentinel row exactly once for that live target language. Every mastery API
+// also awaits that same single-flight claim before accessing ledger data.
+const NAMESPACE_MASTERY_BY_TARGET_LANGUAGE: &str = r#"
+ALTER TABLE mastery_item RENAME TO mastery_item_v59;
+ALTER TABLE mastery_event RENAME TO mastery_event_v59;
+
+CREATE TABLE mastery_item (
+    id                     TEXT PRIMARY KEY NOT NULL,
+    target_language        TEXT NOT NULL DEFAULT '',
+    type                   TEXT NOT NULL,
+    key                    TEXT NOT NULL,
+    label                  TEXT NOT NULL,
+    status                 TEXT NOT NULL,
+    status_override        TEXT,
+    status_override_at     INTEGER,
+    status_override_reason TEXT,
+    seen_count             INTEGER NOT NULL DEFAULT 0,
+    error_count            INTEGER NOT NULL DEFAULT 0,
+    last_seen_at           INTEGER NOT NULL,
+    last_retrieved_at      INTEGER,
+    example                TEXT,
+    notes                  TEXT
+);
+
+CREATE TABLE mastery_event (
+    id              TEXT PRIMARY KEY NOT NULL,
+    created_at      INTEGER NOT NULL,
+    turn_id         TEXT,
+    target_language TEXT NOT NULL DEFAULT '',
+    key             TEXT NOT NULL,
+    label           TEXT NOT NULL,
+    type            TEXT NOT NULL,
+    kind            TEXT NOT NULL,
+    source          TEXT NOT NULL,
+    evidence        TEXT,
+    note            TEXT,
+    payload_json    TEXT
+);
+
+INSERT INTO mastery_item (
+    id, target_language, type, key, label, status,
+    status_override, status_override_at, status_override_reason,
+    seen_count, error_count, last_seen_at, last_retrieved_at, example, notes
+)
+SELECT
+    id, '', type, key, label, status,
+    status_override, status_override_at, status_override_reason,
+    seen_count, error_count, last_seen_at, last_retrieved_at, example, notes
+FROM mastery_item_v59;
+
+INSERT INTO mastery_event (
+    id, created_at, turn_id, target_language, key, label, type, kind,
+    source, evidence, note, payload_json
+)
+SELECT
+    id, created_at, turn_id, '',
+    key, label, type, kind, source, evidence, note, payload_json
+FROM mastery_event_v59;
+
+DROP TABLE mastery_item_v59;
+DROP TABLE mastery_event_v59;
+
+CREATE UNIQUE INDEX mastery_item_language_key_idx
+    ON mastery_item (target_language, key);
+CREATE INDEX mastery_event_language_key_created_idx
+    ON mastery_event (target_language, key, created_at);
+CREATE INDEX mastery_event_turn_idx ON mastery_event (turn_id);
+"#;
+
+// Stable language ownership for conversation production history. Existing
+// rows receive the same empty sentinel as v60 mastery and are claimed once by
+// TypeScript after settings-mirror recovery reveals the authoritative target.
+const ADD_CONVERSATION_TARGET_LANGUAGE: &str =
+    "ALTER TABLE conversation ADD COLUMN target_language TEXT NOT NULL DEFAULT '';";
 
 // Internal app continuity markers. Not user preferences, but they must migrate with backups.
 const CREATE_APP_STATE: &str = "\
@@ -892,6 +975,18 @@ pub fn run() {
             sql: ADD_TURN_PROVENANCE,
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 60,
+            description: "namespace_mastery_by_target_language",
+            sql: NAMESPACE_MASTERY_BY_TARGET_LANGUAGE,
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 61,
+            description: "add_conversation_target_language",
+            sql: ADD_CONVERSATION_TARGET_LANGUAGE,
+            kind: MigrationKind::Up,
+        },
     ];
 
     tauri::Builder::default()
@@ -928,6 +1023,7 @@ pub fn run() {
             persona_memory::delete_persona_memory,
             persona_memory::list_persona_memory_ids,
             backup::export_backup,
+            backup_restore::restore_backup_tables,
             stt::stt_transcribe,
             stt_local::local_asr_model_status,
             stt_local::local_asr_download_model,

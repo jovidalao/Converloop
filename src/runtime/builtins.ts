@@ -63,6 +63,7 @@ const conversationReply: ReplyProducer = {
           ...ctx.langs,
           listeningFocusWords: c.dictationFocusWords,
           replayNote,
+          weakItemsState: c.weakItemsState,
         })
       : undefined;
     return converse(
@@ -280,6 +281,7 @@ const tutorObserver: Observer = {
             turnId,
             mastery === "review" ? "review" : "tutor",
             ctx.evidenceContext,
+            ctx.langs.targetLanguage,
           );
         } else if (mastery === "listening" && ctx.dictationStandardAnswer) {
           await recordDictationAnalysis(

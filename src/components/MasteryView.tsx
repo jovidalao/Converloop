@@ -17,6 +17,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { type Locale, type TFunction, useTranslation } from "@/i18n";
 import { type DisplayError, describeError } from "@/lib/error-display";
 import type { MasteryLessonTarget } from "@/lib/mastery-lesson";
+import { loadConfig } from "../config";
 import type { DataEditPreview } from "../data-edit";
 import {
   deleteMasteryItem,
@@ -191,19 +192,19 @@ function evidenceContextLabel(context: EvidenceContext, t: TFunction): string {
 // Evidence timeline behind one learning item: every mastery_event recorded for
 // its key, newest first. Read-only — this is the audit trail that explains the
 // current status/counters.
-function MasteryHistory({ itemKey }: { itemKey: string }) {
+function MasteryHistory({ item }: { item: MasteryItem }) {
   const { t, locale } = useTranslation();
   const [events, setEvents] = useState<MasteryEvent[] | null>(null);
 
   useEffect(() => {
     let alive = true;
-    void listMasteryEvents(itemKey).then((rows) => {
+    void listMasteryEvents(item.key, 50, item.targetLanguage).then((rows) => {
       if (alive) setEvents(rows);
     });
     return () => {
       alive = false;
     };
-  }, [itemKey]);
+  }, [item.key, item.targetLanguage]);
 
   if (events === null) {
     return (
@@ -320,7 +321,11 @@ function MasteryRow({
   }, [lessonLoading, lessonText, lessonError, generateLesson]);
 
   async function save() {
-    await updateMasteryItem(item.key, { label, example, notes });
+    await updateMasteryItem(
+      item.key,
+      { label, example, notes },
+      item.targetLanguage,
+    );
     setEditing(false);
     onRefresh();
   }
@@ -333,7 +338,7 @@ function MasteryRow({
       }))
     )
       return;
-    await markMasteryKnown(item.key);
+    await markMasteryKnown(item.key, item.targetLanguage);
     onRefresh();
   }
 
@@ -345,7 +350,7 @@ function MasteryRow({
       }))
     )
       return;
-    await deleteMasteryItem(item.key);
+    await deleteMasteryItem(item.key, item.targetLanguage);
     onRefresh();
   }
 
@@ -582,7 +587,7 @@ function MasteryRow({
           )}
         </div>
       )}
-      {historyOpen && !editing && <MasteryHistory itemKey={item.key} />}
+      {historyOpen && !editing && <MasteryHistory item={item} />}
     </div>
   );
 }
@@ -609,9 +614,15 @@ export function MasteryView({
   const [applyBusy, setApplyBusy] = useState(false);
 
   const refresh = useCallback(async () => {
-    const all = await getAllMastery();
+    const targetLanguage = loadConfig().targetLanguage;
+    const all = await getAllMastery(targetLanguage);
     setItems(all);
-    setCorrections(await getLatestCorrections(all.map((it) => it.key)));
+    setCorrections(
+      await getLatestCorrections(
+        all.map((it) => it.key),
+        targetLanguage,
+      ),
+    );
   }, []);
 
   useEffect(() => {
@@ -652,7 +663,7 @@ export function MasteryView({
       }))
     )
       return;
-    await mergeMasteryItems(source.key, target.key);
+    await mergeMasteryItems(source.key, target.key, source.targetLanguage);
     await refresh();
   }
 

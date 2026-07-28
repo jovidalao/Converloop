@@ -40,6 +40,8 @@ export const en = {
     lessonNoWriteback: "No learning items to write back.",
     maintainerNoKey: "No API key configured",
     maintainerRunning: "Maintenance job already running",
+    maintainerLanguageChanged:
+      "The target language changed while the learner profile was updating. Run the update again for the current language.",
     sttNoProvider:
       "No speech-to-text provider selected. Choose one in Settings → Voice input.",
     sttNoKey:
@@ -61,6 +63,18 @@ export const en = {
       "A second conversation partner couldn't reply. The main reply was kept. {reason}",
     optionalCapabilityFailed:
       "An optional AI check failed. Your main reply was kept. {reason}",
+    conversationLanguageChanged:
+      "This conversation belongs to another target language. Switch back to that learning language in Settings, or start a new conversation.",
+    learningDataLanguageChanged:
+      "The target language changed after this preview. Review the change again before applying it.",
+    weakDrillRestart:
+      "This weak-item session uses legacy or different-language learning data. Start a new weak-item drill.",
+    weakDrillTutorDisabled:
+      "Weak-item training requires the Correction Tutor. Enable it in the Agent Library, then start or retry the drill.",
+    weakDrillBookkeepingRetry:
+      "The weak-item attempt could not be saved safely. Retry this turn before continuing.",
+    weakDrillComplete:
+      "This weak-item drill is complete. Start a new drill to keep practicing.",
   },
   speak: {
     play: "Read aloud",

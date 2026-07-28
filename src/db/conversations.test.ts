@@ -67,9 +67,9 @@ describe("renderDrillInstructions (built-in drill documents)", () => {
       },
     );
     expect(text).toContain("WEAK-SPOT RETRIEVAL DRILL");
-    expect(text.indexOf("grammar:article_usage")).toBeLessThan(
-      text.indexOf("gap:decline_request_politely"),
-    );
+    expect(text.indexOf("冠词使用")).toBeLessThan(text.indexOf("礼貌拒绝请求"));
+    expect(text).not.toContain("grammar:article_usage");
+    expect(text).not.toContain("gap:decline_request_politely");
     expect(text).toContain("help=none → reveal nothing");
     expect(text).toContain(
       "personalized variation rather than a verbatim copy",
@@ -173,6 +173,7 @@ describe("parseAgentModifiers legacy drill normalization", () => {
 describe("conversationType", () => {
   const base = {
     id: "c1",
+    targetLanguage: "en",
     title: "t",
     createdAt: 0,
     updatedAt: 0,

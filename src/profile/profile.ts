@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { AppConfig } from "../config";
-import { learningOnlyProfile } from "./sanity";
+import { normalizeMasteryLanguageScope } from "../db/mastery-scope";
+import { applyPreservedUserSections, learningOnlyProfile } from "./sanity";
 
 // Atomic read/write on the Rust side.
 export const readProfileRaw = () => invoke<string | null>("read_profile");
@@ -57,12 +58,34 @@ export function defaultProfile(config: AppConfig): string {
 `;
 }
 
+export function profileTargetLanguageScope(md: string): string | null {
+  const header = md
+    .split("\n")
+    .find((line) => /^#\s+Learner Profile\b/i.test(line.trim()));
+  const target = header?.match(/→\s*([^·\n]+?)(?:\s*·|\s*$)/)?.[1]?.trim();
+  if (!target) return null;
+  return normalizeMasteryLanguageScope(target) || null;
+}
+
+/**
+ * The Markdown file is the active-language read model, while SQLite retains
+ * every language's durable evidence. On a language switch, never expose the
+ * previous language's derived sections; preserve only learner-authored goals
+ * and practice preferences until the maintainer rebuilds the active projection.
+ */
+export function profileForConfig(raw: string, config: AppConfig): string {
+  const fallback = defaultProfile(config);
+  if (!raw.trim()) return fallback;
+  const safe = learningOnlyProfile(raw, fallback.split("\n")[0]);
+  const currentScope = normalizeMasteryLanguageScope(config.targetLanguage);
+  if (profileTargetLanguageScope(safe) === currentScope) return safe;
+  return applyPreservedUserSections(safe, fallback);
+}
+
 // Read the profile MD; if it does not exist or was accidentally emptied, return the default template (not written to disk — waits for the maintainer agent or the user's first write).
 export async function readProfile(config: AppConfig): Promise<string> {
   const raw = await readProfileRaw();
-  return raw?.trim()
-    ? learningOnlyProfile(raw, defaultProfile(config).split("\n")[0])
-    : defaultProfile(config);
+  return profileForConfig(raw ?? "", config);
 }
 
 const DEFAULT_CONVERSATION_PROFILE_CHARS = 6000;

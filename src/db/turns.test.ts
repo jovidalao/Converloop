@@ -1,8 +1,15 @@
+import { SQLiteSyncDialect } from "drizzle-orm/sqlite-core";
 import { describe, expect, it } from "vitest";
+import {
+  parseWeakItemsAttemptMetadata,
+  WEAK_ITEMS_ATTEMPT_METADATA_KEY,
+  WEAK_ITEMS_ATTEMPT_METADATA_SCHEMA,
+} from "../drills/weak-items-state";
 import type { Turn } from "./schema";
 import {
   formatTurns,
   parseTurnFeedback,
+  productionTurnInLanguage,
   serializeTurnFeedback,
   toHistoryTurns,
   visibleTurnInput,
@@ -56,6 +63,61 @@ describe("turn feedback serialization", () => {
     expect(parseTurnFeedback(json).prose).toBeNull();
     expect(parseTurnFeedback(json).diagnostic).toBeNull();
     expect(parseTurnFeedback(json).analysis?.is_correct).toBe(true);
+  });
+
+  it("keeps versioned weak-item attempt metadata beside structured feedback", () => {
+    const metadata = {
+      schema: WEAK_ITEMS_ATTEMPT_METADATA_SCHEMA,
+      targetKey: "grammar:articles",
+      assistance: "none" as const,
+      outcome: "independent_correct" as const,
+      bookkeeping: "pending" as const,
+      evidenceContext: {
+        modality: "writing" as const,
+        assistance: "none" as const,
+        elicitation: "review_task" as const,
+      },
+    } as const;
+    const json = serializeTurnFeedback(
+      {
+        is_correct: true,
+        corrected: "an answer",
+        natural: "an answer",
+        issues: [],
+        mastery_updates: [],
+        expression_gap: null,
+      },
+      undefined,
+      undefined,
+      metadata,
+    );
+
+    expect(parseTurnFeedback(json).analysis?.corrected).toBe("an answer");
+    expect(JSON.parse(json ?? "{}")).toHaveProperty(
+      WEAK_ITEMS_ATTEMPT_METADATA_KEY,
+      metadata,
+    );
+    expect(parseWeakItemsAttemptMetadata(json, "turn-1")).toEqual({
+      turnId: "turn-1",
+      targetKey: metadata.targetKey,
+      assistance: "none",
+      outcome: "independent_correct",
+      bookkeeping: "pending",
+      evidenceContext: metadata.evidenceContext,
+    });
+  });
+});
+
+describe("production turn language scope", () => {
+  it("requires authored, on-record, non-copied turns in the requested conversation language", () => {
+    const query = new SQLiteSyncDialect().sqlToQuery(
+      productionTurnInLanguage("es"),
+    );
+    expect(query.sql).toContain('"turn"."copied_from_turn_id" is null');
+    expect(query.sql).toContain('"turn"."origin" = ?');
+    expect(query.sql).toContain('"turn"."exclude_from_context" = ?');
+    expect(query.sql).toContain('"conversation"."target_language" = ?');
+    expect(query.params).toEqual(["user_authored", 0, "es"]);
   });
 });
 

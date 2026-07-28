@@ -4,7 +4,13 @@ import { DataEditOperation } from "../agents/data-editor";
 import { applyDataEditOperations } from "../data-edit";
 import { emitAppEvent } from "../lib/app-events";
 import { db } from "./client";
-import { type MemoryProposal, memoryProposal, turn } from "./schema";
+import { ensureLegacyConversationLanguageScope } from "./mastery-scope";
+import {
+  conversation,
+  type MemoryProposal,
+  memoryProposal,
+  turn,
+} from "./schema";
 
 const OperationListSchema = z.array(DataEditOperation);
 
@@ -92,9 +98,27 @@ export async function applyMemoryProposal(id: string): Promise<{
   if (!row) throw new Error("Memory proposal not found");
   if (row.status !== "pending")
     throw new Error("This memory proposal has already been processed");
+  if (!row.turnId) {
+    throw new Error("Memory proposal is missing its source learning turn");
+  }
+
+  await ensureLegacyConversationLanguageScope();
+  const [source] = await db
+    .select({ targetLanguage: conversation.targetLanguage })
+    .from(turn)
+    .innerJoin(conversation, eq(turn.conversationId, conversation.id))
+    .where(eq(turn.id, row.turnId))
+    .limit(1);
+  if (!source?.targetLanguage) {
+    throw new Error("Memory proposal source language is unavailable");
+  }
 
   const operations = parseOperations(row.operationsJson);
-  const result = await applyDataEditOperations(operations, row.summary);
+  const result = await applyDataEditOperations(
+    operations,
+    row.summary,
+    source.targetLanguage,
+  );
   await db
     .update(memoryProposal)
     .set({

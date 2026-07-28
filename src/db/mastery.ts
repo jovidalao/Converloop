@@ -22,6 +22,14 @@ import {
   statusFromCounts,
 } from "./mastery-logic";
 import {
+  ensureLegacyMasteryLanguageScope,
+  masteryEventInScope,
+  masteryEventKeyInScope,
+  masteryItemInScope,
+  masteryItemKeyInScope,
+  normalizeMasteryLanguageScope,
+} from "./mastery-scope";
+import {
   type MasteryEvent as MasteryEventRow,
   type MasteryItem,
   masteryEvent,
@@ -60,11 +68,16 @@ type MasteryEventSource = "tutor" | "review" | "manual";
 // read them back (getListeningFocus). The legacy "dictation:*" aggregate is excluded for the same reason.
 const LISTENING_KEY_PREFIX = "listening:";
 
-function excludeListeningKeys() {
+function excludeListeningKeys(scope: string) {
   return and(
+    masteryItemInScope(scope),
     notLike(masteryItem.key, `${LISTENING_KEY_PREFIX}%`),
     notLike(masteryItem.key, "dictation:%"),
   );
+}
+
+async function activeMasteryScope(targetLanguage?: string): Promise<string> {
+  return ensureLegacyMasteryLanguageScope(targetLanguage);
 }
 
 export function isListeningKey(key: string): boolean {
@@ -82,6 +95,7 @@ export function isIsolatedDrillKey(key: string): boolean {
 async function insertMasteryEvent(
   sig: Signal,
   now: number,
+  scope: string,
   turnId?: string,
   source: MasteryEventSource = "tutor",
 ): Promise<void> {
@@ -89,6 +103,7 @@ async function insertMasteryEvent(
     id: crypto.randomUUID(),
     createdAt: now,
     turnId: turnId ?? null,
+    targetLanguage: scope,
     key: sig.key,
     label: sig.label,
     type: sig.type,
@@ -101,11 +116,15 @@ async function insertMasteryEvent(
 }
 
 // Upsert by mastery_key and run applySignal. Counts/status are entirely managed by code.
-async function upsertSignal(sig: Signal, now: number): Promise<void> {
+async function upsertSignal(
+  sig: Signal,
+  now: number,
+  scope: string,
+): Promise<void> {
   const [existing] = await db
     .select()
     .from(masteryItem)
-    .where(eq(masteryItem.key, sig.key))
+    .where(masteryItemKeyInScope(scope, sig.key))
     .limit(1);
 
   // An active retrieval (correct/error/gap) resets the forgetting clock; passive exposure (introduced)
@@ -135,7 +154,7 @@ async function upsertSignal(sig: Signal, now: number): Promise<void> {
           ? existing.notes
           : (sig.note ?? existing.notes),
       })
-      .where(eq(masteryItem.key, sig.key));
+      .where(masteryItemKeyInScope(scope, sig.key));
   } else {
     const fresh = applyEvidenceSignal(
       { seenCount: 0, errorCount: 0 },
@@ -145,6 +164,7 @@ async function upsertSignal(sig: Signal, now: number): Promise<void> {
     );
     await db.insert(masteryItem).values({
       id: crypto.randomUUID(),
+      targetLanguage: scope,
       type: sig.type,
       key: sig.key,
       label: sig.label,
@@ -162,6 +182,7 @@ async function upsertSignal(sig: Signal, now: number): Promise<void> {
 // One turn of bookkeeping: derive signals → upsert one by one + persist events. A second occurrence of the same key is an update, not an insert.
 async function recordAnalysisInner(
   analysis: TutorAnalysis,
+  scope: string,
   turnId?: string,
   source: MasteryEventSource = "tutor",
   evidenceContext?: EvidenceContextInput,
@@ -180,18 +201,19 @@ async function recordAnalysisInner(
         }
       : undefined,
   }));
-  await recordSignalsInner(signals, turnId, source, now);
+  await recordSignalsInner(signals, scope, turnId, source, now);
 }
 
 async function recordSignalsInner(
   signals: Signal[],
+  scope: string,
   turnId: string | undefined,
   source: MasteryEventSource,
   now: number = Date.now(),
 ): Promise<void> {
   for (const sig of signals) {
-    await upsertSignal(sig, now);
-    await insertMasteryEvent(sig, now, turnId, source);
+    await upsertSignal(sig, now, scope);
+    await insertMasteryEvent(sig, now, scope, turnId, source);
   }
 }
 
@@ -213,14 +235,163 @@ export function recordAnalysis(
   turnId?: string,
   source: MasteryEventSource = "tutor",
   evidenceContext?: EvidenceContextInput,
+  targetLanguage?: string,
 ): Promise<void> {
-  return enqueueMasteryWrite(() =>
-    recordAnalysisInner(analysis, turnId, source, evidenceContext),
-  );
+  const requestedScope = targetLanguage
+    ? normalizeMasteryLanguageScope(targetLanguage)
+    : undefined;
+  // Start the boot wait and freeze its resulting scope at API-call time. The
+  // serialized writer may not run until later, after settings have changed.
+  const scopeReady = ensureLegacyMasteryLanguageScope(requestedScope);
+  return enqueueMasteryWrite(async () => {
+    const scope = await scopeReady;
+    await recordAnalysisInner(analysis, scope, turnId, source, evidenceContext);
+  });
+}
+
+/**
+ * Weak-item attempts may be retried after either the event write or the turn
+ * metadata update fails. Append each turn/key/kind event once, then rebuild the
+ * item from its event timeline. Rebuilding on every retry closes the crash gap
+ * between event append and snapshot projection without incrementing twice.
+ */
+export function recordAnalysisIdempotent(
+  analysis: TutorAnalysis,
+  turnId: string,
+  source: MasteryEventSource,
+  evidenceContext: EvidenceContextInput,
+  targetLanguage: string,
+): Promise<void> {
+  const scope = normalizeMasteryLanguageScope(targetLanguage);
+  return enqueueMasteryWrite(async () => {
+    await ensureLegacyMasteryLanguageScope(scope);
+    const now = Date.now();
+    const signals = deriveSignals(analysis).map((signal) => ({
+      ...signal,
+      evidenceContext: {
+        ...evidenceContext,
+        outcome:
+          evidenceContext.outcome ?? evidenceOutcomeForSignal(signal.kind),
+      },
+    }));
+
+    for (const sig of signals) {
+      let [item] = await db
+        .select()
+        .from(masteryItem)
+        .where(masteryItemKeyInScope(scope, sig.key))
+        .limit(1);
+      if (!item) {
+        await db.insert(masteryItem).values({
+          id: crypto.randomUUID(),
+          targetLanguage: scope,
+          type: sig.type,
+          key: sig.key,
+          label: sig.label,
+          status: statusFromCounts(0, 0),
+          seenCount: 0,
+          errorCount: 0,
+          lastSeenAt: now,
+          lastRetrievedAt: null,
+          example: sig.example ?? null,
+          notes: sig.note ?? null,
+        });
+        [item] = await db
+          .select()
+          .from(masteryItem)
+          .where(masteryItemKeyInScope(scope, sig.key))
+          .limit(1);
+      } else {
+        await db
+          .update(masteryItem)
+          .set({
+            label: sig.label,
+            example: sig.example ?? item.example,
+            notes: item.notes?.trim() ? item.notes : (sig.note ?? item.notes),
+          })
+          .where(masteryItemKeyInScope(scope, sig.key));
+      }
+
+      const [existingEvent] = await db
+        .select({ id: masteryEvent.id })
+        .from(masteryEvent)
+        .where(
+          and(
+            eq(masteryEvent.targetLanguage, scope),
+            eq(masteryEvent.turnId, turnId),
+            eq(masteryEvent.source, source),
+            eq(masteryEvent.key, sig.key),
+            eq(masteryEvent.kind, sig.kind),
+          ),
+        )
+        .limit(1);
+      if (!existingEvent) {
+        const priorEvents = await db
+          .select({
+            createdAt: masteryEvent.createdAt,
+            kind: masteryEvent.kind,
+            source: masteryEvent.source,
+            payloadJson: masteryEvent.payloadJson,
+          })
+          .from(masteryEvent)
+          .where(masteryEventKeyInScope(scope, sig.key))
+          .orderBy(asc(masteryEvent.createdAt));
+        const eventAt = Math.max(
+          now,
+          (item?.lastSeenAt ?? 0) + 2,
+          (priorEvents.at(-1)?.createdAt ?? 0) + 2,
+        );
+        const replay =
+          priorEvents.length > 0 ? foldMasteryAccounting(priorEvents) : null;
+        const snapshotHasUnloggedEvidence = item
+          ? replay
+            ? replay.seenCount !== item.seenCount ||
+              replay.errorCount !== item.errorCount ||
+              replay.status !== item.status ||
+              replay.lastSeenAt !== item.lastSeenAt ||
+              replay.lastRetrievedAt !== item.lastRetrievedAt
+            : item.seenCount > 0 ||
+              item.errorCount > 0 ||
+              item.lastRetrievedAt !== null
+          : false;
+        if (item && snapshotHasUnloggedEvidence) {
+          await insertMasteryEvent(
+            {
+              key: item.key,
+              label: item.label,
+              type: item.type,
+              kind: "introduced",
+              example: "Projection baseline for pre-event learning history",
+              payload: projectionBaselinePayload(item),
+            },
+            eventAt - 1,
+            scope,
+            undefined,
+            "manual",
+          );
+        }
+        await insertMasteryEvent(sig, eventAt, scope, turnId, source);
+      }
+      await rebuildMasteryInner(sig.key, scope);
+    }
+  });
 }
 
 export function recordSignals(
   signals: Signal[],
+  turnId?: string,
+  source: MasteryEventSource = "review",
+  targetLanguage?: string,
+): Promise<void> {
+  const requestedScope = targetLanguage
+    ? normalizeMasteryLanguageScope(targetLanguage)
+    : undefined;
+  return recordSignalsInScope(signals, requestedScope, turnId, source);
+}
+
+function recordSignalsInScope(
+  signals: Signal[],
+  requestedScope: string | undefined,
   turnId?: string,
   source: MasteryEventSource = "review",
 ): Promise<void> {
@@ -228,9 +399,11 @@ export function recordSignals(
     ...sig,
     key: normalizeKey(sig.key),
   }));
-  return enqueueMasteryWrite(() =>
-    recordSignalsInner(normalized, turnId, source),
-  );
+  const scopeReady = ensureLegacyMasteryLanguageScope(requestedScope);
+  return enqueueMasteryWrite(async () => {
+    const scope = await scopeReady;
+    await recordSignalsInner(normalized, scope, turnId, source);
+  });
 }
 
 // Word tokens of a sentence, lowercased with punctuation stripped — the comparison unit for listening bookkeeping.
@@ -262,6 +435,9 @@ export async function recordDictationAnalysis(
   targetLanguage?: string,
   evidenceContext?: EvidenceContextInput,
 ): Promise<void> {
+  const scope = await ensureLegacyMasteryLanguageScope(
+    targetLanguage ? normalizeMasteryLanguageScope(targetLanguage) : undefined,
+  );
   const withContext = (signal: Signal): Signal => ({
     ...signal,
     evidenceContext: evidenceContext
@@ -279,7 +455,12 @@ export async function recordDictationAnalysis(
   const tracked = await db
     .select({ key: masteryItem.key, label: masteryItem.label })
     .from(masteryItem)
-    .where(like(masteryItem.key, `${LISTENING_KEY_PREFIX}%`));
+    .where(
+      and(
+        masteryItemInScope(scope),
+        like(masteryItem.key, `${LISTENING_KEY_PREFIX}%`),
+      ),
+    );
   const heardWords = sentenceWords(standardAnswer, targetLanguage);
   const correctSignals: Signal[] = tracked
     .filter(
@@ -299,7 +480,7 @@ export async function recordDictationAnalysis(
 
   const signals = [...errorSignals, ...correctSignals];
   if (signals.length === 0) return;
-  await recordSignals(signals, turnId, "tutor");
+  await recordSignalsInScope(signals, scope, turnId, "tutor");
 }
 
 // PURE decision for replay-review (DictationReviewView) listening bookkeeping. The offline grader can't
@@ -370,10 +551,18 @@ export async function recordReplayListening(
   evidenceContext?: EvidenceContextInput,
   attemptCorrect?: boolean,
 ): Promise<void> {
+  const scope = await ensureLegacyMasteryLanguageScope(
+    targetLanguage ? normalizeMasteryLanguageScope(targetLanguage) : undefined,
+  );
   const tracked = await db
     .select({ key: masteryItem.key, label: masteryItem.label })
     .from(masteryItem)
-    .where(like(masteryItem.key, `${LISTENING_KEY_PREFIX}%`));
+    .where(
+      and(
+        masteryItemInScope(scope),
+        like(masteryItem.key, `${LISTENING_KEY_PREFIX}%`),
+      ),
+    );
   const signals = deriveReplayListeningSignals(
     sentence,
     missedTexts,
@@ -390,17 +579,22 @@ export async function recordReplayListening(
       : undefined,
   }));
   if (signals.length === 0) return;
-  await recordSignals(signals, turnId, "review");
+  await recordSignalsInScope(signals, scope, turnId, "review");
 }
 
 // Listening words worth re-exposing in the next dictation sentences: tracked listening items that are not yet
 // reliably heard, most-missed and most-recent first. Returns the bare words (the label is the word verbatim).
-export async function getListeningFocusWords(limit = 6): Promise<string[]> {
+export async function getListeningFocusWords(
+  limit = 6,
+  targetLanguage?: string,
+): Promise<string[]> {
+  const scope = await activeMasteryScope(targetLanguage);
   const rows = await db
     .select({ key: masteryItem.key, label: masteryItem.label })
     .from(masteryItem)
     .where(
       and(
+        masteryItemInScope(scope),
         like(masteryItem.key, `${LISTENING_KEY_PREFIX}%`),
         sql`${effectiveStatusSql} <> 'known'`,
       ),
@@ -416,12 +610,16 @@ export async function getListeningFocusWords(limit = 6): Promise<string[]> {
 }
 
 // Count of listening words still shaky — drives the daily-training dictation suggestion.
-export async function countListeningFocusWords(): Promise<number> {
+export async function countListeningFocusWords(
+  targetLanguage?: string,
+): Promise<number> {
+  const scope = await activeMasteryScope(targetLanguage);
   const rows = await db
     .select({ n: sql<number>`count(*)` })
     .from(masteryItem)
     .where(
       and(
+        masteryItemInScope(scope),
         like(masteryItem.key, `${LISTENING_KEY_PREFIX}%`),
         sql`${effectiveStatusSql} <> 'known'`,
       ),
@@ -430,7 +628,11 @@ export async function countListeningFocusWords(): Promise<number> {
 }
 
 // Weak-items table for the tutor agent: prioritize struggling, high error rate, recently seen.
-export async function getWeakList(limit = 15): Promise<WeakItem[]> {
+export async function getWeakList(
+  limit = 15,
+  targetLanguage?: string,
+): Promise<WeakItem[]> {
+  const scope = await activeMasteryScope(targetLanguage);
   const rows = await db
     .select({
       key: masteryItem.key,
@@ -441,7 +643,9 @@ export async function getWeakList(limit = 15): Promise<WeakItem[]> {
       notes: masteryItem.notes,
     })
     .from(masteryItem)
-    .where(and(sql`${effectiveStatusSql} <> 'known'`, excludeListeningKeys()))
+    .where(
+      and(sql`${effectiveStatusSql} <> 'known'`, excludeListeningKeys(scope)),
+    )
     .orderBy(
       // +2 denominator shrinkage: pushes sparse items down so that "1/1 error = 100%" noise
       // doesn't outrank a genuinely recurring problem like 6/9 (6/11≈0.55 > 1/3≈0.33).
@@ -461,7 +665,9 @@ export interface MasteryKeyHint {
 
 export async function getMasteryKeyHints(
   limit = 40,
+  targetLanguage?: string,
 ): Promise<MasteryKeyHint[]> {
+  const scope = await activeMasteryScope(targetLanguage);
   return db
     .select({
       key: masteryItem.key,
@@ -470,15 +676,19 @@ export async function getMasteryKeyHints(
       status: effectiveStatusSql,
     })
     .from(masteryItem)
-    .where(excludeListeningKeys())
+    .where(excludeListeningKeys(scope))
     .orderBy(desc(masteryItem.lastSeenAt))
     .limit(limit);
 }
 
-export async function getAllMastery(): Promise<MasteryItem[]> {
+export async function getAllMastery(
+  targetLanguage?: string,
+): Promise<MasteryItem[]> {
+  const scope = await activeMasteryScope(targetLanguage);
   const rows = await db
     .select()
     .from(masteryItem)
+    .where(masteryItemInScope(scope))
     .orderBy(desc(masteryItem.lastSeenAt));
   return rows.map((row) => ({ ...row, status: effectiveStatus(row) }));
 }
@@ -489,11 +699,13 @@ export async function getAllMastery(): Promise<MasteryItem[]> {
 export async function listMasteryEvents(
   key: string,
   limit = 50,
+  targetLanguage?: string,
 ): Promise<MasteryEventRow[]> {
+  const scope = await activeMasteryScope(targetLanguage);
   return db
     .select()
     .from(masteryEvent)
-    .where(eq(masteryEvent.key, normalizeKey(key)))
+    .where(masteryEventKeyInScope(scope, normalizeKey(key)))
     .orderBy(desc(masteryEvent.createdAt))
     .limit(limit);
 }
@@ -538,8 +750,10 @@ function parseCorrection(payloadJson: string | null): MasteryCorrection | null {
 // usable fix.
 export async function getLatestCorrections(
   keys: string[],
+  targetLanguage?: string,
 ): Promise<Map<string, MasteryCorrection>> {
   if (keys.length === 0) return new Map();
+  const scope = await activeMasteryScope(targetLanguage);
   const normalized = Array.from(new Set(keys.map(normalizeKey)));
   const rows = await db
     .select({
@@ -549,6 +763,7 @@ export async function getLatestCorrections(
     .from(masteryEvent)
     .where(
       and(
+        masteryEventInScope(scope),
         inArray(masteryEvent.key, normalized),
         eq(masteryEvent.kind, "error"),
       ),
@@ -604,12 +819,12 @@ function manualTimelineNeedsBaseline(
   });
 }
 
-async function rebuildMasteryInner(key: string): Promise<void> {
+async function rebuildMasteryInner(key: string, scope: string): Promise<void> {
   const k = normalizeKey(key);
   const [item] = await db
     .select()
     .from(masteryItem)
-    .where(eq(masteryItem.key, k))
+    .where(masteryItemKeyInScope(scope, k))
     .limit(1);
   if (!item) return;
 
@@ -621,7 +836,7 @@ async function rebuildMasteryInner(key: string): Promise<void> {
       payloadJson: masteryEvent.payloadJson,
     })
     .from(masteryEvent)
-    .where(eq(masteryEvent.key, k))
+    .where(masteryEventKeyInScope(scope, k))
     .orderBy(asc(masteryEvent.createdAt));
   if (events.length === 0) return;
 
@@ -640,6 +855,7 @@ async function rebuildMasteryInner(key: string): Promise<void> {
         payload: baseline,
       },
       now,
+      scope,
       undefined,
       "manual",
     );
@@ -681,21 +897,27 @@ async function rebuildMasteryInner(key: string): Promise<void> {
       lastSeenAt: acc.lastSeenAt,
       lastRetrievedAt: acc.lastRetrievedAt,
     })
-    .where(eq(masteryItem.key, k));
+    .where(masteryItemKeyInScope(scope, k));
 }
 
 export function rebuildMastery(key: string): Promise<void> {
-  return enqueueMasteryWrite(() => rebuildMasteryInner(key));
+  const scopeReady = ensureLegacyMasteryLanguageScope();
+  return enqueueMasteryWrite(async () => {
+    const scope = await scopeReady;
+    await rebuildMasteryInner(key, scope);
+  });
 }
 
 // Rebuild every item that has events. Use after a scoring-formula change. Returns the number of keys
 // processed. Serialized through the same write chain as ordinary bookkeeping (the DB client queues writes).
 export async function rebuildAllMastery(): Promise<number> {
+  const scope = await activeMasteryScope();
   const keys = await db
     .selectDistinct({ key: masteryEvent.key })
-    .from(masteryEvent);
+    .from(masteryEvent)
+    .where(masteryEventInScope(scope));
   for (const { key } of keys) {
-    await rebuildMastery(key);
+    await enqueueMasteryWrite(() => rebuildMasteryInner(key, scope));
   }
   return keys.length;
 }
@@ -703,7 +925,9 @@ export async function rebuildAllMastery(): Promise<number> {
 export async function updateMasteryItem(
   key: string,
   patch: { label?: string; notes?: string | null; example?: string | null },
+  targetLanguage?: string,
 ): Promise<void> {
+  const scope = await activeMasteryScope(targetLanguage);
   const updates: Partial<typeof masteryItem.$inferInsert> = {};
   if (patch.label !== undefined) updates.label = patch.label.trim();
   if (patch.notes !== undefined)
@@ -712,24 +936,31 @@ export async function updateMasteryItem(
     updates.example = patch.example?.trim() ? patch.example.trim() : null;
 
   if (Object.keys(updates).length === 0) return;
-  await db.update(masteryItem).set(updates).where(eq(masteryItem.key, key));
+  await db
+    .update(masteryItem)
+    .set(updates)
+    .where(masteryItemKeyInScope(scope, normalizeKey(key)));
 }
 
-export async function createManualMasteryItem(input: {
-  key: string;
-  label: string;
-  type: MasteryType;
-  status?: MasteryStatus;
-  example?: string | null;
-  notes?: string | null;
-}): Promise<void> {
+export async function createManualMasteryItem(
+  input: {
+    key: string;
+    label: string;
+    type: MasteryType;
+    status?: MasteryStatus;
+    example?: string | null;
+    notes?: string | null;
+  },
+  targetLanguage?: string,
+): Promise<void> {
+  const scope = await activeMasteryScope(targetLanguage);
   const now = Date.now();
   const key = normalizeKey(input.key);
   const status = input.status ?? "learning";
   const [existing] = await db
     .select({ key: masteryItem.key })
     .from(masteryItem)
-    .where(eq(masteryItem.key, key))
+    .where(masteryItemKeyInScope(scope, key))
     .limit(1);
 
   if (existing) {
@@ -749,6 +980,7 @@ export async function createManualMasteryItem(input: {
 
   await db.insert(masteryItem).values({
     id: crypto.randomUUID(),
+    targetLanguage: scope,
     type: input.type,
     key,
     label: input.label.trim(),
@@ -777,6 +1009,7 @@ export async function createManualMasteryItem(input: {
       },
     },
     now,
+    scope,
     undefined,
     "manual",
   );
@@ -785,12 +1018,14 @@ export async function createManualMasteryItem(input: {
 export async function setMasteryStatus(
   key: string,
   status: MasteryStatus,
+  targetLanguage?: string,
 ): Promise<void> {
+  const scope = await activeMasteryScope(targetLanguage);
   const normalized = normalizeKey(key);
   const [existing] = await db
     .select()
     .from(masteryItem)
-    .where(eq(masteryItem.key, normalized))
+    .where(masteryItemKeyInScope(scope, normalized))
     .limit(1);
   if (!existing) return;
 
@@ -802,7 +1037,7 @@ export async function setMasteryStatus(
       statusOverrideAt: now,
       statusOverrideReason: "confirmed_manual_edit",
     })
-    .where(eq(masteryItem.key, normalized));
+    .where(masteryItemKeyInScope(scope, normalized));
 
   await insertMasteryEvent(
     {
@@ -814,18 +1049,23 @@ export async function setMasteryStatus(
       payload: { manual_action: "set_status", status },
     },
     now,
+    scope,
     undefined,
     "manual",
   );
 }
 
 /** Return an item to its evidence-derived status without changing evidence. */
-export async function clearMasteryStatusOverride(key: string): Promise<void> {
+export async function clearMasteryStatusOverride(
+  key: string,
+  targetLanguage?: string,
+): Promise<void> {
+  const scope = await activeMasteryScope(targetLanguage);
   const normalized = normalizeKey(key);
   const [existing] = await db
     .select()
     .from(masteryItem)
-    .where(eq(masteryItem.key, normalized))
+    .where(masteryItemKeyInScope(scope, normalized))
     .limit(1);
   if (!existing?.statusOverride) return;
 
@@ -837,7 +1077,7 @@ export async function clearMasteryStatusOverride(key: string): Promise<void> {
       statusOverrideAt: null,
       statusOverrideReason: null,
     })
-    .where(eq(masteryItem.key, normalized));
+    .where(masteryItemKeyInScope(scope, normalized));
 
   await insertMasteryEvent(
     {
@@ -852,19 +1092,28 @@ export async function clearMasteryStatusOverride(key: string): Promise<void> {
       },
     },
     now,
+    scope,
     undefined,
     "manual",
   );
 }
 
-export async function deleteMasteryItem(key: string): Promise<void> {
-  await db.delete(masteryItem).where(eq(masteryItem.key, key));
+export async function deleteMasteryItem(
+  key: string,
+  targetLanguage?: string,
+): Promise<void> {
+  const scope = await activeMasteryScope(targetLanguage);
+  await db
+    .delete(masteryItem)
+    .where(masteryItemKeyInScope(scope, normalizeKey(key)));
 }
 
 export async function mergeMasteryItems(
   sourceKeyRaw: string,
   targetKeyRaw: string,
+  targetLanguage?: string,
 ): Promise<void> {
+  const scope = await activeMasteryScope(targetLanguage);
   const sourceKey = normalizeKey(sourceKeyRaw);
   const targetKey = normalizeKey(targetKeyRaw);
   if (!sourceKey || !targetKey || sourceKey === targetKey) return;
@@ -873,12 +1122,12 @@ export async function mergeMasteryItems(
     db
       .select()
       .from(masteryItem)
-      .where(eq(masteryItem.key, sourceKey))
+      .where(masteryItemKeyInScope(scope, sourceKey))
       .limit(1),
     db
       .select()
       .from(masteryItem)
-      .where(eq(masteryItem.key, targetKey))
+      .where(masteryItemKeyInScope(scope, targetKey))
       .limit(1),
   ]);
   const from = source[0];
@@ -908,13 +1157,13 @@ export async function mergeMasteryItems(
       example: to.example ?? from.example,
       notes: to.notes?.trim() ? to.notes : from.notes,
     })
-    .where(eq(masteryItem.key, targetKey));
+    .where(masteryItemKeyInScope(scope, targetKey));
 
   await db
     .update(masteryEvent)
     .set({ key: targetKey, label: to.label, type: to.type })
-    .where(eq(masteryEvent.key, sourceKey));
-  await db.delete(masteryItem).where(eq(masteryItem.key, sourceKey));
+    .where(masteryEventKeyInScope(scope, sourceKey));
+  await db.delete(masteryItem).where(masteryItemKeyInScope(scope, sourceKey));
   await insertMasteryEvent(
     {
       key: targetKey,
@@ -934,17 +1183,22 @@ export async function mergeMasteryItems(
       },
     },
     now,
+    scope,
     undefined,
     "manual",
   );
 }
 
-export async function markMasteryKnown(key: string): Promise<void> {
+export async function markMasteryKnown(
+  key: string,
+  targetLanguage?: string,
+): Promise<void> {
+  const scope = await activeMasteryScope(targetLanguage);
   const normalized = normalizeKey(key);
   const [existing] = await db
     .select()
     .from(masteryItem)
-    .where(eq(masteryItem.key, normalized))
+    .where(masteryItemKeyInScope(scope, normalized))
     .limit(1);
   if (!existing) return;
 
@@ -956,7 +1210,7 @@ export async function markMasteryKnown(key: string): Promise<void> {
       statusOverrideAt: now,
       statusOverrideReason: "learner_marked_known",
     })
-    .where(eq(masteryItem.key, normalized));
+    .where(masteryItemKeyInScope(scope, normalized));
 
   await insertMasteryEvent(
     {
@@ -968,6 +1222,7 @@ export async function markMasteryKnown(key: string): Promise<void> {
       payload: { manual_action: "mark_known" },
     },
     now,
+    scope,
     undefined,
     "manual",
   );
@@ -992,7 +1247,11 @@ export interface ReviewItem {
 // Review candidates feed natural reuse in conversation. Includes non-known items AND "known" items whose
 // recall has decayed (rankReviewDue applies the threshold) — so a word mastered months ago resurfaces
 // instead of being retired forever. Listening/drill keys are excluded.
-export async function getReviewDueList(limit = 5): Promise<ReviewItem[]> {
+export async function getReviewDueList(
+  limit = 5,
+  targetLanguage?: string,
+): Promise<ReviewItem[]> {
+  const scope = await activeMasteryScope(targetLanguage);
   const rows = await db
     .select({
       key: masteryItem.key,
@@ -1007,7 +1266,7 @@ export async function getReviewDueList(limit = 5): Promise<ReviewItem[]> {
       notes: masteryItem.notes,
     })
     .from(masteryItem)
-    .where(excludeListeningKeys());
+    .where(excludeListeningKeys(scope));
   if (rows.length === 0) return [];
 
   const events = await db
@@ -1020,9 +1279,12 @@ export async function getReviewDueList(limit = 5): Promise<ReviewItem[]> {
     })
     .from(masteryEvent)
     .where(
-      inArray(
-        masteryEvent.key,
-        rows.map((item) => item.key),
+      and(
+        masteryEventInScope(scope),
+        inArray(
+          masteryEvent.key,
+          rows.map((item) => item.key),
+        ),
       ),
     )
     .orderBy(desc(masteryEvent.createdAt));
@@ -1080,7 +1342,9 @@ export interface ComfortableItem {
 
 export async function getComfortableList(
   limit = 8,
+  targetLanguage?: string,
 ): Promise<ComfortableItem[]> {
+  const scope = await activeMasteryScope(targetLanguage);
   return db
     .select({
       key: masteryItem.key,
@@ -1091,7 +1355,9 @@ export async function getComfortableList(
       notes: masteryItem.notes,
     })
     .from(masteryItem)
-    .where(and(sql`${effectiveStatusSql} = 'known'`, excludeListeningKeys()))
+    .where(
+      and(sql`${effectiveStatusSql} = 'known'`, excludeListeningKeys(scope)),
+    )
     .orderBy(desc(masteryItem.seenCount), desc(masteryItem.lastSeenAt))
     .limit(limit);
 }
@@ -1112,7 +1378,10 @@ export interface MaintainerData {
   recentlyKnown: { label: string; key: string }[];
 }
 
-export async function getMaintainerData(): Promise<MaintainerData> {
+export async function getMaintainerData(
+  targetLanguage?: string,
+): Promise<MaintainerData> {
+  const scope = await activeMasteryScope(targetLanguage);
   const weak = await db
     .select({
       label: masteryItem.label,
@@ -1126,7 +1395,9 @@ export async function getMaintainerData(): Promise<MaintainerData> {
       notes: masteryItem.notes,
     })
     .from(masteryItem)
-    .where(and(sql`${effectiveStatusSql} <> 'known'`, excludeListeningKeys()))
+    .where(
+      and(sql`${effectiveStatusSql} <> 'known'`, excludeListeningKeys(scope)),
+    )
     .orderBy(
       // +2 denominator shrinkage: pushes sparse items down so that "1/1 error = 100%" noise
       // doesn't outrank a genuinely recurring problem like 6/9 (6/11≈0.55 > 1/3≈0.33).
@@ -1138,7 +1409,13 @@ export async function getMaintainerData(): Promise<MaintainerData> {
   const recentlyKnown = await db
     .select({ label: masteryItem.label, key: masteryItem.key })
     .from(masteryItem)
-    .where(sql`${effectiveStatusSql} = 'known'`)
+    .where(
+      and(
+        masteryItemInScope(scope),
+        sql`${effectiveStatusSql} = 'known'`,
+        excludeListeningKeys(scope),
+      ),
+    )
     .orderBy(desc(masteryItem.lastSeenAt))
     .limit(10);
 

@@ -1,4 +1,9 @@
-import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import {
+  integer,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from "drizzle-orm/sqlite-core";
 import {
   MASTERY_STATUS_VALUES,
   MASTERY_TYPE_VALUES,
@@ -15,30 +20,42 @@ export const TURN_ORIGIN_VALUES = [
 export type TurnOrigin = (typeof TURN_ORIGIN_VALUES)[number];
 
 // Mirrors src-tauri's migration (create_mastery_item). Both sides kept in sync manually.
-export const masteryItem = sqliteTable("mastery_item", {
-  id: text("id").primaryKey(),
-  type: text("type", {
-    enum: MASTERY_TYPE_VALUES,
-  }).notNull(),
-  key: text("key").notNull().unique(), // stable upsert key = Issue.mastery_key
-  label: text("label").notNull(),
-  status: text("status", {
-    enum: MASTERY_STATUS_VALUES,
-  }).notNull(),
-  statusOverride: text("status_override", {
-    enum: MASTERY_STATUS_VALUES,
-  }),
-  statusOverrideAt: integer("status_override_at"),
-  statusOverrideReason: text("status_override_reason"),
-  seenCount: integer("seen_count").notNull().default(0),
-  errorCount: integer("error_count").notNull().default(0),
-  lastSeenAt: integer("last_seen_at").notNull(),
-  // Last active-retrieval time (correct/error/gap), as opposed to lastSeenAt which also moves on passive
-  // exposure. Existing rows are migration-backfilled; NULL means a new item has never been retrieved.
-  lastRetrievedAt: integer("last_retrieved_at"),
-  example: text("example"),
-  notes: text("notes"),
-});
+export const masteryItem = sqliteTable(
+  "mastery_item",
+  {
+    id: text("id").primaryKey(),
+    // Code-owned BCP-47-ish scope (normally a base tag such as "en"/"es").
+    // The external mastery key remains the stable LLM contract `type:value`.
+    targetLanguage: text("target_language").notNull().default(""),
+    type: text("type", {
+      enum: MASTERY_TYPE_VALUES,
+    }).notNull(),
+    key: text("key").notNull(), // stable external key = Issue.mastery_key
+    label: text("label").notNull(),
+    status: text("status", {
+      enum: MASTERY_STATUS_VALUES,
+    }).notNull(),
+    statusOverride: text("status_override", {
+      enum: MASTERY_STATUS_VALUES,
+    }),
+    statusOverrideAt: integer("status_override_at"),
+    statusOverrideReason: text("status_override_reason"),
+    seenCount: integer("seen_count").notNull().default(0),
+    errorCount: integer("error_count").notNull().default(0),
+    lastSeenAt: integer("last_seen_at").notNull(),
+    // Last active-retrieval time (correct/error/gap), as opposed to lastSeenAt which also moves on passive
+    // exposure. Existing rows are migration-backfilled; NULL means a new item has never been retrieved.
+    lastRetrievedAt: integer("last_retrieved_at"),
+    example: text("example"),
+    notes: text("notes"),
+  },
+  (table) => [
+    uniqueIndex("mastery_item_language_key_idx").on(
+      table.targetLanguage,
+      table.key,
+    ),
+  ],
+);
 
 export type MasteryItem = typeof masteryItem.$inferSelect;
 export type NewMasteryItem = typeof masteryItem.$inferInsert;
@@ -48,6 +65,7 @@ export const masteryEvent = sqliteTable("mastery_event", {
   id: text("id").primaryKey(),
   createdAt: integer("created_at").notNull(),
   turnId: text("turn_id"),
+  targetLanguage: text("target_language").notNull().default(""),
   key: text("key").notNull(),
   label: text("label").notNull(),
   type: text("type", {
@@ -69,6 +87,10 @@ export type MasteryEvent = typeof masteryEvent.$inferSelect;
 // Conversation (left-side conversation list). Mirrors src-tauri migration v3 (create_conversation).
 export const conversation = sqliteTable("conversation", {
   id: text("id").primaryKey(),
+  // Normalized target-language scope captured when the conversation is
+  // created. Production turns inherit this stable identity through their
+  // conversation instead of being reclassified after a global setting change.
+  targetLanguage: text("target_language").notNull().default(""),
   title: text("title").notNull(),
   createdAt: integer("created_at").notNull(),
   updatedAt: integer("updated_at").notNull(),

@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { tailTurnsByCountAndChars } from "./shared";
+import {
+  conversationUsesTargetLanguage,
+  tailTurnsByCountAndChars,
+} from "./shared";
+
+describe("conversation target-language guard", () => {
+  it("matches normalized display names and fails closed for another or missing scope", () => {
+    expect(conversationUsesTargetLanguage("en", "English")).toBe(true);
+    expect(conversationUsesTargetLanguage("es", "Spanish")).toBe(true);
+    expect(conversationUsesTargetLanguage("en", "Spanish")).toBe(false);
+    expect(conversationUsesTargetLanguage("", "English")).toBe(false);
+  });
+});
 
 describe("tailTurnsByCountAndChars", () => {
   it("keeps the newest turns while enforcing count and character budgets", () => {

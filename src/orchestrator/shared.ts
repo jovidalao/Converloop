@@ -1,13 +1,21 @@
 import type { TutorAnalysis } from "../agents/schema";
-import type { AppConfig } from "../config";
-import type { AgentModifiers } from "../db/conversations";
-import { getSummary } from "../db/conversations";
+import { type AppConfig, loadConfig } from "../config";
+import {
+  type AgentModifiers,
+  type ConversationMeta,
+  getConversation,
+  getSummary,
+} from "../db/conversations";
 import {
   getComfortableList,
   getMasteryKeyHints,
   getReviewDueList,
   getWeakList,
 } from "../db/mastery";
+import {
+  ensureLegacyConversationLanguageScope,
+  normalizeMasteryLanguageScope,
+} from "../db/mastery-scope";
 import { getProficiencySnapshot } from "../db/proficiency";
 import { getTurnsAfterId } from "../db/turns";
 import type { DrillRenderExtras } from "../drills/render";
@@ -31,6 +39,43 @@ export class MissingApiKeyError extends Error {
     super(staticT("errors.missingApiKey"));
     this.name = "MissingApiKeyError";
   }
+}
+
+export function conversationUsesTargetLanguage(
+  conversationScope: string,
+  targetLanguage: string,
+): boolean {
+  const expected = normalizeMasteryLanguageScope(targetLanguage);
+  return (
+    expected.length > 0 &&
+    normalizeMasteryLanguageScope(conversationScope) === expected
+  );
+}
+
+/**
+ * Capture one authoritative language context before a model call or learning
+ * write. Existing conversations are intentionally read-only after the global
+ * target language changes: the stored BCP-47 scope is enough to prevent mixed
+ * evidence, but not enough to reconstruct every original display-language and
+ * profile setting safely.
+ */
+export async function loadConversationForCurrentLanguage(
+  conversationId: string,
+): Promise<{ conversation: ConversationMeta | null; config: AppConfig }> {
+  // Also waits for the boot settings-mirror barrier before reading config.
+  await ensureLegacyConversationLanguageScope();
+  const config = loadConfig();
+  const conversation = await getConversation(conversationId);
+  if (
+    conversation &&
+    !conversationUsesTargetLanguage(
+      conversation.targetLanguage,
+      config.targetLanguage,
+    )
+  ) {
+    throw new Error(staticT("errors.conversationLanguageChanged"));
+  }
+  return { conversation, config };
 }
 
 // Cache of generated input hints, keyed per conversation. Stored in app_state (SQLite) so
@@ -62,6 +107,7 @@ export async function resolveDrill(
       return {
         modeId: marker.modeId,
         params: marker.params,
+        targetLanguage: marker.targetLanguage,
         def: {
           ...marker.def,
           task: live.def.task,
@@ -73,7 +119,12 @@ export async function resolveDrill(
   } catch {
     // Store unavailable — snapshot below keeps the session alive.
   }
-  return { modeId: marker.modeId, params: marker.params, def: marker.def };
+  return {
+    modeId: marker.modeId,
+    params: marker.params,
+    def: marker.def,
+    targetLanguage: marker.targetLanguage,
+  };
 }
 
 export function drillLangExtras(config: AppConfig): DrillRenderExtras {
@@ -122,12 +173,12 @@ export async function loadTurnContextData(
     keyHints,
   ] = await Promise.all([
     getSummary(conversationId),
-    getWeakList(),
+    getWeakList(15, config.targetLanguage),
     readProfile(config),
-    getComfortableList(),
-    getReviewDueList(),
-    getProficiencySnapshot(),
-    getMasteryKeyHints(),
+    getComfortableList(8, config.targetLanguage),
+    getReviewDueList(5, config.targetLanguage),
+    getProficiencySnapshot(20, config.targetLanguage),
+    getMasteryKeyHints(40, config.targetLanguage),
   ]);
   const verbatimTurns = await getTurnsAfterId(
     conversationId,

@@ -46,9 +46,10 @@ describe("learning-only topic recommendation helpers", () => {
       signature: "v2:same",
       topics: ["Topic A"],
     });
-    expect(
-      decodeTopicCache(raw, "v2:same", 7 * 24 * 60 * 60 * 1_000),
-    ).toEqual({ topics: ["Topic A"], stale: true });
+    expect(decodeTopicCache(raw, "v2:same", 7 * 24 * 60 * 60 * 1_000)).toEqual({
+      topics: ["Topic A"],
+      stale: true,
+    });
   });
 
   it("rejects legacy and malformed cache payloads", () => {

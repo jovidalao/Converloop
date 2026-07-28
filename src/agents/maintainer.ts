@@ -15,6 +15,8 @@ export interface MaintainerInput {
   /** Used locally for the deterministic merge; never sent to the provider. */
   currentMd: string;
   data: MaintainerLearningSnapshot;
+  /** Abort a stale async run before it overwrites another language's profile. */
+  beforeWrite?: () => boolean | Promise<boolean>;
 }
 
 export interface MaintainerResult {
@@ -378,6 +380,13 @@ export async function runMaintainer(
     return {
       written: false,
       reason: sane.reason ?? "User-owned profile sections were not preserved",
+    };
+  }
+
+  if (input.beforeWrite && !(await input.beforeWrite())) {
+    return {
+      written: false,
+      reason: "Target language changed while profile maintenance was running",
     };
   }
 

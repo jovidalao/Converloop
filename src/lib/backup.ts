@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { z } from "zod";
+import { loadConfig } from "../config";
 import { db } from "../db/client";
+import { normalizeMasteryLanguageScope } from "../db/mastery-scope";
 import {
   agentJob,
   appState,
@@ -16,6 +18,10 @@ import {
 } from "../db/schema";
 import { readProfileRaw, writeProfile } from "../profile/profile";
 import { learningOnlyProfile } from "../profile/sanity";
+import {
+  LEGACY_RESTORE_KEYS,
+  NATIVE_DESKTOP_BACKUP_KEYS,
+} from "./data-registry";
 
 // One-file learning-data backup: durable learner-owned data + the Markdown
 // profile, as a single human-readable JSON bundle. Secrets, device settings,
@@ -65,24 +71,29 @@ const TABLES = {
 
 type TableName = keyof typeof TABLES;
 
-// Settings keys included in the bundle (same set the durability mirror tracks).
-const SETTINGS_KEYS = [
-  "lang-agent.config",
-  "lang-agent.tts",
-  "lang-agent.stt",
-  "lang-agent.keybindings",
-  "lang-agent-locale",
-  "lang-agent-theme",
-  "lang-agent-accent",
-  "lang-agent-glass",
-  "promptMacroOverrides",
-  "customPromptMacros",
-  "disabledAgents",
-  "hiddenAgents",
-  "builtinAgentOverrides",
-  "lang-agent.listening",
-  "lang-agent.dictation-review",
-] as const;
+const RESTORE_SNAPSHOT_KEYS = Array.from(
+  new Set([...LEGACY_RESTORE_KEYS, ...NATIVE_DESKTOP_BACKUP_KEYS]),
+);
+
+function readLocalSettings(keys: readonly string[]): Record<string, string> {
+  const settings: Record<string, string> = {};
+  for (const key of keys) {
+    const value = localStorage.getItem(key);
+    if (value !== null) settings[key] = value;
+  }
+  return settings;
+}
+
+function replaceLocalSettings(
+  source: Readonly<Record<string, string>>,
+  keys: readonly string[],
+): void {
+  for (const key of keys) {
+    const value = source[key];
+    if (typeof value === "string") localStorage.setItem(key, value);
+    else localStorage.removeItem(key);
+  }
+}
 
 interface BackupBundle {
   kind: typeof BACKUP_KIND | typeof LEGACY_BACKUP_KIND;
@@ -178,6 +189,17 @@ const MasteryKeySchema = z
     "must not use the temporary quick: namespace",
   );
 
+const MasteryLanguageScopeSchema = z
+  .string()
+  .min(2, "must identify a target language")
+  .max(35, "must be at most 35 characters")
+  .regex(
+    /^(?:[a-z]{2,3}(?:-[a-z0-9]{2,8})*|x(?:-[a-z0-9]{1,8})+)$/,
+    "must be a normalized BCP-47 language scope",
+  )
+  .refine((value) => value === value.trim(), "must not have outer whitespace")
+  .refine((value) => value === value.toLowerCase(), "must be normalized");
+
 const PortableProfileSchema = z
   .object({
     id: PortableIdSchema,
@@ -193,6 +215,10 @@ const PortableProfileSchema = z
 const PortableConversationSchema = z
   .object({
     id: PortableIdSchema,
+    // Optional for early v1 fixtures. Missing scope inherits the profile's
+    // target language; explicit scope lets one desktop backup carry multiple
+    // language-specific conversations without changing conversation IDs.
+    targetLanguage: MasteryLanguageScopeSchema.optional(),
     createdAt: PortableDateSchema,
     updatedAt: PortableDateSchema,
     kind: z.enum(["practice", "learning_agent"]),
@@ -265,6 +291,9 @@ const PortableMasteryItemSchema = z
     id: PortableIdSchema,
     type: PortableMasteryTypeSchema,
     key: MasteryKeySchema,
+    // Optional only for v1 fixtures written before language namespacing. Such
+    // rows inherit data.profile.targetLanguage during validation/import.
+    targetLanguage: MasteryLanguageScopeSchema.optional(),
     label: z.string().trim().min(1).max(240),
     status: PortableMasteryStatusSchema,
     statusOverride: PortableMasteryStatusSchema.nullable().optional(),
@@ -288,6 +317,7 @@ const PortableMasteryEventSchema = z
     createdAt: PortableDateSchema,
     turnID: NullableStringSchema,
     key: MasteryKeySchema,
+    targetLanguage: MasteryLanguageScopeSchema.optional(),
     label: z.string().trim().min(1).max(240),
     type: PortableMasteryTypeSchema,
     kind: z.enum(["error", "correct", "introduced", "gap"]),
@@ -409,18 +439,65 @@ const PortableEnvelopeSchema = z
       }
     });
 
+    const profileScope = normalizeMasteryLanguageScope(
+      envelope.data.profile?.targetLanguage ?? "",
+    );
+    envelope.data.conversations.forEach((row, index) => {
+      if (!(row.targetLanguage ?? profileScope)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["data", "conversations", index, "targetLanguage"],
+          message:
+            "is required when data.profile.targetLanguage cannot supply the scope",
+        });
+      }
+    });
     const masteryKeys = new Set<string>();
     envelope.data.masteryItems.forEach((row, index) => {
+      const scope = row.targetLanguage ?? profileScope;
+      if (!scope) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["data", "masteryItems", index, "targetLanguage"],
+          message:
+            "is required when data.profile.targetLanguage cannot supply the scope",
+        });
+        return;
+      }
+      if (scope !== profileScope) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["data", "masteryItems", index, "targetLanguage"],
+          message: `must match data.profile.targetLanguage scope "${profileScope}"`,
+        });
+      }
       if (masteryKeys.has(row.key)) {
         ctx.addIssue({
           code: "custom",
           path: ["data", "masteryItems", index, "key"],
-          message: `duplicates mastery key "${row.key}"`,
+          message: `duplicates globally unique portable mastery key "${row.key}"`,
         });
       }
       masteryKeys.add(row.key);
     });
     envelope.data.masteryEvents.forEach((row, index) => {
+      const scope = row.targetLanguage ?? profileScope;
+      if (!scope) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["data", "masteryEvents", index, "targetLanguage"],
+          message:
+            "is required when data.profile.targetLanguage cannot supply the scope",
+        });
+        return;
+      }
+      if (scope !== profileScope) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["data", "masteryEvents", index, "targetLanguage"],
+          message: `must match data.profile.targetLanguage scope "${profileScope}"`,
+        });
+      }
       if (!masteryKeys.has(row.key)) {
         ctx.addIssue({
           code: "custom",
@@ -564,8 +641,14 @@ function portableDataFromLegacy(
           updatedAt: isoDate(bundle.exportedAt),
         }
       : null;
+  const profileScope = normalizeMasteryLanguageScope(
+    stringValue(config.targetLanguage, "English"),
+  );
   const conversations = (bundle.tables.conversation ?? []).map((row) => ({
     id: stringValue(row.id),
+    targetLanguage: normalizeMasteryLanguageScope(
+      stringValue(row.targetLanguage, profileScope),
+    ),
     title: stringValue(row.title, "Conversation"),
     createdAt: isoDate(row.createdAt, bundle.exportedAt),
     updatedAt: isoDate(row.updatedAt, bundle.exportedAt),
@@ -604,44 +687,67 @@ function portableDataFromLegacy(
       bilingualJSON: null,
       excludeFromContext: numberValue(row.excludeFromContext) === 1,
     }));
-  const masteryItems = (bundle.tables.mastery_item ?? []).map((row) => {
-    const seenCount = numberValue(row.seenCount);
-    const errorCount = numberValue(row.errorCount);
-    return {
-      id: stringValue(row.id),
-      type: stringValue(row.type),
-      key: stringValue(row.key),
-      label: stringValue(row.label),
-      status: portableStatusFromDesktop(row.status, seenCount, errorCount),
-      statusOverride:
-        row.statusOverride == null
-          ? null
-          : portableStatusFromDesktop(
-              row.statusOverride,
-              seenCount,
-              errorCount,
-            ),
-      statusOverrideAt:
-        row.statusOverrideAt == null ? null : isoDate(row.statusOverrideAt),
-      statusOverrideReason: optionalString(row.statusOverrideReason),
-      seenCount,
-      errorCount,
-      lastSeenAt: isoDate(row.lastSeenAt, bundle.exportedAt),
-      example: optionalString(row.example),
-      notes: optionalString(row.notes),
-    };
-  });
-  const masteryKeys = new Set(masteryItems.map((row) => row.key));
+  // Portable v1 has one learner profile target language and existing iOS
+  // readers treat mastery keys as globally unique. Project only that scope
+  // into canonical data; desktopBackupV2 retains every language losslessly.
+  const masteryItems = (bundle.tables.mastery_item ?? [])
+    .filter(
+      (row) =>
+        normalizeMasteryLanguageScope(
+          stringValue(row.targetLanguage, profileScope),
+        ) === profileScope,
+    )
+    .map((row) => {
+      const seenCount = numberValue(row.seenCount);
+      const errorCount = numberValue(row.errorCount);
+      return {
+        id: stringValue(row.id),
+        type: stringValue(row.type),
+        key: stringValue(row.key),
+        targetLanguage: normalizeMasteryLanguageScope(
+          stringValue(row.targetLanguage, profileScope),
+        ),
+        label: stringValue(row.label),
+        status: portableStatusFromDesktop(row.status, seenCount, errorCount),
+        statusOverride:
+          row.statusOverride == null
+            ? null
+            : portableStatusFromDesktop(
+                row.statusOverride,
+                seenCount,
+                errorCount,
+              ),
+        statusOverrideAt:
+          row.statusOverrideAt == null ? null : isoDate(row.statusOverrideAt),
+        statusOverrideReason: optionalString(row.statusOverrideReason),
+        seenCount,
+        errorCount,
+        lastSeenAt: isoDate(row.lastSeenAt, bundle.exportedAt),
+        example: optionalString(row.example),
+        notes: optionalString(row.notes),
+      };
+    });
+  const masteryKeys = new Set(
+    masteryItems.map((row) => `${row.targetLanguage}\u0000${row.key}`),
+  );
   const masteryEvents = (bundle.tables.mastery_event ?? [])
     // An item can be intentionally deleted while its native audit events stay
     // behind. Portable data is a self-contained projection, so omit those
     // orphaned events instead of exporting a broken reference.
-    .filter((row) => masteryKeys.has(stringValue(row.key)))
+    .filter((row) => {
+      const scope = normalizeMasteryLanguageScope(
+        stringValue(row.targetLanguage, profileScope),
+      );
+      return masteryKeys.has(`${scope}\u0000${stringValue(row.key)}`);
+    })
     .map((row) => ({
       id: stringValue(row.id),
       createdAt: isoDate(row.createdAt, bundle.exportedAt),
       turnID: optionalString(row.turnId),
       key: stringValue(row.key),
+      targetLanguage: normalizeMasteryLanguageScope(
+        stringValue(row.targetLanguage, profileScope),
+      ),
       label: stringValue(row.label),
       type: stringValue(row.type),
       kind: stringValue(row.kind),
@@ -672,11 +778,15 @@ function legacyBundleFromPortable(
 ): BackupBundle {
   const now = timestamp(portable.exportedAt);
   const profile = objectValue(portable.data.profile);
+  const profileScope = normalizeMasteryLanguageScope(
+    stringValue(profile.targetLanguage),
+  );
   const tables: Record<string, Record<string, unknown>[]> = {
     mastery_item: portable.data.masteryItems.map((row) => ({
       id: row.id,
       type: desktopTypeFromPortable(row.type),
       key: row.key,
+      targetLanguage: row.targetLanguage ?? profileScope,
       label: row.label,
       status: desktopStatusFromPortable(row.status),
       statusOverride:
@@ -700,6 +810,7 @@ function legacyBundleFromPortable(
       createdAt: timestamp(row.createdAt, now),
       turnId: row.turnID ?? null,
       key: row.key,
+      targetLanguage: row.targetLanguage ?? profileScope,
       label: row.label,
       type: desktopTypeFromPortable(row.type),
       kind: row.kind,
@@ -710,6 +821,7 @@ function legacyBundleFromPortable(
     })),
     conversation: portable.data.conversations.map((row) => ({
       id: row.id,
+      targetLanguage: row.targetLanguage ?? profileScope,
       title: row.title?.trim() || "Conversation",
       createdAt: timestamp(row.createdAt, now),
       updatedAt: timestamp(row.updatedAt, now),
@@ -883,6 +995,18 @@ function nativeBundleFromUnknown(
     return null;
   }
   if (!isPlainRecord(value.tables)) return null;
+  if (
+    options.extension &&
+    (!isPlainRecord(value.settings) ||
+      !(Object.keys(TABLES) as TableName[]).every((name) =>
+        owns(value.tables as Record<string, unknown>, name),
+      ))
+  ) {
+    // A partial extension is not a restore manifest: interpreting omitted
+    // tables as [] would silently erase local desktop assets. Ignore it and
+    // restore only the independently validated portable canonical core.
+    return null;
+  }
 
   const tables: Record<string, Record<string, unknown>[]> = {};
   for (const [name, rows] of Object.entries(value.tables)) {
@@ -928,6 +1052,42 @@ function sanitizeNativeBundleForRestore(bundle: BackupBundle): BackupBundle {
   const tables: Record<string, Record<string, unknown>[]> = {
     ...bundle.tables,
   };
+  const settingsConfig = parseJsonObject(bundle.settings["lang-agent.config"]);
+  const liveConfig = parseJsonObject(
+    typeof localStorage === "undefined"
+      ? undefined
+      : localStorage.getItem("lang-agent.config"),
+  );
+  const legacyScope = normalizeMasteryLanguageScope(
+    bundle.portableLearningConfig?.targetLanguage ??
+      stringValue(
+        settingsConfig.targetLanguage,
+        stringValue(liveConfig.targetLanguage),
+      ),
+  );
+  for (const name of ["mastery_item", "mastery_event"] as const) {
+    const rows = tables[name];
+    if (!Array.isArray(rows)) continue;
+    tables[name] = rows.map((row) => ({
+      ...row,
+      targetLanguage: normalizeMasteryLanguageScope(
+        stringValue(row.targetLanguage, legacyScope),
+      ),
+    }));
+  }
+  const conversations = tables.conversation;
+  if (Array.isArray(conversations)) {
+    tables.conversation = conversations.map((row) => ({
+      ...row,
+      // Native v1/v2 files predate conversation language ownership and may
+      // carry either no value or a display language such as "English". Bring
+      // both forms onto the same normalized scope before validation; an absent
+      // fallback remains empty and is rejected by the restore preflight.
+      targetLanguage: normalizeMasteryLanguageScope(
+        stringValue(row.targetLanguage, legacyScope),
+      ),
+    }));
+  }
   for (const name of Object.keys(TABLES) as TableName[]) {
     const rows = tables[name];
     if (Array.isArray(rows)) tables[name] = safeNativeRows(name, rows);
@@ -939,6 +1099,106 @@ function sanitizeNativeBundleForRestore(bundle: BackupBundle): BackupBundle {
       typeof bundle.profileMd === "string"
         ? learningOnlyProfile(bundle.profileMd)
         : null,
+  };
+}
+
+function extensionRowsById(
+  rows: Record<string, unknown>[],
+): Map<string, Record<string, unknown>> {
+  const byId = new Map<string, Record<string, unknown>>();
+  for (const row of rows) {
+    if (typeof row.id === "string" && !byId.has(row.id)) byId.set(row.id, row);
+  }
+  return byId;
+}
+
+/**
+ * Portable canonical rows own every shared field. A complete desktop extension
+ * may only restore fields that portable v1 cannot represent, and only onto the
+ * exact stable identity already validated by the canonical envelope.
+ */
+function supplementCanonicalDesktopFields(
+  canonical: BackupBundle,
+  extension: BackupBundle,
+): BackupBundle {
+  const extensionItems = extensionRowsById(extension.tables.mastery_item ?? []);
+  const extensionTurns = extensionRowsById(extension.tables.turn ?? []);
+  const tables = { ...canonical.tables };
+
+  tables.mastery_item = (canonical.tables.mastery_item ?? []).map((row) => {
+    const extra = extensionItems.get(stringValue(row.id));
+    const sameIdentity =
+      extra &&
+      stringValue(extra.key) === stringValue(row.key) &&
+      stringValue(extra.targetLanguage) === stringValue(row.targetLanguage);
+    return {
+      ...row,
+      // Desktop retention projection cache. Canonical events/shared counters
+      // remain authoritative; only this otherwise-unrepresentable timestamp is
+      // recovered from the matching native row.
+      lastRetrievedAt: sameIdentity
+        ? (extra.lastRetrievedAt ?? null)
+        : (row.lastRetrievedAt ?? null),
+    };
+  });
+
+  tables.turn = (canonical.tables.turn ?? []).map((row) => {
+    const extra = extensionTurns.get(stringValue(row.id));
+    const sameIdentity =
+      extra &&
+      stringValue(extra.conversationId) === stringValue(row.conversationId);
+    return {
+      ...row,
+      // Branch-copy provenance prevents duplicated production evidence after a
+      // desktop round trip. One-turn app instructions are deliberately never
+      // restored across the backup boundary.
+      copiedFromTurnId: sameIdentity
+        ? (extra.copiedFromTurnId ?? null)
+        : (row.copiedFromTurnId ?? null),
+      internalInstruction: null,
+    };
+  });
+
+  return { ...canonical, tables };
+}
+
+function mergePortableCanonicalWithDesktopExtension(
+  canonical: BackupBundle,
+  extension: BackupBundle,
+  profileScope: string,
+): BackupBundle {
+  const supplementedCanonical = supplementCanonicalDesktopFields(
+    canonical,
+    extension,
+  );
+  const extensionItems = extension.tables.mastery_item ?? [];
+  const extensionEvents = extension.tables.mastery_event ?? [];
+  return {
+    ...extension,
+    // Canonical envelope metadata/profile is validated independently and is
+    // authoritative. The extension cannot replace it with a hostile/stale copy.
+    exportedAt: canonical.exportedAt,
+    profileMd: canonical.profileMd,
+    tables: {
+      ...extension.tables,
+      conversation: supplementedCanonical.tables.conversation ?? [],
+      turn: supplementedCanonical.tables.turn ?? [],
+      mastery_item: [
+        ...(supplementedCanonical.tables.mastery_item ?? []),
+        ...extensionItems.filter(
+          (row) => stringValue(row.targetLanguage) !== profileScope,
+        ),
+      ],
+      mastery_event: [
+        ...(canonical.tables.mastery_event ?? []),
+        ...extensionEvents.filter(
+          (row) => stringValue(row.targetLanguage) !== profileScope,
+        ),
+      ],
+    },
+    restoreScope: "full",
+    preserveDeviceSettings: true,
+    portableLearningConfig: canonical.portableLearningConfig,
   };
 }
 
@@ -963,16 +1223,21 @@ export async function buildBackupBundle(): Promise<{
     );
   }
   const exportedMasteryKeys = new Set(
-    tables.mastery_item.map((row) => stringValue(row.key)),
+    tables.mastery_item.map(
+      (row) =>
+        `${stringValue(row.targetLanguage)}\u0000${stringValue(row.key)}`,
+    ),
   );
   tables.mastery_event = tables.mastery_event.filter((row) =>
-    exportedMasteryKeys.has(stringValue(row.key)),
+    exportedMasteryKeys.has(
+      `${stringValue(row.targetLanguage)}\u0000${stringValue(row.key)}`,
+    ),
   );
-  const localSettings: Record<string, string> = {};
-  for (const key of SETTINGS_KEYS) {
-    const value = localStorage.getItem(key);
-    if (value !== null) localSettings[key] = value;
-  }
+  const configJson = localStorage.getItem("lang-agent.config");
+  const learningIdentitySettings: Record<string, string> = configJson
+    ? { "lang-agent.config": configJson }
+    : {};
+  const nativeAssetSettings = readLocalSettings(NATIVE_DESKTOP_BACKUP_KEYS);
   const rawProfile = await readProfileRaw();
   const bundle: BackupBundle = {
     kind: BACKUP_KIND,
@@ -980,17 +1245,20 @@ export async function buildBackupBundle(): Promise<{
     exportedAt: Date.now(),
     tables,
     profileMd: rawProfile ? learningOnlyProfile(rawProfile) : null,
-    // Device configuration is deliberately not serialized. The temporary
-    // localSettings copy below is used only to project the three portable
-    // learning-profile fields into data.profile.
-    settings: {},
+    // Only desktop user assets selected by the typed registry are lossless in
+    // the native extension. Provider, voice, appearance, and other device
+    // preferences remain local to the receiving machine.
+    settings: nativeAssetSettings,
   };
   const portable: PortableBackupEnvelope = {
     kind: PORTABLE_BACKUP_KIND,
     version: PORTABLE_BACKUP_VERSION,
     exportedAt: new Date(bundle.exportedAt).toISOString(),
     source: { platform: desktopPlatform(), appVersion: "0.1.1" },
-    data: portableDataFromLegacy({ ...bundle, settings: localSettings }),
+    data: portableDataFromLegacy({
+      ...bundle,
+      settings: learningIdentitySettings,
+    }),
     extensions: { desktopBackupV2: bundle },
   };
   // Validate the exact envelope, but serialize the original object rather than
@@ -1082,18 +1350,26 @@ export function parseBackupBundle(raw: string): {
           level: profile.level,
         }
       : null;
+    const canonical = legacyBundleFromPortable(
+      portable,
+      optionalCollectionsPresent,
+    );
     const nativeCandidate = nativeBundleFromUnknown(
       portable.extensions.desktopBackupV2,
       { extension: true },
     );
     const bundle = nativeCandidate
-      ? sanitizeNativeBundleForRestore({
-          ...nativeCandidate,
-          restoreScope: "full",
-          preserveDeviceSettings: true,
-          portableLearningConfig: learningConfig,
-        })
-      : legacyBundleFromPortable(portable, optionalCollectionsPresent);
+      ? mergePortableCanonicalWithDesktopExtension(
+          canonical,
+          sanitizeNativeBundleForRestore({
+            ...nativeCandidate,
+            restoreScope: "full",
+            preserveDeviceSettings: true,
+            portableLearningConfig: learningConfig,
+          }),
+          normalizeMasteryLanguageScope(profile?.targetLanguage ?? ""),
+        )
+      : canonical;
     return {
       bundle,
       summary: {
@@ -1183,6 +1459,13 @@ function validateNativeRows(
   if (name === "mastery_item") {
     const keys = new Set<string>();
     rows.forEach((row, index) => {
+      const scope = MasteryLanguageScopeSchema.safeParse(row.targetLanguage);
+      if (!scope.success) {
+        restoreError(
+          `tables.mastery_item[${index}].targetLanguage`,
+          scope.error.issues[0]?.message ?? "invalid target language scope",
+        );
+      }
       const key = MasteryKeySchema.safeParse(row.key);
       if (!key.success) {
         restoreError(
@@ -1190,13 +1473,14 @@ function validateNativeRows(
           key.error.issues[0]?.message ?? "invalid mastery key",
         );
       }
-      if (keys.has(key.data)) {
+      const scopedKey = `${scope.data}\u0000${key.data}`;
+      if (keys.has(scopedKey)) {
         restoreError(
           `tables.mastery_item[${index}].key`,
-          `duplicates mastery key "${key.data}"`,
+          `duplicates mastery key "${key.data}" in target language "${scope.data}"`,
         );
       }
-      keys.add(key.data);
+      keys.add(scopedKey);
       if (
         ![
           "vocab",
@@ -1253,6 +1537,13 @@ function validateNativeRows(
 
   if (name === "mastery_event") {
     rows.forEach((row, index) => {
+      const scope = MasteryLanguageScopeSchema.safeParse(row.targetLanguage);
+      if (!scope.success) {
+        restoreError(
+          `tables.mastery_event[${index}].targetLanguage`,
+          scope.error.issues[0]?.message ?? "invalid target language scope",
+        );
+      }
       const key = MasteryKeySchema.safeParse(row.key);
       if (!key.success) {
         restoreError(
@@ -1385,12 +1676,18 @@ function prepareRestorePlan(bundle: BackupBundle): TableRestorePlan[] {
   const items = byName.get("mastery_item");
   const events = byName.get("mastery_event");
   if (requirePortableReferences && items && events) {
-    const masteryKeys = new Set(items.map((row) => row.key));
+    const masteryKeys = new Set(
+      items.map(
+        (row) =>
+          `${stringValue(row.targetLanguage)}\u0000${stringValue(row.key)}`,
+      ),
+    );
     events.forEach((row, index) => {
-      if (!masteryKeys.has(row.key)) {
+      const scopedKey = `${stringValue(row.targetLanguage)}\u0000${stringValue(row.key)}`;
+      if (!masteryKeys.has(scopedKey)) {
         restoreError(
           `tables.mastery_event[${index}].key`,
-          `references missing mastery item "${stringValue(row.key)}"`,
+          `references missing mastery item "${stringValue(row.key)}" in target language "${stringValue(row.targetLanguage)}"`,
         );
       }
     });
@@ -1413,6 +1710,10 @@ async function readTableSnapshot(
 }
 
 async function applyTablePlan(plan: TableRestorePlan[]): Promise<void> {
+  if ((globalThis as typeof globalThis & { isTauri?: boolean }).isTauri) {
+    await invoke("restore_backup_tables", { plan });
+    return;
+  }
   for (const { name, rows } of plan) {
     const table = TABLES[name];
     await db.delete(table);
@@ -1428,7 +1729,9 @@ async function applyTablePlan(plan: TableRestorePlan[]): Promise<void> {
 }
 
 function settingsSnapshot(): Map<string, string | null> {
-  return new Map(SETTINGS_KEYS.map((key) => [key, localStorage.getItem(key)]));
+  return new Map(
+    RESTORE_SNAPSHOT_KEYS.map((key) => [key, localStorage.getItem(key)]),
+  );
 }
 
 function restoreSettings(snapshot: ReadonlyMap<string, string | null>): void {
@@ -1443,12 +1746,17 @@ function applyPortableLearningConfig(
 ): void {
   if (!learningConfig) return;
   const raw = localStorage.getItem("lang-agent.config");
-  if (!raw) return;
   let current: unknown;
-  try {
-    current = JSON.parse(raw);
-  } catch {
-    return;
+  if (raw) {
+    try {
+      current = JSON.parse(raw);
+    } catch {
+      // A corrupt local value is device state, not a reason to discard the
+      // portable learning identity. Start from the app's safe defaults below.
+      current = loadConfig();
+    }
+  } else {
+    current = loadConfig();
   }
   if (!isPlainRecord(current)) return;
   localStorage.setItem(
@@ -1488,12 +1796,13 @@ export async function importBackupBundle(bundle: BackupBundle): Promise<void> {
     }
     if (bundle.preserveDeviceSettings) {
       applyPortableLearningConfig(bundle.portableLearningConfig);
-    } else if (isPlainRecord(bundle.settings)) {
-      for (const key of SETTINGS_KEYS) {
-        const value = bundle.settings[key];
-        if (typeof value === "string") localStorage.setItem(key, value);
-        else localStorage.removeItem(key);
+      if (bundle.restoreScope === "full" && isPlainRecord(bundle.settings)) {
+        replaceLocalSettings(bundle.settings, NATIVE_DESKTOP_BACKUP_KEYS);
       }
+    } else if (isPlainRecord(bundle.settings)) {
+      // Direct pre-registry native backups retain their historical restore
+      // behavior, but unknown keys (including anything secret-like) are ignored.
+      replaceLocalSettings(bundle.settings, LEGACY_RESTORE_KEYS);
     }
   } catch (error) {
     const rollbackErrors: string[] = [];

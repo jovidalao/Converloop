@@ -1,6 +1,14 @@
 import { and, asc, count, desc, eq, gt, isNull, or, sql } from "drizzle-orm";
 import type { HistoryTurn } from "../agents/history-messages";
 import type { TutorAnalysis } from "../agents/schema";
+import {
+  parseWeakItemsAttemptMetadata,
+  setWeakItemsBookkeepingStatusInJson,
+  WEAK_ITEMS_ATTEMPT_METADATA_KEY,
+  type WeakItemsAttemptMetadata,
+  type WeakItemsBookkeepingStatus,
+} from "../drills/weak-items-state";
+import { staticT } from "../i18n";
 import { db } from "./client";
 import {
   conversation,
@@ -43,6 +51,7 @@ export async function persistTurn(
     origin?: TurnOrigin;
     internalInstruction?: string;
     createdAt?: number;
+    weakItemsAttempt?: WeakItemsAttemptMetadata;
   } = {},
 ): Promise<string> {
   const origin =
@@ -68,7 +77,14 @@ export async function persistTurn(
     createdAt: opts.createdAt ?? Date.now(),
     userInput: visibleInput,
     reply,
-    analysisJson: analysis ? JSON.stringify(analysis) : null,
+    analysisJson: analysis
+      ? serializeTurnFeedback(
+          analysis,
+          undefined,
+          undefined,
+          opts.weakItemsAttempt,
+        )
+      : null,
     conversationId,
     excludeFromContext: opts.excludeFromContext ? 1 : 0,
     displayText: opts.displayText ?? null,
@@ -98,6 +114,25 @@ export async function updateTurnAnalysis(
     .where(eq(turn.id, id));
 }
 
+export async function updateWeakItemsBookkeepingStatus(
+  id: string,
+  status: WeakItemsBookkeepingStatus,
+): Promise<void> {
+  const existing = await getTurn(id);
+  if (!existing?.analysisJson) {
+    throw new Error("Weak-item attempt analysis is missing");
+  }
+  await db
+    .update(turn)
+    .set({
+      analysisJson: setWeakItemsBookkeepingStatusInJson(
+        existing.analysisJson,
+        status,
+      ),
+    })
+    .where(eq(turn.id, id));
+}
+
 const PROSE_FEEDBACK_MARKER = "__prose_feedback";
 
 export interface ChatTurn {
@@ -124,8 +159,18 @@ export function serializeTurnFeedback(
   analysis: TutorAnalysis | null,
   prose?: string | null,
   diagnostic?: string | null,
+  weakItemsAttempt?: WeakItemsAttemptMetadata,
 ): string | null {
-  if (analysis) return JSON.stringify(analysis);
+  if (analysis) {
+    return JSON.stringify(
+      weakItemsAttempt
+        ? {
+            ...analysis,
+            [WEAK_ITEMS_ATTEMPT_METADATA_KEY]: weakItemsAttempt,
+          }
+        : analysis,
+    );
+  }
   if (prose?.trim()) {
     return JSON.stringify({
       [PROSE_FEEDBACK_MARKER]: true,
@@ -179,13 +224,18 @@ export async function loadChatHistory(
   const turns = await getRecentTurnsForConversation(conversationId, limit);
   return turns.map((t) => {
     const { analysis, prose, diagnostic } = parseTurnFeedback(t.analysisJson);
+    const weakAttempt = parseWeakItemsAttemptMetadata(t.analysisJson, t.id);
+    const weakBookkeepingPending = weakAttempt?.bookkeeping === "pending";
     return {
       id: t.id,
       userText: t.userInput,
-      partnerText: t.reply,
+      partnerText: weakBookkeepingPending ? undefined : t.reply,
       analysis,
       analysisProse: prose,
       analysisDiagnostic: diagnostic,
+      analysisError: weakBookkeepingPending
+        ? staticT("errors.weakDrillBookkeepingRetry")
+        : undefined,
       excludeFromContext: t.excludeFromContext === 1,
       displayText: t.displayText ?? undefined,
       origin: effectiveTurnOrigin(t),
@@ -198,21 +248,29 @@ export function parseTurnAnalysis(json: string | null): TutorAnalysis | null {
   return parseTurnFeedback(json).analysis;
 }
 
-// Global most-recent PRODUCTION turns for the proficiency reading: dictation turns are excluded — their
-// analyses grade transcription against a fixed sentence (listening evidence), and counting those
-// issues as production errors would drag the difficulty calibration down after every drill session.
-export async function getRecentProductionTurns(limit = 20): Promise<Turn[]> {
+/** Stable SQL scope for learner-authored production evidence. */
+export function productionTurnInLanguage(targetLanguageScope: string) {
+  return and(
+    isNull(turn.copiedFromTurnId),
+    eq(turn.origin, "user_authored"),
+    eq(turn.excludeFromContext, 0),
+    eq(conversation.targetLanguage, targetLanguageScope),
+  )!;
+}
+
+// Most-recent PRODUCTION turns for one normalized target language. Dictation
+// turns are excluded below: their analyses grade transcription against a fixed
+// sentence, and counting those issues as production errors would distort
+// production calibration.
+export async function getRecentProductionTurns(
+  targetLanguageScope: string,
+  limit = 20,
+): Promise<Turn[]> {
   const rows = await db
     .select({ turn, modifiers: conversation.agentModifiersJson })
     .from(turn)
-    .leftJoin(conversation, eq(turn.conversationId, conversation.id))
-    .where(
-      and(
-        isNull(turn.copiedFromTurnId),
-        eq(turn.origin, "user_authored"),
-        eq(turn.excludeFromContext, 0),
-      ),
-    )
+    .innerJoin(conversation, eq(turn.conversationId, conversation.id))
+    .where(productionTurnInLanguage(targetLanguageScope))
     .orderBy(desc(turn.createdAt), desc(turn.id))
     .limit(limit * 3);
   const picked: Turn[] = [];
@@ -241,27 +299,44 @@ export async function getRecentProductionTurns(limit = 20): Promise<Turn[]> {
 
 // Global most-recent turns (cross-conversation). Used only by explicitly scoped
 // learning-data tools such as `today_turns`; profile maintenance never reads it.
-export async function getRecentTurns(limit = 6): Promise<Turn[]> {
+export async function getRecentTurns(
+  targetLanguageScope: string,
+  limit = 6,
+): Promise<Turn[]> {
   const rows = await db
-    .select()
+    .select({ turn })
     .from(turn)
-    .where(isNull(turn.copiedFromTurnId))
+    .innerJoin(conversation, eq(turn.conversationId, conversation.id))
+    .where(
+      and(
+        isNull(turn.copiedFromTurnId),
+        eq(conversation.targetLanguage, targetLanguageScope),
+      ),
+    )
     .orderBy(desc(turn.createdAt), desc(turn.id))
     .limit(limit);
-  return rows.reverse(); // chronological order — more natural to feed into prompts
+  return rows.map((row) => row.turn).reverse();
 }
 
 export async function getTurnsSince(
   sinceMs: number,
+  targetLanguageScope: string,
   limit = 24,
 ): Promise<Turn[]> {
   const rows = await db
-    .select()
+    .select({ turn })
     .from(turn)
-    .where(and(gt(turn.createdAt, sinceMs), isNull(turn.copiedFromTurnId)))
+    .innerJoin(conversation, eq(turn.conversationId, conversation.id))
+    .where(
+      and(
+        gt(turn.createdAt, sinceMs),
+        isNull(turn.copiedFromTurnId),
+        eq(conversation.targetLanguage, targetLanguageScope),
+      ),
+    )
     .orderBy(desc(turn.createdAt), desc(turn.id))
     .limit(limit);
-  return rows.reverse();
+  return rows.map((row) => row.turn).reverse();
 }
 
 export async function getTurn(id: string): Promise<Turn | null> {

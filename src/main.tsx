@@ -21,7 +21,8 @@ async function boot() {
   // from SQLite before anything reads localStorage; no-op when nothing is lost.
   // Hard-capped: first paint must never hang on the DB — if the restore isn't
   // done quickly (e.g. slow first migration), render now and let it finish in
-  // the background (a restore that lands late still helps the next launch).
+  // the background. Mastery APIs still await its registered language-claim
+  // barrier, so first paint never trades data ownership for speed.
   if ("__TAURI_INTERNALS__" in window) {
     const restore = startSettingsMirror().catch(() => {});
     await Promise.race([

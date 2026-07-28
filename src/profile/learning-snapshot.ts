@@ -1,6 +1,12 @@
 import { and, desc, eq, notLike, sql } from "drizzle-orm";
 import { db } from "../db/client";
 import type { MasteryStatus, MasteryType } from "../db/mastery-logic";
+import {
+  ensureLegacyMasteryLanguageScope,
+  masteryEventInScope,
+  masteryItemEventJoin,
+  masteryItemInScope,
+} from "../db/mastery-scope";
 import { masteryEvent, masteryItem } from "../db/schema";
 
 /**
@@ -41,7 +47,10 @@ function productionKeysOnly() {
  * storage so a profile refresh cannot create a cross-conversation transcript
  * channel.
  */
-export async function loadMaintainerLearningSnapshot(): Promise<MaintainerLearningSnapshot> {
+export async function loadMaintainerLearningSnapshot(
+  targetLanguage?: string,
+): Promise<MaintainerLearningSnapshot> {
+  const scope = await ensureLegacyMasteryLanguageScope(targetLanguage);
   const [weak, recentlyKnown, introducedEvents] = await Promise.all([
     db
       .select({
@@ -53,7 +62,13 @@ export async function loadMaintainerLearningSnapshot(): Promise<MaintainerLearni
         lastSeenAt: masteryItem.lastSeenAt,
       })
       .from(masteryItem)
-      .where(and(sql`${effectiveStatusSql} <> 'known'`, productionKeysOnly()))
+      .where(
+        and(
+          masteryItemInScope(scope),
+          sql`${effectiveStatusSql} <> 'known'`,
+          productionKeysOnly(),
+        ),
+      )
       .orderBy(
         sql`(${masteryItem.errorCount} * 1.0 / (${masteryItem.seenCount} + 2)) DESC`,
         desc(masteryItem.lastSeenAt),
@@ -62,7 +77,13 @@ export async function loadMaintainerLearningSnapshot(): Promise<MaintainerLearni
     db
       .select({ key: masteryItem.key, type: masteryItem.type })
       .from(masteryItem)
-      .where(and(sql`${effectiveStatusSql} = 'known'`, productionKeysOnly()))
+      .where(
+        and(
+          masteryItemInScope(scope),
+          sql`${effectiveStatusSql} = 'known'`,
+          productionKeysOnly(),
+        ),
+      )
       .orderBy(desc(masteryItem.lastSeenAt))
       .limit(10),
     db
@@ -72,8 +93,15 @@ export async function loadMaintainerLearningSnapshot(): Promise<MaintainerLearni
         createdAt: masteryEvent.createdAt,
       })
       .from(masteryEvent)
-      .innerJoin(masteryItem, eq(masteryEvent.key, masteryItem.key))
-      .where(and(eq(masteryEvent.kind, "introduced"), productionKeysOnly()))
+      .innerJoin(masteryItem, masteryItemEventJoin())
+      .where(
+        and(
+          masteryEventInScope(scope),
+          masteryItemInScope(scope),
+          eq(masteryEvent.kind, "introduced"),
+          productionKeysOnly(),
+        ),
+      )
       .orderBy(desc(masteryEvent.createdAt))
       // Fetch extra rows before de-duplication: the same item may have several
       // exposure events close together.

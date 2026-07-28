@@ -3,9 +3,8 @@ import {
   analyzeLessonWriteback,
   toLessonWritebackCandidate,
 } from "../agents/lesson-writeback";
-import { getProvider, loadConfig } from "../config";
+import { getProvider } from "../config";
 import {
-  getConversation,
   getConversationModelOverride,
   parseAgentModifiers,
 } from "../db/conversations";
@@ -23,7 +22,12 @@ import { formatTurns, getTurn, getTurnsAfterId } from "../db/turns";
 import { staticT } from "../i18n";
 import { rankMasteryItemsForInput } from "../lib/mastery-relevance";
 import type { ChatMessage } from "../providers/types";
-import { MissingApiKeyError, resolveDrill, tailTurnsByChars } from "./shared";
+import {
+  loadConversationForCurrentLanguage,
+  MissingApiKeyError,
+  resolveDrill,
+  tailTurnsByChars,
+} from "./shared";
 
 export interface LessonMasteryPreviewSignal {
   key: string;
@@ -35,6 +39,8 @@ export interface LessonMasteryPreviewSignal {
 export interface LessonMasteryPreview {
   summary: string;
   signals: LessonMasteryPreviewSignal[];
+  /** Captured before the async observer call; keeps confirmation in its source language scope. */
+  targetLanguage?: string;
 }
 
 function lessonPreviewToSignals(
@@ -61,7 +67,8 @@ export async function previewLearningTurnMastery(
   conversationId: string,
   turnId: string,
 ): Promise<LessonMasteryPreview> {
-  const conversation = await getConversation(conversationId);
+  const { conversation, config } =
+    await loadConversationForCurrentLanguage(conversationId);
   if (conversation?.kind !== "learning_agent") {
     throw new Error(staticT("errors.lessonOnly"));
   }
@@ -82,12 +89,11 @@ export async function previewLearningTurnMastery(
     return {
       summary: staticT("errors.lessonNotLearnerOutput"),
       signals: [],
+      targetLanguage: config.targetLanguage,
     };
   }
-
-  const config = loadConfig();
   const [allItems, lessonTurns] = await Promise.all([
-    getAllMastery(),
+    getAllMastery(config.targetLanguage),
     getTurnsAfterId(conversationId, null),
   ]);
   const candidates = rankMasteryItemsForInput(
@@ -98,7 +104,11 @@ export async function previewLearningTurnMastery(
     .slice(0, 40)
     .map(toLessonWritebackCandidate);
   if (candidates.length === 0) {
-    return { summary: staticT("errors.lessonNoWriteback"), signals: [] };
+    return {
+      summary: staticT("errors.lessonNoWriteback"),
+      signals: [],
+      targetLanguage: config.targetLanguage,
+    };
   }
   const idx = lessonTurns.findIndex((item) => item.id === turnId);
   const history = formatTurns(
@@ -131,7 +141,11 @@ export async function previewLearningTurnMastery(
       },
     ];
   });
-  return { summary: result.summary, signals };
+  return {
+    summary: result.summary,
+    signals,
+    targetLanguage: config.targetLanguage,
+  };
 }
 
 export async function applyLearningTurnMasteryPreview(
@@ -139,7 +153,8 @@ export async function applyLearningTurnMasteryPreview(
   turnId: string,
   preview: LessonMasteryPreview,
 ): Promise<{ summary: string; applied: number }> {
-  const conversation = await getConversation(conversationId);
+  const { conversation } =
+    await loadConversationForCurrentLanguage(conversationId);
   if (conversation?.kind !== "learning_agent") {
     throw new Error(staticT("errors.lessonOnly"));
   }
@@ -153,7 +168,7 @@ export async function applyLearningTurnMasteryPreview(
   }
   const signals = lessonPreviewToSignals(preview, agent);
   if (signals.length > 0) {
-    await recordSignals(signals, turnId, "review");
+    await recordSignals(signals, turnId, "review", preview.targetLanguage);
   }
   return { summary: preview.summary, applied: signals.length };
 }
@@ -177,7 +192,8 @@ const LESSON_SESSION_TRANSCRIPT_CHARS = 24000;
 export async function generateDrillSessionReport(
   conversationId: string,
 ): Promise<string> {
-  const conversation = await getConversation(conversationId);
+  const { conversation, config } =
+    await loadConversationForCurrentLanguage(conversationId);
   const provider = await getProvider(
     getConversationModelOverride(conversation),
   );
@@ -189,7 +205,6 @@ export async function generateDrillSessionReport(
   if (!drill || !reportInstructions) {
     throw new Error("This conversation's training mode has no report section");
   }
-  const config = loadConfig();
   const turns = tailTurnsByChars(
     await getTurnsAfterId(conversationId, null),
     LESSON_SESSION_TRANSCRIPT_CHARS,
@@ -228,7 +243,8 @@ ${formatTurns(turns) || "(empty session)"}`,
 export async function previewLessonSessionMastery(
   conversationId: string,
 ): Promise<LessonMasteryPreview> {
-  const conversation = await getConversation(conversationId);
+  const { conversation, config } =
+    await loadConversationForCurrentLanguage(conversationId);
   if (conversation?.kind !== "learning_agent") {
     throw new Error(staticT("errors.lessonOnly"));
   }
@@ -242,14 +258,17 @@ export async function previewLessonSessionMastery(
   const agent = await getLearningAgent(agentId);
   if (!agent) throw new Error(staticT("errors.agentNotFound"));
 
-  const config = loadConfig();
   const [allItems, lessonTurns] = await Promise.all([
-    getAllMastery(),
+    getAllMastery(config.targetLanguage),
     getTurnsAfterId(conversationId, null),
   ]);
   const learnerTurns = lessonTurns.filter((t) => t.userInput.trim());
   if (learnerTurns.length === 0) {
-    return { summary: staticT("errors.lessonNotLearnerOutput"), signals: [] };
+    return {
+      summary: staticT("errors.lessonNotLearnerOutput"),
+      signals: [],
+      targetLanguage: config.targetLanguage,
+    };
   }
   const learnerText = learnerTurns.map((t) => t.userInput).join("\n");
   const teacherText = lessonTurns.map((t) => t.reply).join("\n");
@@ -261,7 +280,11 @@ export async function previewLessonSessionMastery(
     .slice(0, 40)
     .map(toLessonWritebackCandidate);
   if (candidates.length === 0) {
-    return { summary: staticT("errors.lessonNoWriteback"), signals: [] };
+    return {
+      summary: staticT("errors.lessonNoWriteback"),
+      signals: [],
+      targetLanguage: config.targetLanguage,
+    };
   }
   const transcript = formatTurns(
     tailTurnsByChars(lessonTurns, LESSON_SESSION_TRANSCRIPT_CHARS),
@@ -289,14 +312,19 @@ export async function previewLessonSessionMastery(
       },
     ];
   });
-  return { summary: result.summary, signals };
+  return {
+    summary: result.summary,
+    signals,
+    targetLanguage: config.targetLanguage,
+  };
 }
 
 export async function applyLessonSessionMasteryPreview(
   conversationId: string,
   preview: LessonMasteryPreview,
 ): Promise<{ summary: string; applied: number }> {
-  const conversation = await getConversation(conversationId);
+  const { conversation } =
+    await loadConversationForCurrentLanguage(conversationId);
   if (conversation?.kind !== "learning_agent") {
     throw new Error(staticT("errors.lessonOnly"));
   }
@@ -306,7 +334,7 @@ export async function applyLessonSessionMasteryPreview(
   if (!agent) throw new Error(staticT("errors.agentNotFound"));
   const signals = lessonPreviewToSignals(preview, agent);
   if (signals.length > 0) {
-    await recordSignals(signals, undefined, "review");
+    await recordSignals(signals, undefined, "review", preview.targetLanguage);
   }
   return { summary: preview.summary, applied: signals.length };
 }

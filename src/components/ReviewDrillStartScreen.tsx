@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useTranslation } from "@/i18n";
+import { loadConfig } from "../config";
 import type { ReviewDrillItem } from "../db/conversations";
 import { getReviewDueList } from "../db/mastery";
 
@@ -32,7 +33,7 @@ export function ReviewDrillStartScreen({
     let cancelled = false;
     setItems(null);
     setError(null);
-    getReviewDueList(5)
+    getReviewDueList(5, loadConfig().targetLanguage)
       .then((rows) => {
         if (cancelled) return;
         setItems(

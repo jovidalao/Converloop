@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "@/i18n";
 import type { DisplayError } from "@/lib/error-display";
 import type { MasteryLessonTarget } from "@/lib/mastery-lesson";
+import { loadConfig } from "../config";
 import { getAllMastery } from "../db/mastery";
 import { PracticeStats } from "./PracticeStats";
 import { type ProviderKind, ProviderStatus } from "./ProviderStatus";
@@ -52,7 +53,7 @@ export function NewChatStartScreen({
 
   useEffect(() => {
     let alive = true;
-    void getAllMastery().then((items) => {
+    void getAllMastery(loadConfig().targetLanguage).then((items) => {
       if (!alive) return;
       const item = items
         .filter(

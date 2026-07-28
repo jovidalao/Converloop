@@ -1,5 +1,9 @@
 import { type MaintainerResult, runMaintainer } from "../agents/maintainer";
 import { getProvider, loadConfig } from "../config";
+import {
+  ensureLegacyMasteryLanguageScope,
+  normalizeMasteryLanguageScope,
+} from "../db/mastery-scope";
 import { getTurnCount } from "../db/turns";
 import { staticT } from "../i18n";
 import { loadMaintainerLearningSnapshot } from "./learning-snapshot";
@@ -15,13 +19,20 @@ const EVERY_N_TURNS = 10;
 const IDLE_DELAY_MS = 10 * 60 * 1000;
 
 async function runJob(): Promise<MaintainerResult> {
+  const scope = await ensureLegacyMasteryLanguageScope();
+  const config = loadConfig();
+  if (normalizeMasteryLanguageScope(config.targetLanguage) !== scope) {
+    return {
+      written: false,
+      reason: staticT("errors.maintainerLanguageChanged"),
+    };
+  }
   const provider = await getProvider();
   if (!provider)
     return { written: false, reason: staticT("errors.maintainerNoKey") };
 
-  const config = loadConfig();
   const currentMd = await readProfile(config);
-  const data = await loadMaintainerLearningSnapshot();
+  const data = await loadMaintainerLearningSnapshot(scope);
 
   return runMaintainer(provider, {
     nativeLanguage: config.nativeLanguage,
@@ -29,6 +40,8 @@ async function runJob(): Promise<MaintainerResult> {
     level: config.level,
     currentMd,
     data,
+    beforeWrite: () =>
+      normalizeMasteryLanguageScope(loadConfig().targetLanguage) === scope,
   });
 }
 

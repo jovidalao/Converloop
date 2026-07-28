@@ -57,7 +57,7 @@ function rustColumnsByTable(rustSource: string): Record<string, Set<string>> {
   const columns: Record<string, Set<string>> = {};
 
   for (const match of rustSource.matchAll(
-    /CREATE TABLE IF NOT EXISTS (\w+) \(([\s\S]*?)\);/g,
+    /CREATE TABLE (?:IF NOT EXISTS )?(\w+) \(([\s\S]*?)\);/g,
   )) {
     const [, table, body] = match;
     for (const line of body.split("\n")) {
@@ -83,6 +83,12 @@ function rustColumnsByTable(rustSource: string): Record<string, Set<string>> {
 
 describe("schema.ts stays in sync with src-tauri migrations", () => {
   const rustColumns = rustColumnsByTable(RUST_SOURCE);
+
+  it("keeps the shipped v1 mastery migration byte-sensitive table form", () => {
+    expect(RUST_SOURCE).toMatch(
+      /const CREATE_MASTERY_ITEM: &str = "\\\s*CREATE TABLE IF NOT EXISTS mastery_item \(/,
+    );
+  });
 
   it.each(TABLES)("%s matches the Rust table", (sqlTableName, table) => {
     const rust = rustColumns[sqlTableName];
@@ -128,5 +134,28 @@ describe("schema.ts stays in sync with src-tauri migrations", () => {
     );
     expect(RUST_SOURCE).toContain("origin = 'training_kickoff'");
     expect(RUST_SOURCE).toContain("origin = 'system_action'");
+  });
+
+  it("registers v60 language-scoped mastery with one-time legacy assignment", () => {
+    expect(RUST_SOURCE).toMatch(
+      /version:\s*60,[\s\S]*description:\s*"namespace_mastery_by_target_language"/,
+    );
+    expect(RUST_SOURCE).toContain(
+      "CREATE UNIQUE INDEX mastery_item_language_key_idx",
+    );
+    expect(RUST_SOURCE).toContain(
+      "ON mastery_event (target_language, key, created_at)",
+    );
+    expect(RUST_SOURCE).toMatch(/SELECT\s+id, '', type, key, label, status/);
+    expect(RUST_SOURCE).toMatch(/SELECT\s+id, created_at, turn_id, ''/);
+  });
+
+  it("registers v61 stable target-language ownership for conversations", () => {
+    expect(RUST_SOURCE).toMatch(
+      /version:\s*61,[\s\S]*description:\s*"add_conversation_target_language"/,
+    );
+    expect(RUST_SOURCE).toContain(
+      "ALTER TABLE conversation ADD COLUMN target_language TEXT NOT NULL DEFAULT ''",
+    );
   });
 });

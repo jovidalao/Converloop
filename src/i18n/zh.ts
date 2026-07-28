@@ -37,6 +37,8 @@ export const zh: Messages = {
     lessonNoWriteback: "没有可回写的学习项。",
     maintainerNoKey: "尚未配置 API key",
     maintainerRunning: "维护任务正在运行",
+    maintainerLanguageChanged:
+      "学习档案更新期间目标语言发生了变化。请为当前语言重新更新一次。",
     sttNoProvider: "尚未选择语音转写 provider。请到设置 → 语音输入选择一个。",
     sttNoKey: "尚未配置语音转写 key。请到设置 → 语音输入填写。",
     ttsNoKey: "请先到设置 → 朗读里配置 MiMo API key。",
@@ -49,6 +51,17 @@ export const zh: Messages = {
     requestFailed: "Provider 请求失败。",
     secondaryReplyFailed: "另一位对话伙伴未能回复,主回复已保留。{reason}",
     optionalCapabilityFailed: "一项可选 AI 检查失败,主回复已保留。{reason}",
+    conversationLanguageChanged:
+      "这个会话属于另一个目标语言。请在设置中切回该学习语言，或新建一个会话。",
+    learningDataLanguageChanged:
+      "预览后目标语言已改变。请在应用前重新检查这项修改。",
+    weakDrillRestart:
+      "这次弱项训练使用的是旧版或不同目标语言的学习数据。请重新开始一次弱项训练。",
+    weakDrillTutorDisabled:
+      "弱项训练需要启用批改 Tutor。请先在 Agent 库中启用它，再开始或重试训练。",
+    weakDrillBookkeepingRetry:
+      "这次弱项尝试未能安全保存。请先重试当前轮次，再继续训练。",
+    weakDrillComplete: "这次弱项训练已经完成。请开始一次新训练继续练习。",
   },
   onboarding: {
     title: "欢迎使用 Converloop",

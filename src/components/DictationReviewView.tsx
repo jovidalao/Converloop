@@ -34,6 +34,7 @@ import { getAppState, setAppState } from "../db/app-state";
 import type { ConversationMeta } from "../db/conversations";
 import { recordDictationPractice } from "../db/dictation-practice-log";
 import { recordReplayListening } from "../db/mastery";
+import { normalizeMasteryLanguageScope } from "../db/mastery-scope";
 import { loadTtsConfig } from "../tts/config";
 import {
   type ListeningItem,
@@ -471,6 +472,17 @@ export function DictationReviewView({
   embedded?: boolean;
 }) {
   const { t } = useTranslation();
+  const languageConfig = loadConfig();
+  const activeScope = normalizeMasteryLanguageScope(
+    languageConfig.targetLanguage,
+  );
+  const scopedConversations = useMemo(
+    () =>
+      conversations.filter(
+        (conversation) => conversation.targetLanguage === activeScope,
+      ),
+    [activeScope, conversations],
+  );
   const confirm = useConfirm();
   // Subscribe so the on-screen shortcut hints re-render when a chord is remapped in settings.
   useKeybindings();
@@ -572,11 +584,11 @@ export function DictationReviewView({
   // The most recently active conversations — the default selection until the learner picks their own.
   const recentIds = useMemo(
     () =>
-      [...conversations]
+      [...scopedConversations]
         .sort((a, b) => b.updatedAt - a.updatedAt)
         .slice(0, DEFAULT_RECENT)
         .map((c) => c.id),
-    [conversations],
+    [scopedConversations],
   );
 
   // Until the learner edits the selection, follow the recents (so the page is never empty on open).
@@ -609,10 +621,12 @@ export function DictationReviewView({
   // Drop selections whose conversation has since been deleted.
   useEffect(() => {
     setSelectedIds((prev) => {
-      const live = prev.filter((id) => conversations.some((c) => c.id === id));
+      const live = prev.filter((id) =>
+        scopedConversations.some((c) => c.id === id),
+      );
       return live.length === prev.length ? prev : live;
     });
-  }, [conversations]);
+  }, [scopedConversations]);
 
   // Lazily load + extract lines for each newly selected conversation (same source as the listening view).
   useEffect(() => {
@@ -620,7 +634,7 @@ export function DictationReviewView({
       if (itemsByConv[id] || loadingRef.current.has(id)) continue;
       loadingRef.current.add(id);
       setLoadingIds(new Set(loadingRef.current));
-      const conv = conversations.find((c) => c.id === id);
+      const conv = scopedConversations.find((c) => c.id === id);
       const loading = conv
         ? loadConversationListeningItems(conv, 500)
         : Promise.resolve([]);
@@ -632,14 +646,13 @@ export function DictationReviewView({
           setLoadingIds(new Set(loadingRef.current));
         });
     }
-  }, [selectedIds, conversations, itemsByConv]);
+  }, [selectedIds, scopedConversations, itemsByConv]);
 
   const includes = useCallback(
     (side: ListeningSide) => (side === "ai" ? includeAi : includeUser),
     [includeAi, includeUser],
   );
 
-  const languageConfig = loadConfig();
   const queueItemsByConv = useMemo(
     () =>
       Object.fromEntries(
@@ -862,10 +875,14 @@ export function DictationReviewView({
         const missedTexts = nextResult.expectedTokens
           .filter((tk) => tk.status === "miss")
           .map((tk) => tk.text);
+        const sourceScope = conversations.find(
+          (conversation) => conversation.id === current.conversationId,
+        )?.targetLanguage;
+        if (!sourceScope) return;
         void recordReplayListening(
           current.text,
           missedTexts,
-          loadConfig().targetLanguage,
+          sourceScope,
           undefined,
           {
             modality: "listening",
@@ -1041,7 +1058,8 @@ export function DictationReviewView({
       ? applyDictationHint(input, current.text) !== null
       : false;
   const convTitle = current
-    ? (conversations.find((c) => c.id === current.conversationId)?.title ?? "")
+    ? (scopedConversations.find((c) => c.id === current.conversationId)
+        ?.title ?? "")
     : "";
 
   const sourceBadge = current && (
@@ -1122,7 +1140,7 @@ export function DictationReviewView({
             </div>
             <div className="ml-auto flex items-center gap-2">
               <ConversationPickerPopover
-                conversations={conversations}
+                conversations={scopedConversations}
                 selectedIds={selectedIds}
                 itemsByConv={queueItemsByConv}
                 loadingIds={loadingIds}

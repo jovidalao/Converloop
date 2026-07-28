@@ -22,6 +22,7 @@ import { useTranslation } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { loadConfig } from "../config";
 import type { ConversationMeta } from "../db/conversations";
+import { normalizeMasteryLanguageScope } from "../db/mastery-scope";
 import {
   EDGE_VOICES,
   loadTtsConfig,
@@ -607,6 +608,17 @@ export function ListeningView({
   embedded?: boolean;
 }) {
   const { t } = useTranslation();
+  const languageConfig = loadConfig();
+  const activeScope = normalizeMasteryLanguageScope(
+    languageConfig.targetLanguage,
+  );
+  const scopedConversations = useMemo(
+    () =>
+      conversations.filter(
+        (conversation) => conversation.targetLanguage === activeScope,
+      ),
+    [activeScope, conversations],
+  );
   const initial = useRef(loadPersisted()).current;
   const [selectedIds, setSelectedIds] = useState<string[]>(initial.selectedIds);
   const [repeat, setRepeat] = useState(initial.repeat);
@@ -652,10 +664,12 @@ export function ListeningView({
   // Drop selections whose conversation has since been deleted.
   useEffect(() => {
     setSelectedIds((prev) => {
-      const live = prev.filter((id) => conversations.some((c) => c.id === id));
+      const live = prev.filter((id) =>
+        scopedConversations.some((c) => c.id === id),
+      );
       return live.length === prev.length ? prev : live;
     });
-  }, [conversations]);
+  }, [scopedConversations]);
 
   // Lazily load + extract listening lines for each newly selected conversation.
   useEffect(() => {
@@ -663,7 +677,7 @@ export function ListeningView({
       if (itemsByConv[id] || loadingRef.current.has(id)) continue;
       loadingRef.current.add(id);
       setLoadingIds(new Set(loadingRef.current));
-      const conv = conversations.find((c) => c.id === id);
+      const conv = scopedConversations.find((c) => c.id === id);
       const loading = conv
         ? loadConversationListeningItems(conv, 500)
         : Promise.resolve([]);
@@ -675,9 +689,8 @@ export function ListeningView({
           setLoadingIds(new Set(loadingRef.current));
         });
     }
-  }, [selectedIds, conversations, itemsByConv]);
+  }, [selectedIds, scopedConversations, itemsByConv]);
 
-  const languageConfig = loadConfig();
   const queueItemsByConv = useMemo(
     () =>
       Object.fromEntries(
@@ -741,8 +754,8 @@ export function ListeningView({
   }, [items.length, toggle, next, prev]);
 
   const convTitleById = useMemo(
-    () => new Map(conversations.map((c) => [c.id, c.title])),
-    [conversations],
+    () => new Map(scopedConversations.map((c) => [c.id, c.title])),
+    [scopedConversations],
   );
 
   function toggleConv(id: string) {
@@ -834,7 +847,7 @@ export function ListeningView({
             )}
             <div className="flex items-center gap-2">
               <ConversationPickerPopover
-                conversations={conversations}
+                conversations={scopedConversations}
                 selectedIds={selectedIds}
                 itemsByConv={queueItemsByConv}
                 loadingIds={loadingIds}

@@ -260,11 +260,24 @@ export async function dispatchReply(
 
 // Dispatch observers: iterate all registered observers and fire them in parallel, fire-and-forget (non-blocking for the next user input).
 // Each observer awaits ctx.turnPersisted before writing back, and manages its own UI callbacks and error display.
-export function dispatchObservers(ctx: PracticeContext): void {
-  const active = getObservers().filter((o) => isAgentEnabled(o.id));
+export function dispatchObservers(
+  ctx: PracticeContext,
+  opts: {
+    excludeIds?: readonly string[];
+    /** A synchronous grader already supplied the authoritative panel result. */
+    preserveTurnAnalysis?: boolean;
+  } = {},
+): void {
+  const excluded = new Set(opts.excludeIds ?? []);
+  const active = getObservers().filter(
+    (o) => isAgentEnabled(o.id) && !excluded.has(o.id),
+  );
   // If no enabled observer owns the correction panel, clear the "analyzing" pending state immediately.
   // Other observers may still run and add annotations, but they should not leave ChatView waiting for Tutor output.
-  if (!active.some((o) => o.providesTurnAnalysis)) {
+  if (
+    !opts.preserveTurnAnalysis &&
+    !active.some((o) => o.providesTurnAnalysis)
+  ) {
     ctx.callbacks.onAnalysis(null);
   }
   for (const observer of active) {

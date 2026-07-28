@@ -6,10 +6,7 @@ import {
 import { generateQuickfireTopics } from "../agents/quickfire-topics";
 import { getProvider, loadConfig } from "../config";
 import { getAppState, setAppState } from "../db/app-state";
-import {
-  getConversation,
-  getConversationModelOverride,
-} from "../db/conversations";
+import { getConversationModelOverride } from "../db/conversations";
 import { getReviewDueList, getWeakList } from "../db/mastery";
 import { formatTurns, getTurnsAfterId } from "../db/turns";
 import { emitAppEvent } from "../lib/app-events";
@@ -18,6 +15,7 @@ import { extractSectionBlock } from "../profile/sanity";
 import {
   type CachedInputHints,
   INPUT_HINTS_CACHE_PREFIX,
+  loadConversationForCurrentLanguage,
   MissingApiKeyError,
   tailTurnsByChars,
 } from "./shared";
@@ -54,17 +52,13 @@ export async function generateInputHintsForConversation(
   conversationId: string,
   opts: { reuseCached?: boolean; throwOnError?: boolean } = {},
 ): Promise<string[]> {
-  const conversation = await getConversation(conversationId);
-  const provider = await getProvider(
-    getConversationModelOverride(conversation),
-  );
-  if (!provider) {
-    if (opts.throwOnError) throw new MissingApiKeyError();
-    return [];
-  }
-
-  const config = loadConfig();
   try {
+    const { conversation, config } =
+      await loadConversationForCurrentLanguage(conversationId);
+    const provider = await getProvider(
+      getConversationModelOverride(conversation),
+    );
+    if (!provider) throw new MissingApiKeyError();
     const turns = await getTurnsAfterId(conversationId, null);
     if (opts.reuseCached) {
       const throughTurnId = turns[turns.length - 1]?.id ?? null;
@@ -73,8 +67,8 @@ export async function generateInputHintsForConversation(
     }
     const [profileMd, dueReview, weakList] = await Promise.all([
       readProfile(config),
-      getReviewDueList(5),
-      getWeakList(8),
+      getReviewDueList(5, config.targetLanguage),
+      getWeakList(8, config.targetLanguage),
     ]);
     const recent = tailTurnsByChars(turns, 4000);
     const recentHistory = formatTurns(recent);
@@ -186,8 +180,8 @@ async function recommendationLearningContext(): Promise<RecommendationLearningCo
   const config = loadConfig();
   const [profileMd, weakList, dueReview] = await Promise.all([
     readProfile(config),
-    getWeakList(12),
-    getReviewDueList(12),
+    getWeakList(12, config.targetLanguage),
+    getReviewDueList(12, config.targetLanguage),
   ]);
   return {
     targetLanguage: compactLearningText(config.targetLanguage, 80),
@@ -198,8 +192,12 @@ async function recommendationLearningContext(): Promise<RecommendationLearningCo
       profileMd,
       "Practice preferences",
     ),
-    weakItems: weakList.map((item) => compactLearningText(item.label)).filter(Boolean),
-    dueItems: dueReview.map((item) => compactLearningText(item.label)).filter(Boolean),
+    weakItems: weakList
+      .map((item) => compactLearningText(item.label))
+      .filter(Boolean),
+    dueItems: dueReview
+      .map((item) => compactLearningText(item.label))
+      .filter(Boolean),
   };
 }
 

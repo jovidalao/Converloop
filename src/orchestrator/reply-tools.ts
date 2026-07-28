@@ -6,7 +6,6 @@ import { translate } from "../agents/translate";
 import { getProvider, loadConfig } from "../config";
 import {
   DEFAULT_CONVERSATION_TITLE,
-  getConversation,
   getConversationModelOverride,
   renameConversation,
 } from "../db/conversations";
@@ -14,7 +13,11 @@ import { formatTurns, getTurnsAfterId } from "../db/turns";
 import { formatExperiencePreferences } from "../profile/preferences";
 import { profileSliceForConversation, readProfile } from "../profile/profile";
 import { getBuiltinAgentOverride, HOOKS, runTransformer } from "../runtime";
-import { MissingApiKeyError, tailTurnsByChars } from "./shared";
+import {
+  loadConversationForCurrentLanguage,
+  MissingApiKeyError,
+  tailTurnsByChars,
+} from "./shared";
 
 // Explanation needs the immediate thread (what references resolve to), not the whole chat.
 const EXPLAIN_CONTEXT_CHARS = 6000;
@@ -27,13 +30,13 @@ export async function explainReply(
   reply: string,
   onDelta: (delta: string) => void,
 ): Promise<string> {
-  const conversation = await getConversation(conversationId);
+  const { conversation, config } =
+    await loadConversationForCurrentLanguage(conversationId);
   const provider = await getProvider(
     getConversationModelOverride(conversation),
   );
   if (!provider) throw new MissingApiKeyError();
 
-  const config = loadConfig();
   const [profileMd, turns] = await Promise.all([
     readProfile(config),
     getTurnsAfterId(conversationId, null),
@@ -96,15 +99,15 @@ export async function explainMasteryPoint(
   args: MasteryPointExplainArgs,
   onDelta: (delta: string) => void,
 ): Promise<string> {
-  const conversation = args.conversationId
-    ? await getConversation(args.conversationId)
-    : null;
+  const scoped = args.conversationId
+    ? await loadConversationForCurrentLanguage(args.conversationId)
+    : { conversation: null, config: loadConfig() };
+  const { conversation, config } = scoped;
   const provider = await getProvider(
     getConversationModelOverride(conversation),
   );
   if (!provider) throw new MissingApiKeyError();
 
-  const config = loadConfig();
   const profileMd = await readProfile(config);
   return explainPoint(
     provider,
@@ -128,15 +131,15 @@ export async function bilingualReply(
   reply: string,
   conversationId?: string,
 ): Promise<string> {
-  const conversation = conversationId
-    ? await getConversation(conversationId)
-    : null;
+  const scoped = conversationId
+    ? await loadConversationForCurrentLanguage(conversationId)
+    : { conversation: null, config: loadConfig() };
+  const { conversation, config } = scoped;
   const provider = await getProvider(
     getConversationModelOverride(conversation),
   );
   if (!provider) throw new MissingApiKeyError();
 
-  const config = loadConfig();
   const experiencePreferences = formatExperiencePreferences(
     await readProfile(config),
     "reading",
@@ -201,13 +204,12 @@ export async function generateAndSetConversationTitle(
   conversationId: string,
   firstUserInput: string,
 ): Promise<void> {
-  const conv = await getConversation(conversationId);
-  if (!conv || conv.title !== DEFAULT_CONVERSATION_TITLE) return;
-  const provider = await getProvider(getConversationModelOverride(conv));
-  if (!provider) return;
-
-  const config = loadConfig();
   try {
+    const { conversation: conv, config } =
+      await loadConversationForCurrentLanguage(conversationId);
+    if (!conv || conv.title !== DEFAULT_CONVERSATION_TITLE) return;
+    const provider = await getProvider(getConversationModelOverride(conv));
+    if (!provider) return;
     const title = await generateAutoTitle(provider, {
       targetLanguage: config.targetLanguage,
       nativeLanguage: config.nativeLanguage,

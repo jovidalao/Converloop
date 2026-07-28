@@ -1,5 +1,5 @@
 import { asc, count, desc, eq, inArray, isNull } from "drizzle-orm";
-import type { ProviderSelection } from "../config";
+import { loadConfig, type ProviderSelection } from "../config";
 import { BUILTIN_DRILL_IDS, getBuiltinDrillSeed } from "../drills/builtins";
 import type {
   DrillConversationModifier,
@@ -14,6 +14,10 @@ import {
 } from "../lib/mastery-lesson";
 import { deleteAppState } from "./app-state";
 import { db } from "./client";
+import {
+  ensureLegacyConversationLanguageScope,
+  normalizeMasteryLanguageScope,
+} from "./mastery-scope";
 import {
   agentJob,
   type Conversation,
@@ -93,6 +97,15 @@ export interface AgentModifiers {
   derivedContext?: NewConversationContext;
   drill?: DrillConversationModifier;
   masteryLesson?: MasteryLessonTarget;
+}
+
+function conversationLanguageScope(
+  language = loadConfig().targetLanguage,
+): string {
+  const scope = normalizeMasteryLanguageScope(language);
+  if (!scope)
+    throw new Error("A target language is required for conversations");
+  return scope;
 }
 
 // Legacy modifier JSON (pre-drill@1 rows): each built-in drill had its own marker key. Normalized to
@@ -303,11 +316,16 @@ export async function createConversation(
     kind?: ConversationKind;
     learningAgentId?: string | null;
     agentModifiersJson?: string | null;
+    targetLanguage?: string;
   } = {},
 ): Promise<string> {
   const now = Date.now();
+  const targetLanguage = opts.targetLanguage
+    ? conversationLanguageScope(opts.targetLanguage)
+    : await ensureLegacyConversationLanguageScope();
   await db.insert(conversation).values({
     id,
+    targetLanguage,
     title: title.trim() || DEFAULT_CONVERSATION_TITLE,
     createdAt: now,
     updatedAt: now,
@@ -329,6 +347,8 @@ export async function createDrillConversation(
 ): Promise<string> {
   const id = opts.id ?? crypto.randomUUID();
   const now = Date.now();
+  await ensureLegacyConversationLanguageScope();
+  const targetLanguage = loadConfig().targetLanguage;
   const modifiers: AgentModifiers = {
     drill: {
       modeId: drill.id,
@@ -337,6 +357,7 @@ export async function createDrillConversation(
         items: params.items,
       },
       def: drill.def,
+      targetLanguage,
     },
   };
   const title =
@@ -346,6 +367,7 @@ export async function createDrillConversation(
       : titleFromInput(drill.def.name));
   await db.insert(conversation).values({
     id,
+    targetLanguage: conversationLanguageScope(targetLanguage),
     title,
     createdAt: now,
     updatedAt: now,
@@ -366,6 +388,8 @@ export async function createPendingDerivedConversation(opts: {
 }): Promise<string> {
   const id = crypto.randomUUID();
   const now = Date.now();
+  await ensureLegacyConversationLanguageScope();
+  const parent = await getConversation(opts.parentId);
   const modifiers: AgentModifiers = {
     ...(opts.baseModifiers ?? {}),
     derivation: {
@@ -378,6 +402,7 @@ export async function createPendingDerivedConversation(opts: {
   };
   await db.insert(conversation).values({
     id,
+    targetLanguage: conversationLanguageScope(parent?.targetLanguage),
     title: `${opts.actionLabel} · generating`,
     createdAt: now,
     updatedAt: now,
@@ -494,6 +519,7 @@ export async function forkConversationBeforeTurn(
   sourceConversationId: string,
   sourceTurnId: string,
 ): Promise<string> {
+  await ensureLegacyConversationLanguageScope();
   const source = await getConversation(sourceConversationId);
   if (!source) throw new Error("Source conversation not found");
 
@@ -538,6 +564,7 @@ export async function forkConversationBeforeTurn(
     );
   await db.insert(conversation).values({
     id,
+    targetLanguage: conversationLanguageScope(source.targetLanguage),
     title: source.title,
     createdAt: now,
     updatedAt: now,

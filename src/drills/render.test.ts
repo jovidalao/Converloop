@@ -4,7 +4,13 @@ import {
   renderDrillInstructions,
   renderDrillOpening,
 } from "./render";
+import reviewDrillMd from "./seeds/review-drill.md?raw";
 import type { DrillDefinition } from "./types";
+import {
+  applyWeakItemsAttempt,
+  initialWeakItemsState,
+  type WeakItemsAttempt,
+} from "./weak-items-state";
 
 const def: DrillDefinition = {
   format: 1,
@@ -39,6 +45,73 @@ function parseEnvelope(rendered: string): Record<string, unknown> {
 }
 
 describe("drill runtime prompt boundary", () => {
+  it("provides kickoff target and code-owned progress in typed JSON", () => {
+    const item = {
+      key: "grammar:articles",
+      label: "article choice",
+      type: "grammar",
+      example: null,
+      notes: null,
+      assistance: "keyword" as const,
+    };
+    const state = initialWeakItemsState([item]);
+    const rendered = renderDrillInstructions(
+      { ...def, interaction: "chat" },
+      { items: [item] },
+      { weakItemsState: state },
+    );
+
+    expect(parseEnvelope(rendered)).toMatchObject({
+      weak_items_progress: {
+        status: "active",
+        current_target: {
+          index: 0,
+          label: item.label,
+          assistance: "keyword",
+          attempts_used: 0,
+          attempts_max: 3,
+          consecutive_independent_correct: 0,
+          consecutive_required: 2,
+        },
+      },
+    });
+  });
+
+  it("renders completion with no next target and an explicit no-question contract", () => {
+    const item = {
+      key: "grammar:articles",
+      label: "article choice",
+      type: "grammar",
+      example: null,
+      notes: null,
+    };
+    let state = initialWeakItemsState([item]);
+    for (const turnId of ["one", "two"]) {
+      state = applyWeakItemsAttempt(state, {
+        turnId,
+        targetKey: item.key,
+        assistance: "none",
+        outcome: "independent_correct",
+      } satisfies WeakItemsAttempt);
+    }
+    const rendered = renderDrillInstructions(
+      { ...def, interaction: "chat" },
+      { items: [item] },
+      { weakItemsState: state },
+    );
+
+    expect(parseEnvelope(rendered)).toMatchObject({
+      weak_items_progress: {
+        status: "complete",
+        current_target: null,
+      },
+    });
+    expect(rendered).toContain("do not create another task");
+    expect(rendered).not.toContain(item.key);
+    expect(reviewDrillMd).toContain("stop asking questions");
+    expect(reviewDrillMd).not.toContain("item's example");
+  });
+
   it("keeps editable teaching prose as field references and emits stable minimal JSON", () => {
     const rendered = renderDrillInstructions(
       def,
@@ -83,7 +156,6 @@ describe("drill runtime prompt boundary", () => {
       setup: "ordering lunch",
       review_items: [
         {
-          key: "grammar:articles",
           label: "article choice",
           type: "grammar",
           retrieval_stage: "transfer",
@@ -96,6 +168,7 @@ describe("drill runtime prompt boundary", () => {
       level: "B1",
       listening_focus_words: ["receipt"],
       replay_note: "three replays",
+      weak_items_progress: null,
     });
   });
 
@@ -167,7 +240,7 @@ describe("drill runtime prompt boundary", () => {
       },
     ]);
     expect(JSON.parse(json)).toEqual([
-      { key: "vocab:receipt", label: "receipt", type: "vocabulary" },
+      { label: "receipt", type: "vocabulary" },
     ]);
     expect(json).not.toContain("CANARY_");
   });

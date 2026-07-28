@@ -16,6 +16,7 @@ import type {
 import type { ComfortableItem, ReviewItem } from "../db/mastery";
 import type { EvidenceContextInput } from "../db/mastery-logic";
 import type { ResolvedDrill } from "../drills/types";
+import type { WeakItemsState } from "../drills/weak-items-state";
 import type { ProficiencySnapshot } from "../lib/proficiency";
 import type { CorrectionPreferenceFlags } from "../profile/preferences";
 import type { ModelProvider } from "../providers/types";
@@ -155,6 +156,8 @@ export interface PracticeContext extends BaseContext {
   /** Drill conversations: the resolved drill (live row preferred, modifier snapshot fallback). The
    *  reply agent renders its instruction block from this; the tutor reads grading/mastery from it. */
   drill?: ResolvedDrill;
+  /** Built-in weak-items only: deterministic state reconstructed from persisted graded turns. */
+  weakItemsState?: WeakItemsState;
   /** Say drills only: the exact target sentence of the previous AI turn. When set, the tutor grades
    *  the attempt against this standard answer instead of as free-form conversation. */
   dictationStandardAnswer?: string;

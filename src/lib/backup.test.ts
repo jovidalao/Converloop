@@ -122,9 +122,15 @@ describe("portable backup validation", () => {
       masteryItems: 1,
     });
     expect(bundle.tables.learning_project).toBeUndefined();
+    expect(bundle.tables.conversation[0].targetLanguage).toBe("en");
     expect(bundle.tables.mastery_item[0]).toMatchObject({
       key: "grammar:polite_requests",
+      targetLanguage: "en",
       status: "learning",
+    });
+    expect(bundle.tables.mastery_event[0]).toMatchObject({
+      key: "grammar:polite_requests",
+      targetLanguage: "en",
     });
     expect(bundle.preserveDeviceSettings).toBe(true);
   });
@@ -161,6 +167,54 @@ describe("portable backup validation", () => {
     const value = fixtureCopy();
     mutate(value);
     expect(() => parseBackupBundle(JSON.stringify(value))).toThrow(message);
+  });
+
+  it("rejects an event outside the portable profile target language", () => {
+    const value = fixtureCopy();
+    const data = value.data as {
+      masteryItems: Record<string, unknown>[];
+      masteryEvents: Record<string, unknown>[];
+    };
+    data.masteryItems[0].targetLanguage = "en";
+    data.masteryEvents[0].targetLanguage = "es";
+
+    expect(() => parseBackupBundle(JSON.stringify(value))).toThrow(
+      'must match data.profile.targetLanguage scope "en"',
+    );
+  });
+
+  it("rejects mastery items outside the profile scope and keeps keys globally unique", () => {
+    const value = fixtureCopy();
+    const data = value.data as {
+      masteryItems: Record<string, unknown>[];
+    };
+    data.masteryItems[0].targetLanguage = "en";
+    data.masteryItems.push({
+      ...data.masteryItems[0],
+      id: "spanish-duplicate-id",
+      targetLanguage: "es",
+    });
+
+    expect(() => parseBackupBundle(JSON.stringify(value))).toThrow(
+      'must match data.profile.targetLanguage scope "en"',
+    );
+  });
+
+  it("round-trips an early-v1 custom profile language through a private-use scope", () => {
+    const value = fixtureCopy();
+    const data = value.data as {
+      profile: Record<string, unknown>;
+      masteryItems: Record<string, unknown>[];
+      masteryEvents: Record<string, unknown>[];
+    };
+    data.profile.targetLanguage = "Elvish Language";
+    delete data.masteryItems[0].targetLanguage;
+    delete data.masteryEvents[0].targetLanguage;
+
+    const { bundle } = parseBackupBundle(JSON.stringify(value));
+    const itemScope = bundle.tables.mastery_item[0].targetLanguage;
+    expect(itemScope).toMatch(/^x-(?:[a-z0-9]{1,8}-?)+$/);
+    expect(bundle.tables.mastery_event[0].targetLanguage).toBe(itemScope);
   });
 });
 
@@ -266,6 +320,89 @@ describe("portable restore", () => {
     expect(mocks.tableRows.get(masteryItem)).toEqual([oldItem]);
     expect(mocks.tableRows.get(masteryEvent)).toEqual([oldEvent]);
   });
+
+  it("uses the iOS profile language when local config and mastery scopes are absent", async () => {
+    const value = fixtureCopy();
+    const data = value.data as {
+      profile: Record<string, unknown>;
+      masteryItems: Record<string, unknown>[];
+      masteryEvents: Record<string, unknown>[];
+    };
+    data.profile.targetLanguage = "Spanish";
+    // This is the real early-v1 compatibility shape: no per-row scope.
+    delete data.masteryItems[0].targetLanguage;
+    delete data.masteryEvents[0].targetLanguage;
+
+    const { bundle } = parseBackupBundle(JSON.stringify(value));
+    await importBackupBundle(bundle);
+
+    expect(
+      JSON.parse(localStorage.getItem("lang-agent.config") ?? "{}"),
+    ).toMatchObject({ targetLanguage: "Spanish" });
+    expect(mocks.tableRows.get(masteryItem)?.[0]?.targetLanguage).toBe("es");
+    expect(mocks.tableRows.get(masteryEvent)?.[0]?.targetLanguage).toBe("es");
+  });
+
+  it("ignores an incomplete desktop extension without clearing local desktop assets", async () => {
+    const value = fixtureCopy();
+    const data = value.data as { profile: Record<string, unknown> };
+    data.profile.targetLanguage = "Spanish";
+    (value.source as Record<string, unknown>).platform = "macos";
+    (value.extensions as Record<string, unknown>).desktopBackupV2 = {
+      kind: "converloop.backup",
+      version: 2,
+      exportedAt: 1_722_124_300_000,
+      profileMd: "# Learner Profile\n",
+      settings: {},
+      tables: {
+        mastery_item: [
+          {
+            id: "desktop-unscoped-item",
+            type: "grammar",
+            key: "grammar:present_tense",
+            label: "Present tense",
+            status: "learning",
+            statusOverride: null,
+            statusOverrideAt: null,
+            statusOverrideReason: null,
+            seenCount: 1,
+            errorCount: 0,
+            lastSeenAt: 1_722_124_300_000,
+            lastRetrievedAt: null,
+            example: null,
+            notes: null,
+          },
+        ],
+        mastery_event: [],
+      },
+    };
+
+    mocks.tableRows.set(learningProject, [
+      { id: "local-project", title: "Keep this local project" },
+    ]);
+    localStorage.setItem(
+      "customPromptMacros",
+      JSON.stringify([{ name: "local", template: "keep me" }]),
+    );
+
+    const { bundle } = parseBackupBundle(JSON.stringify(value));
+    expect(bundle.restoreScope).toBe("portable");
+    await importBackupBundle(bundle);
+
+    expect(
+      JSON.parse(localStorage.getItem("lang-agent.config") ?? "{}"),
+    ).toMatchObject({ targetLanguage: "Spanish" });
+    expect(mocks.tableRows.get(masteryItem)?.[0]?.targetLanguage).toBe("es");
+    expect(mocks.tableRows.get(masteryItem)?.[0]?.id).not.toBe(
+      "desktop-unscoped-item",
+    );
+    expect(mocks.tableRows.get(learningProject)).toEqual([
+      { id: "local-project", title: "Keep this local project" },
+    ]);
+    expect(
+      JSON.parse(localStorage.getItem("customPromptMacros") ?? "[]"),
+    ).toEqual([{ name: "local", template: "keep me" }]);
+  });
 });
 
 describe("desktop extension privacy", () => {
@@ -280,6 +417,14 @@ describe("desktop extension privacy", () => {
       }),
     );
     localStorage.setItem("lang-agent-theme", "dark");
+    localStorage.setItem(
+      "customPromptMacros",
+      JSON.stringify([{ name: "review", template: "learner-owned macro" }]),
+    );
+    localStorage.setItem(
+      "lang-agent.playback-sentence-exclusions:v1",
+      JSON.stringify({ version: 1, keys: ["playback:v1:abc123"] }),
+    );
     mocks.tableRows.set(agentJob, [
       {
         id: "job-1",
@@ -313,7 +458,15 @@ describe("desktop extension privacy", () => {
     expect(exported.data).not.toHaveProperty("participants");
     expect(exported.data).not.toHaveProperty("messages");
     expect(exported.data).not.toHaveProperty("projects");
-    expect(native.settings).toEqual({});
+    expect(native.settings).toEqual({
+      customPromptMacros: JSON.stringify([
+        { name: "review", template: "learner-owned macro" },
+      ]),
+      "lang-agent.playback-sentence-exclusions:v1": JSON.stringify({
+        version: 1,
+        keys: ["playback:v1:abc123"],
+      }),
+    });
     expect(native.tables.agent_job).toEqual([]);
     expect(native.tables.app_state).toEqual([
       { key: "dictation-review:progress:v3", value: "{}", updatedAt: 1 },
@@ -322,5 +475,278 @@ describe("desktop extension privacy", () => {
     expect(json).not.toContain("private reply");
     expect(json).not.toContain("private cache");
     expect(json).not.toContain("device config");
+  });
+
+  it("restores desktop assets without replacing device/provider settings", async () => {
+    localStorage.setItem(
+      "lang-agent.config",
+      JSON.stringify({
+        nativeLanguage: "Simplified Chinese",
+        targetLanguage: "English",
+        level: "B1",
+        providerType: "openai",
+        providers: { openai: { model: "backup-model" } },
+      }),
+    );
+    localStorage.setItem("lang-agent-theme", "backup-theme");
+    localStorage.setItem(
+      "customPromptMacros",
+      JSON.stringify([{ name: "saved", template: "saved asset" }]),
+    );
+    localStorage.setItem(
+      "lang-agent.playback-sentence-exclusions:v1",
+      JSON.stringify({ version: 1, keys: ["playback:v1:saved"] }),
+    );
+    const { json } = await buildBackupBundle();
+    const { bundle } = parseBackupBundle(json);
+
+    localStorage.setItem(
+      "lang-agent.config",
+      JSON.stringify({
+        nativeLanguage: "French",
+        targetLanguage: "Spanish",
+        level: "A2",
+        providerType: "anthropic",
+        providers: { anthropic: { model: "current-device-model" } },
+      }),
+    );
+    localStorage.setItem("lang-agent-theme", "current-device-theme");
+    localStorage.setItem(
+      "customPromptMacros",
+      JSON.stringify([{ name: "current", template: "replace me" }]),
+    );
+    localStorage.removeItem("lang-agent.playback-sentence-exclusions:v1");
+
+    await importBackupBundle(bundle);
+
+    expect(
+      JSON.parse(localStorage.getItem("lang-agent.config") ?? "{}"),
+    ).toMatchObject({
+      nativeLanguage: "Simplified Chinese",
+      targetLanguage: "English",
+      level: "B1",
+      providerType: "anthropic",
+      providers: { anthropic: { model: "current-device-model" } },
+    });
+    expect(localStorage.getItem("lang-agent-theme")).toBe(
+      "current-device-theme",
+    );
+    expect(
+      JSON.parse(localStorage.getItem("customPromptMacros") ?? "[]"),
+    ).toEqual([{ name: "saved", template: "saved asset" }]);
+    expect(
+      JSON.parse(
+        localStorage.getItem("lang-agent.playback-sentence-exclusions:v1") ??
+          "{}",
+      ),
+    ).toEqual({ version: 1, keys: ["playback:v1:saved"] });
+  });
+
+  it("keeps canonical core authoritative over a hostile complete desktop extension", async () => {
+    localStorage.setItem(
+      "lang-agent.config",
+      JSON.stringify({
+        nativeLanguage: "Simplified Chinese",
+        targetLanguage: "English",
+        level: "B1",
+      }),
+    );
+    const common = {
+      type: "grammar",
+      key: "grammar:present_tense",
+      status: "learning",
+      statusOverride: null,
+      statusOverrideAt: null,
+      statusOverrideReason: null,
+      seenCount: 1,
+      errorCount: 0,
+      lastSeenAt: 1_700_000_000_000,
+      lastRetrievedAt: null,
+      example: null,
+      notes: null,
+    };
+    mocks.tableRows.set(masteryItem, [
+      {
+        ...common,
+        id: "canonical-english-item",
+        targetLanguage: "en",
+        label: "Canonical English label",
+      },
+      {
+        ...common,
+        id: "supplemental-spanish-item",
+        targetLanguage: "es",
+        label: "Spanish label",
+      },
+    ]);
+    mocks.tableRows.set(conversation, [
+      {
+        id: "canonical-conversation",
+        title: "Canonical title",
+        createdAt: 1_700_000_000_000,
+        updatedAt: 1_700_000_000_000,
+        kind: "practice",
+        pinned: 0,
+      },
+    ]);
+
+    const { json } = await buildBackupBundle();
+    const hostile = JSON.parse(json) as {
+      extensions: {
+        desktopBackupV2: {
+          tables: Record<string, Record<string, unknown>[]>;
+        };
+      };
+    };
+    const extensionTables = hostile.extensions.desktopBackupV2.tables;
+    const extensionEnglish = extensionTables.mastery_item.find(
+      (row) => row.targetLanguage === "en",
+    );
+    if (!extensionEnglish) throw new Error("missing English extension fixture");
+    extensionEnglish.label = "HOSTILE OVERRIDE";
+    extensionTables.mastery_item.push({
+      ...extensionEnglish,
+      id: "hostile-extra-english-item",
+      key: "grammar:hostile_only",
+    });
+    extensionTables.conversation[0].title = "HOSTILE TITLE";
+    extensionTables.conversation[0].targetLanguage = "es";
+
+    const { bundle } = parseBackupBundle(JSON.stringify(hostile));
+    expect(bundle.restoreScope).toBe("full");
+    expect(
+      bundle.tables.mastery_item.filter((row) => row.targetLanguage === "en"),
+    ).toEqual([
+      expect.objectContaining({
+        id: "canonical-english-item",
+        key: "grammar:present_tense",
+        label: "Canonical English label",
+      }),
+    ]);
+    expect(bundle.tables.mastery_item).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: "supplemental-spanish-item",
+          targetLanguage: "es",
+        }),
+      ]),
+    );
+    expect(bundle.tables.conversation[0].title).toBe("Canonical title");
+    expect(bundle.tables.conversation[0].targetLanguage).toBe("en");
+  });
+
+  it("round-trips English and Spanish conversation scopes through canonical merge and restore", async () => {
+    localStorage.setItem(
+      "lang-agent.config",
+      JSON.stringify({
+        nativeLanguage: "Simplified Chinese",
+        targetLanguage: "English",
+        level: "B1",
+      }),
+    );
+    const common = {
+      title: "Practice",
+      createdAt: 1_700_000_000_000,
+      updatedAt: 1_700_000_000_000,
+      kind: "practice",
+      learningAgentId: null,
+      summary: null,
+      summaryThroughId: null,
+      parentConversationId: null,
+      branchSourceTurnId: null,
+      branchKind: null,
+      agentModifiersJson: null,
+      pinned: 0,
+    };
+    mocks.tableRows.set(conversation, [
+      { ...common, id: "english-conversation", targetLanguage: "en" },
+      { ...common, id: "spanish-conversation", targetLanguage: "es" },
+    ]);
+
+    const { json } = await buildBackupBundle();
+    const exported = JSON.parse(json) as {
+      data: { conversations: Record<string, unknown>[] };
+    };
+    expect(
+      exported.data.conversations.map((row) => [row.id, row.targetLanguage]),
+    ).toEqual([
+      ["english-conversation", "en"],
+      ["spanish-conversation", "es"],
+    ]);
+
+    const { bundle } = parseBackupBundle(json);
+    expect(bundle.restoreScope).toBe("full");
+    expect(
+      bundle.tables.conversation.map((row) => [row.id, row.targetLanguage]),
+    ).toEqual([
+      ["english-conversation", "en"],
+      ["spanish-conversation", "es"],
+    ]);
+
+    mocks.tableRows.set(conversation, [
+      { ...common, id: "old-local-conversation", targetLanguage: "fr" },
+    ]);
+    await importBackupBundle(bundle);
+    expect(
+      mocks.tableRows
+        .get(conversation)
+        ?.map((row) => [row.id, row.targetLanguage]),
+    ).toEqual([
+      ["english-conversation", "en"],
+      ["spanish-conversation", "es"],
+    ]);
+  });
+
+  it("exports only the profile language canonically and preserves every scope in the desktop extension", async () => {
+    localStorage.setItem(
+      "lang-agent.config",
+      JSON.stringify({
+        nativeLanguage: "Simplified Chinese",
+        targetLanguage: "English",
+        level: "B1",
+      }),
+    );
+    const common = {
+      type: "grammar",
+      key: "grammar:present_tense",
+      label: "Present tense",
+      status: "learning",
+      statusOverride: null,
+      statusOverrideAt: null,
+      statusOverrideReason: null,
+      seenCount: 1,
+      errorCount: 0,
+      lastSeenAt: 1_700_000_000_000,
+      lastRetrievedAt: null,
+      example: null,
+      notes: null,
+    };
+    mocks.tableRows.set(masteryItem, [
+      { ...common, id: "english-item", targetLanguage: "en" },
+      { ...common, id: "spanish-item", targetLanguage: "es" },
+    ]);
+    mocks.tableRows.set(masteryEvent, []);
+
+    const { json } = await buildBackupBundle();
+    const exported = JSON.parse(json) as {
+      data: { masteryItems: Record<string, unknown>[] };
+      extensions: {
+        desktopBackupV2: {
+          tables: { mastery_item: Record<string, unknown>[] };
+        };
+      };
+    };
+
+    expect(exported.data.masteryItems).toHaveLength(1);
+    expect(exported.data.masteryItems[0]).toMatchObject({
+      id: "english-item",
+      key: "grammar:present_tense",
+      targetLanguage: "en",
+    });
+    expect(
+      exported.extensions.desktopBackupV2.tables.mastery_item.map(
+        (row) => row.targetLanguage,
+      ),
+    ).toEqual(["en", "es"]);
   });
 });

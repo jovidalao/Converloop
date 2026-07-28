@@ -26,6 +26,8 @@ export interface DataEditResult {
 export interface DataEditPreview {
   summary: string;
   operations: DataEditOperation[];
+  /** Frozen with the preview; confirmation must never target a later language. */
+  targetLanguage: string;
 }
 
 function validType(type: string | undefined): type is MasteryType {
@@ -39,8 +41,9 @@ function validStatus(status: string | undefined): status is MasteryStatus {
 export async function applyDataEditOperations(
   operations: DataEditOperation[],
   summary: string,
+  targetLanguage?: string,
 ): Promise<DataEditResult> {
-  const items = await getAllMastery();
+  const items = await getAllMastery(targetLanguage);
   const existingKeys = new Set(items.map((item) => item.key));
   let applied = 0;
   const skipped: string[] = [];
@@ -59,7 +62,7 @@ export async function applyDataEditOperations(
         skipped.push(`${op.target_key}: not found`);
         continue;
       }
-      await mergeMasteryItems(op.key, op.target_key);
+      await mergeMasteryItems(op.key, op.target_key, targetLanguage);
       applied++;
       existingKeys.delete(op.key);
       continue;
@@ -70,7 +73,7 @@ export async function applyDataEditOperations(
         skipped.push(`${op.key}: not found`);
         continue;
       }
-      await deleteMasteryItem(op.key);
+      await deleteMasteryItem(op.key, targetLanguage);
       applied++;
       existingKeys.delete(op.key);
       continue;
@@ -81,14 +84,17 @@ export async function applyDataEditOperations(
         skipped.push(`create ${op.key}: missing label or type`);
         continue;
       }
-      await createManualMasteryItem({
-        key: op.key,
-        label: op.label,
-        type: op.type,
-        status: validStatus(op.status) ? op.status : "learning",
-        example: op.example,
-        notes: op.notes,
-      });
+      await createManualMasteryItem(
+        {
+          key: op.key,
+          label: op.label,
+          type: op.type,
+          status: validStatus(op.status) ? op.status : "learning",
+          example: op.example,
+          notes: op.notes,
+        },
+        targetLanguage,
+      );
       applied++;
       existingKeys.add(op.key);
       continue;
@@ -102,14 +108,18 @@ export async function applyDataEditOperations(
       skipped.push(`${op.key}: invalid status ${op.status}`);
       continue;
     }
-    await updateMasteryItem(op.key, {
-      label: op.label,
-      example: op.example,
-      notes: op.notes,
-    });
+    await updateMasteryItem(
+      op.key,
+      {
+        label: op.label,
+        example: op.example,
+        notes: op.notes,
+      },
+      targetLanguage,
+    );
     if (op.status) {
-      if (op.status === "known") await markMasteryKnown(op.key);
-      else await setMasteryStatus(op.key, op.status);
+      if (op.status === "known") await markMasteryKnown(op.key, targetLanguage);
+      else await setMasteryStatus(op.key, op.status, targetLanguage);
     }
     applied++;
   }
@@ -123,7 +133,11 @@ export async function applyDataEditInstruction(
   config: AppConfig,
 ): Promise<DataEditResult> {
   const plan = await planDataEditInstruction(provider, instruction, config);
-  return applyDataEditOperations(plan.operations, plan.summary);
+  return applyDataEditOperations(
+    plan.operations,
+    plan.summary,
+    config.targetLanguage,
+  );
 }
 
 export async function planDataEditInstruction(
@@ -131,9 +145,13 @@ export async function planDataEditInstruction(
   instruction: string,
   config: AppConfig,
 ): Promise<DataEditPreview> {
-  const items = await getAllMastery();
+  const items = await getAllMastery(config.targetLanguage);
   const plan = await planDataEdit(provider, instruction, items, {
     nativeLanguage: config.nativeLanguage,
   });
-  return { summary: plan.summary, operations: plan.operations };
+  return {
+    summary: plan.summary,
+    operations: plan.operations,
+    targetLanguage: config.targetLanguage,
+  };
 }

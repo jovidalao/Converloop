@@ -118,6 +118,8 @@ export interface DrillConversationModifier {
   modeId: string;
   params: DrillParams;
   def: DrillDefinition;
+  /** Code-captured learning language; prevents a resumed drill from changing ledgers mid-session. */
+  targetLanguage?: string;
 }
 
 /** Resolved drill context handed to the reply/tutor agents for one turn. */
@@ -125,6 +127,7 @@ export interface ResolvedDrill {
   modeId: string;
   def: DrillDefinition;
   params: DrillParams;
+  targetLanguage?: string;
 }
 
 /** Display summary for galleries / start pages / command palette. */

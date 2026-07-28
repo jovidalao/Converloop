@@ -1,6 +1,7 @@
 import { converse } from "../agents/conversation";
 import { sanitizeHint } from "../agents/input-hints";
-import { getProvider, loadConfig } from "../config";
+import { analyze } from "../agents/tutor";
+import { getProvider, type loadConfig } from "../config";
 import { setAppState } from "../db/app-state";
 import {
   completeDerivedConversation,
@@ -19,21 +20,44 @@ import {
   getMasteryKeyHints,
   getReviewDueList,
   getWeakList,
+  recordAnalysisIdempotent,
 } from "../db/mastery";
-import type { EvidenceContextInput } from "../db/mastery-logic";
+import { type EvidenceContextInput, normalizeKey } from "../db/mastery-logic";
+import { normalizeMasteryLanguageScope } from "../db/mastery-scope";
 import { getProficiencySnapshot } from "../db/proficiency";
 import type { TurnOrigin } from "../db/schema";
 import {
   effectiveTurnOrigin,
   formatTurns,
+  getRecentTurnsForConversation,
   getTurn,
   getTurnsAfterId,
+  parseTurnAnalysis,
   persistTurn,
   toHistoryTurns,
   updateTurnReply,
+  updateWeakItemsBookkeepingStatus,
   visibleTurnInput,
 } from "../db/turns";
+import { BUILTIN_DRILL_IDS } from "../drills/builtins";
 import { renderDrillInstructions, renderDrillOpening } from "../drills/render";
+import type { ResolvedDrill, ReviewDrillItem } from "../drills/types";
+import {
+  analysisForPinnedWeakItem,
+  applyWeakItemsAttempt,
+  currentWeakItem,
+  gradePinnedWeakItem,
+  initialWeakItemsState,
+  inspectWeakItemsStoredTurns,
+  parseWeakItemsAttemptMetadata,
+  reconstructWeakItemsStateFromStoredTurns,
+  settleWeakItemsBookkeeping,
+  strongerWeakItemAssistance,
+  type WeakItemsAttempt,
+  type WeakItemsState,
+  weakItemsAttemptMetadata,
+  weakItemsSessionBlockReason,
+} from "../drills/weak-items-state";
 import { staticT } from "../i18n";
 import { buildLearningDataContext } from "../learning-data";
 import { runAbortableStream } from "../lib/abortable-stream";
@@ -56,6 +80,7 @@ import {
   dispatchReply,
   dispatchTurnAnalysisObservers,
   getBuiltinAgentOverride,
+  isAgentEnabled,
   type LearningContext,
   type PracticeContext,
 } from "../runtime";
@@ -64,6 +89,7 @@ import {
   drillLangExtras,
   estimateNonHistoryTokens,
   INPUT_HINTS_CACHE_PREFIX,
+  loadConversationForCurrentLanguage,
   loadTurnContextData,
   MissingApiKeyError,
   resolveDrill,
@@ -76,21 +102,159 @@ import {
 const TUTOR_HISTORY_TURNS = 8;
 const TUTOR_HISTORY_CHARS = 3200;
 
+function isBuiltinWeakItemsDrill(drill: ResolvedDrill | undefined): boolean {
+  return drill?.modeId === BUILTIN_DRILL_IDS.weakItems;
+}
+
+function assertWeakItemsSessionReady(
+  drill: ResolvedDrill,
+  currentTargetLanguage: string,
+): void {
+  const snapshotScope = drill.targetLanguage
+    ? normalizeMasteryLanguageScope(drill.targetLanguage)
+    : null;
+  const currentScope = normalizeMasteryLanguageScope(currentTargetLanguage);
+  const reason = weakItemsSessionBlockReason(
+    snapshotScope,
+    currentScope,
+    isAgentEnabled("builtin:tutor"),
+  );
+  if (reason === "restart") throw new Error(staticT("errors.weakDrillRestart"));
+  if (reason === "tutor_disabled") {
+    throw new Error(staticT("errors.weakDrillTutorDisabled"));
+  }
+}
+
+function storedWeakItemsTurns(
+  turns: Awaited<ReturnType<typeof getRecentTurnsForConversation>>,
+) {
+  return turns.map((turn) => ({
+    id: turn.id,
+    analysisJson: turn.analysisJson,
+    origin: effectiveTurnOrigin(turn),
+    userInput: turn.userInput,
+    excludeFromContext: turn.excludeFromContext === 1,
+    copiedFromTurnId: turn.copiedFromTurnId,
+  }));
+}
+
+/** Replays each persisted grade against the target that code owned before that turn. */
+function reconstructPersistedWeakItemsState(
+  items: ReviewDrillItem[],
+  turns: Awaited<ReturnType<typeof getRecentTurnsForConversation>>,
+): WeakItemsState {
+  return reconstructWeakItemsStateFromStoredTurns(
+    items,
+    storedWeakItemsTurns(turns),
+  );
+}
+
+async function recoverPendingWeakItemsSession(
+  conversationId: string,
+  drill: ResolvedDrill,
+): Promise<{
+  turns: Awaited<ReturnType<typeof getRecentTurnsForConversation>>;
+  state: WeakItemsState;
+  hasLegacyAttempt: boolean;
+}> {
+  if (!drill.targetLanguage) {
+    throw new Error(staticT("errors.weakDrillRestart"));
+  }
+  const items = drill.params.items ?? [];
+  let turns = await getRecentTurnsForConversation(conversationId, 10_000);
+  let inspection = inspectWeakItemsStoredTurns(
+    items,
+    storedWeakItemsTurns(turns),
+  );
+  for (const pending of inspection.pending) {
+    const stored = turns.find((turn) => turn.id === pending.turnId);
+    const analysis = parseTurnAnalysis(stored?.analysisJson ?? null);
+    const target = items.find(
+      (item) => normalizeKey(item.key) === normalizeKey(pending.targetKey),
+    );
+    if (!stored || !analysis || !target) {
+      throw new Error(staticT("errors.weakDrillRestart"));
+    }
+    const ledgerAnalysis = analysisForPinnedWeakItem(analysis, target);
+    try {
+      await settleWeakItemsBookkeeping(
+        () =>
+          recordAnalysisIdempotent(
+            ledgerAnalysis,
+            pending.turnId,
+            "review",
+            pending.evidenceContext,
+            drill.targetLanguage as string,
+          ),
+        () => updateWeakItemsBookkeepingStatus(pending.turnId, "applied"),
+      );
+    } catch (error) {
+      logError("turn", "Weak-item pending bookkeeping recovery failed", error);
+      throw new Error(staticT("errors.weakDrillBookkeepingRetry"));
+    }
+  }
+
+  if (inspection.pending.length > 0) {
+    turns = await getRecentTurnsForConversation(conversationId, 10_000);
+    inspection = inspectWeakItemsStoredTurns(
+      items,
+      storedWeakItemsTurns(turns),
+    );
+  }
+  return {
+    turns,
+    state: inspection.state,
+    hasLegacyAttempt: inspection.hasLegacyAttempt,
+  };
+}
+
+async function prepareWeakItemsSession(
+  conversationId: string,
+  drill: ResolvedDrill,
+  currentTargetLanguage: string,
+): Promise<{
+  turns: Awaited<ReturnType<typeof getRecentTurnsForConversation>>;
+  state: WeakItemsState;
+}> {
+  // A persisted grade is already code-owned and needs no model. Reconcile it
+  // under the frozen drill scope before blocking any new attempt because the
+  // user switched language or disabled Tutor.
+  const recovered = await recoverPendingWeakItemsSession(conversationId, drill);
+  if (recovered.hasLegacyAttempt) {
+    throw new Error(staticT("errors.weakDrillRestart"));
+  }
+  assertWeakItemsSessionReady(drill, currentTargetLanguage);
+  return { turns: recovered.turns, state: recovered.state };
+}
+
+/** Reconcile crash-left pending weak evidence before history is rendered. */
+export async function recoverWeakItemsPendingConversation(
+  conversationId: string,
+): Promise<boolean> {
+  const conversation = await getConversation(conversationId);
+  const drill = await resolveDrill(
+    parseAgentModifiers(conversation?.agentModifiersJson ?? null),
+  );
+  if (!isBuiltinWeakItemsDrill(drill)) return false;
+  await recoverPendingWeakItemsSession(conversationId, drill as ResolvedDrill);
+  return true;
+}
+
 // Off-record slash turn (/btw): answer one standalone question with no chat/lesson history,
 // no review weaving, no correction, and no future context footprint.
 async function runStandaloneSideQuestion(
   userInput: string,
   conversationId: string,
   cb: TurnCallbacks,
+  conversation: Awaited<ReturnType<typeof getConversation>>,
+  config: ReturnType<typeof loadConfig>,
   turnId?: string,
 ): Promise<TurnResult> {
-  const conversation = await getConversation(conversationId);
   const provider = await getProvider(
     getConversationModelOverride(conversation),
   );
   if (!provider) throw new MissingApiKeyError();
 
-  const config = loadConfig();
   const profileMd = await readProfile(config);
   const id = turnId ?? crypto.randomUUID();
   let resolvePersisted!: (value: string) => void;
@@ -129,7 +293,7 @@ async function runStandaloneSideQuestion(
     keyHints: [],
     comfortableItems: [],
     reviewItems: [],
-    proficiency: await getProficiencySnapshot(),
+    proficiency: await getProficiencySnapshot(20, config.targetLanguage),
     agentModifiers: {},
     callbacks: cb,
     standaloneQuestion: true,
@@ -212,7 +376,8 @@ export async function runTurn(
   if (isPromptMacro && !internalInstruction) {
     throw new Error("Prompt commands require an internal instruction");
   }
-  const conversation = await getConversation(conversationId);
+  const { conversation, config } =
+    await loadConversationForCurrentLanguage(conversationId);
   if (offRecord) {
     if (isPromptMacro) {
       throw new Error("Prompt commands cannot be sent as off-record questions");
@@ -221,6 +386,8 @@ export async function runTurn(
       visibleUserInput,
       conversationId,
       cb,
+      conversation,
+      config,
       turnId,
     );
   }
@@ -250,7 +417,6 @@ export async function runTurn(
   );
   if (!provider) throw new MissingApiKeyError();
 
-  const config = loadConfig();
   const langs = {
     nativeLanguage: config.nativeLanguage,
     targetLanguage: config.targetLanguage,
@@ -263,12 +429,14 @@ export async function runTurn(
   // Auto-compression: conversation context = rolling summary (older content) + all verbatim turns after the watermark. Falls back to pure verbatim when summary is NULL.
   const summaryPromise = getSummary(conversationId);
   const profilePromise = readProfile(config);
-  const comfortableItemsPromise = getComfortableList();
-  const reviewItemsPromise = getReviewDueList();
-  const proficiencyPromise = getProficiencySnapshot();
-  const weakListPromise = shouldGrade ? getWeakList() : Promise.resolve([]);
+  const comfortableItemsPromise = getComfortableList(8, config.targetLanguage);
+  const reviewItemsPromise = getReviewDueList(5, config.targetLanguage);
+  const proficiencyPromise = getProficiencySnapshot(20, config.targetLanguage);
+  const weakListPromise = shouldGrade
+    ? getWeakList(15, config.targetLanguage)
+    : Promise.resolve([]);
   const keyHintsPromise = shouldGrade
-    ? getMasteryKeyHints()
+    ? getMasteryKeyHints(40, config.targetLanguage)
     : Promise.resolve([]);
   // Session-level modifiers (difficulty/role/next-day from branching); normal conversations get an empty object, which the reply agent naturally ignores.
   const summaryData = await summaryPromise;
@@ -299,6 +467,39 @@ export async function runTurn(
   );
   const previousPartnerReply =
     [...verbatimTurns].reverse().find((turn) => turn.reply.trim())?.reply ?? "";
+  const weakItemsDrill = isBuiltinWeakItemsDrill(drill) ? drill : undefined;
+  const weakItems = weakItemsDrill?.params.items ?? [];
+  const preparedWeakItems = weakItemsDrill
+    ? await prepareWeakItemsSession(
+        conversationId,
+        weakItemsDrill,
+        config.targetLanguage,
+      )
+    : undefined;
+  const weakItemsStateBefore = preparedWeakItems?.state;
+  const existingWeakTurn = preparedWeakItems?.turns.find(
+    (turn) => turn.id === (turnId ?? ""),
+  );
+  if (existingWeakTurn) {
+    if (visibleTurnInput(existingWeakTurn) !== visibleUserInput) {
+      throw new Error(staticT("errors.weakDrillRestart"));
+    }
+    const existingAnalysis = parseTurnAnalysis(existingWeakTurn.analysisJson);
+    const existingAttempt = parseWeakItemsAttemptMetadata(
+      existingWeakTurn.analysisJson,
+      existingWeakTurn.id,
+    );
+    if (!existingAnalysis || existingAttempt?.bookkeeping !== "applied") {
+      throw new Error(staticT("errors.weakDrillBookkeepingRetry"));
+    }
+    cb.onAnalysis(existingAnalysis);
+    if (existingWeakTurn.reply) cb.onReplyDelta(existingWeakTurn.reply);
+    cb.onReplyComplete?.(existingWeakTurn.reply);
+    return { reply: existingWeakTurn.reply, analysis: existingAnalysis };
+  }
+  const pinnedWeakItem = weakItemsStateBefore
+    ? currentWeakItem(weakItems, weakItemsStateBefore)
+    : null;
   const profileSlice = profileSliceForConversation(profileMd);
   const conversationPreferences = formatExperiencePreferences(
     profileMd,
@@ -319,7 +520,7 @@ export async function runTurn(
   // Reply-only: kicked off now (drill is known) but awaited below, after the tutor observer has already started.
   const dictationFocusWordsPromise =
     drill?.def.feed === "listening-words"
-      ? getListeningFocusWords()
+      ? getListeningFocusWords(6, config.targetLanguage)
       : Promise.resolve<string[] | undefined>(undefined);
   // In-band input hint: the reply agent appends a private [[HINT]] trailer that becomes
   // the input-box hint (full context, no extra call). Drills opt in via hints: on (all
@@ -364,8 +565,12 @@ export async function runTurn(
     // A say-hidden dictation turn measures comprehension from audio even though
     // the learner types the answer into the desktop composer.
     modality: isSayDrill ? "listening" : (opts.inputModality ?? "writing"),
-    assistance:
-      isSayDrill && (opts.replayCount ?? 0) > 0
+    assistance: pinnedWeakItem
+      ? strongerWeakItemAssistance(
+          pinnedWeakItem.assistance ?? "none",
+          opts.assistance ?? "none",
+        )
+      : isSayDrill && (opts.replayCount ?? 0) > 0
         ? "replay"
         : (opts.assistance ?? "none"),
     elicitation: drill
@@ -418,6 +623,7 @@ export async function runTurn(
     proficiency: EMPTY_PROFICIENCY_SNAPSHOT,
     agentModifiers,
     drill,
+    weakItemsState: weakItemsStateBefore,
     dictationStandardAnswer,
     dictationFocusWords: undefined,
     sayDrillReplayCount: opts.replayCount,
@@ -428,12 +634,91 @@ export async function runTurn(
     turnPersisted,
   };
 
+  let analysisToPersist: import("../agents/schema").TutorAnalysis | null = null;
+  let pinnedAnalysisForLedger: import("../agents/schema").TutorAnalysis | null =
+    null;
+  let weakAttempt: WeakItemsAttempt | null = null;
+  let weakEvidenceContext = evidenceContext;
+
+  // Weak-items is deliberately sequential: the reply must see the code-validated
+  // result and next target, so its full structured grade runs before reply dispatch.
+  if (isBuiltinWeakItemsDrill(drill) && pinnedWeakItem) {
+    const pinnedTutorContext = {
+      ...langs,
+      experiencePreferences: tutorPreferences,
+      ignoreCapitalizationIssues: tutorFlags.ignoreCapitalizationIssues,
+      ignorePunctuationIssues: tutorFlags.ignorePunctuationIssues,
+      weakList: [
+        {
+          key: pinnedWeakItem.key,
+          label: pinnedWeakItem.label,
+          type: pinnedWeakItem.type,
+          status: "struggling",
+          example: pinnedWeakItem.example,
+          notes: pinnedWeakItem.notes,
+        },
+      ],
+      keyHints: [],
+      history: tutorHistory,
+      previousPartnerReply,
+      userInput: visibleUserInput,
+      customInstructions:
+        getBuiltinAgentOverride("builtin:tutor")?.instructions,
+    };
+    const graded = await analyze(provider, pinnedTutorContext);
+    if (!graded.analysis) {
+      throw new Error(
+        graded.error ??
+          "The weak-item attempt could not be graded as structured data",
+      );
+    }
+    analysisToPersist = graded.analysis;
+    pinnedAnalysisForLedger = analysisForPinnedWeakItem(
+      graded.analysis,
+      pinnedWeakItem,
+    );
+    weakAttempt = gradePinnedWeakItem(
+      graded.analysis,
+      pinnedWeakItem,
+      id,
+      evidenceContext.assistance,
+    );
+    weakEvidenceContext = {
+      ...evidenceContext,
+      outcome:
+        weakAttempt.outcome === "independent_correct" ||
+        weakAttempt.outcome === "assisted_correct"
+          ? "correct"
+          : weakAttempt.outcome === "error"
+            ? "error"
+            : "partial",
+    };
+    ctx.evidenceContext = weakEvidenceContext;
+    ctx.weakItemsState = applyWeakItemsAttempt(
+      weakItemsStateBefore ?? initialWeakItemsState(weakItems),
+      weakAttempt,
+    );
+    ctx.weakList = pinnedTutorContext.weakList;
+    ctx.keyHints = [];
+    cb.onAnalysis(graded.analysis, {
+      diagnostic: graded.diagnostic,
+    });
+  } else if (isBuiltinWeakItemsDrill(drill)) {
+    throw new Error(
+      staticT(
+        weakItemsStateBefore?.status === "complete"
+          ? "errors.weakDrillComplete"
+          : "errors.weakDrillRestart",
+      ),
+    );
+  }
+
   // Dispatch the tutor observer NOW so its quick correction LLM call overlaps with the reply-only loads below.
   // Observers are fire-and-forget; they wait for turnPersisted themselves before running accounting.
   // Off-record / prompt-macro turns are not graded (the former is a side question, the latter an app directive):
   // do not dispatch observers; instead tell the UI immediately that this turn has no correction (clears the "analyzing" state).
   if (offRecord || isPromptMacro) cb.onAnalysis(null);
-  else dispatchObservers(ctx);
+  else if (!isBuiltinWeakItemsDrill(drill)) dispatchObservers(ctx);
 
   // Reply-only loads: comfortable / review / proficiency / listening focus words. Needed to build the conversation
   // prompt; awaited here (they were kicked off above) and ranked against this turn's input + history, then written
@@ -466,7 +751,9 @@ export async function runTurn(
   // The delta gate keeps the private [[HINT]] trailer (and a chunk-split marker) out of the live display.
   const replyPromise = runAbortableStream(
     (onDelta) => dispatchReply(ctx, onDelta),
-    createHintDeltaGate(cb.onReplyDelta),
+    isBuiltinWeakItemsDrill(drill)
+      ? () => {}
+      : createHintDeltaGate(cb.onReplyDelta),
     opts.signal,
   );
 
@@ -477,22 +764,67 @@ export async function runTurn(
     rejectPersisted(e); // reply failed → turn is not persisted, observers abandon accounting (consistent with pre-migration behavior)
     throw e;
   }
+  if (isBuiltinWeakItemsDrill(drill) && opts.signal?.aborted) {
+    const error = new DOMException("Weak-item turn cancelled", "AbortError");
+    rejectPersisted(error);
+    throw error;
+  }
   // Strip the private [[HINT]] trailer: only the visible part is persisted, spoken,
   // and returned. The hint is cached below as this turn's input-box hint.
   const { visible: reply, hint: trailerHint } = splitReplyTrailer(rawReply);
 
   try {
-    await persistTurn(conversationId, visibleUserInput, reply, null, id, {
-      excludeFromContext: offRecord,
-      displayText: opts.displayText,
-      origin,
-      internalInstruction,
-    });
+    await persistTurn(
+      conversationId,
+      visibleUserInput,
+      reply,
+      analysisToPersist,
+      id,
+      {
+        excludeFromContext: offRecord,
+        displayText: opts.displayText,
+        origin,
+        internalInstruction,
+        weakItemsAttempt: weakAttempt
+          ? weakItemsAttemptMetadata(weakAttempt, weakEvidenceContext)
+          : undefined,
+      },
+    );
   } catch (e) {
     rejectPersisted(e); // persistence failed → observers abandon bookkeeping instead of awaiting forever
     throw e;
   }
-  resolvePersisted(id);
+  if (isBuiltinWeakItemsDrill(drill)) {
+    if (pinnedAnalysisForLedger && pinnedWeakItem && weakAttempt) {
+      try {
+        await settleWeakItemsBookkeeping(
+          () =>
+            recordAnalysisIdempotent(
+              pinnedAnalysisForLedger as import("../agents/schema").TutorAnalysis,
+              id,
+              "review",
+              weakEvidenceContext,
+              drill?.targetLanguage as string,
+            ),
+          () => updateWeakItemsBookkeepingStatus(id, "applied"),
+        );
+        void maybeRunMaintainer();
+      } catch (e) {
+        logError("turn", "Weak-item bookkeeping failed", e);
+        rejectPersisted(e);
+        throw new Error(staticT("errors.weakDrillBookkeepingRetry"));
+      }
+    }
+    resolvePersisted(id);
+    cb.onReplyDelta(reply);
+    // Custom/drill observers still run, but cannot re-grade or book this attempt.
+    dispatchObservers(ctx, {
+      excludeIds: ["builtin:tutor"],
+      preserveTurnAnalysis: true,
+    });
+  } else {
+    resolvePersisted(id);
+  }
   cb.onReplyComplete?.(reply);
 
   // Cache the in-band hint before returning, so the UI's post-reply check finds it
@@ -543,6 +875,7 @@ export async function retryTurnAnalysis(
   }
   if (
     target.excludeFromContext === 1 ||
+    target.copiedFromTurnId !== null ||
     effectiveTurnOrigin(target) !== "user_authored" ||
     !target.userInput.trim()
   ) {
@@ -550,9 +883,38 @@ export async function retryTurnAnalysis(
     return;
   }
 
-  const conversation = await getConversation(conversationId);
+  const { conversation, config } =
+    await loadConversationForCurrentLanguage(conversationId);
   if (conversation?.kind === "learning_agent") {
     cb.onAnalysis(null);
+    return;
+  }
+  const persistedModifiers = parseAgentModifiers(
+    conversation?.agentModifiersJson ?? null,
+  );
+  const persistedDrill = await resolveDrill(persistedModifiers);
+  if (isBuiltinWeakItemsDrill(persistedDrill)) {
+    const recovered = await recoverPendingWeakItemsSession(
+      conversationId,
+      persistedDrill as ResolvedDrill,
+    );
+    if (recovered.hasLegacyAttempt) {
+      throw new Error(staticT("errors.weakDrillRestart"));
+    }
+    const refreshed = await getTurn(turnId);
+    const existing = parseTurnAnalysis(refreshed?.analysisJson ?? null);
+    const persistedAttempt = parseWeakItemsAttemptMetadata(
+      refreshed?.analysisJson ?? null,
+      target.id,
+    );
+    if (!existing || !persistedAttempt) {
+      throw new Error(
+        "Weak-item grading is an in-band operation; retry the whole learner turn",
+      );
+    }
+    // The grade was persisted with the turn. Returning it is idempotent and must
+    // not run review bookkeeping a second time.
+    cb.onAnalysis(existing);
     return;
   }
 
@@ -561,7 +923,6 @@ export async function retryTurnAnalysis(
   );
   if (!provider) throw new MissingApiKeyError();
 
-  const config = loadConfig();
   const langs = {
     nativeLanguage: config.nativeLanguage,
     targetLanguage: config.targetLanguage,
@@ -610,10 +971,8 @@ export async function retryTurnAnalysis(
   const profileSlice = profileSliceForConversation(profileMd);
   const tutorPreferences = formatExperiencePreferences(profileMd, "tutor");
   const tutorFlags = correctionPreferenceFlags(profileMd);
-  const agentModifiers = parseAgentModifiers(
-    conversation?.agentModifiersJson ?? null,
-  );
-  const drill = await resolveDrill(agentModifiers);
+  const agentModifiers = persistedModifiers;
+  const drill = persistedDrill;
   const isSayDrill = drill?.def.interaction === "say-hidden";
   const dictationStandardAnswer =
     isSayDrill && drill?.def.grading === "standard-answer"
@@ -622,7 +981,7 @@ export async function retryTurnAnalysis(
       : undefined;
   const dictationFocusWords =
     drill?.def.feed === "listening-words"
-      ? await getListeningFocusWords()
+      ? await getListeningFocusWords(6, config.targetLanguage)
       : undefined;
 
   dispatchTurnAnalysisObservers({
@@ -677,7 +1036,8 @@ async function openConversationWithInstruction(
   cb: TurnCallbacks,
   turnId?: string,
 ): Promise<TurnResult> {
-  const conv = await getConversation(conversationId);
+  const { conversation: conv, config } =
+    await loadConversationForCurrentLanguage(conversationId);
 
   const provider = await getProvider(getConversationModelOverride(conv));
   if (!provider) throw new MissingApiKeyError();
@@ -686,7 +1046,6 @@ async function openConversationWithInstruction(
     conv?.agentModifiersJson ?? null,
   );
 
-  const config = loadConfig();
   const langs = {
     nativeLanguage: config.nativeLanguage,
     targetLanguage: config.targetLanguage,
@@ -727,10 +1086,22 @@ async function openConversationWithInstruction(
   const id = turnId ?? crypto.randomUUID();
   const turnPersisted = Promise.resolve(id);
   const drill = await resolveDrill(openingModifiers);
+  const openingWeakItemsDrill = isBuiltinWeakItemsDrill(drill)
+    ? drill
+    : undefined;
+  const openingWeakItemsState = openingWeakItemsDrill
+    ? (
+        await prepareWeakItemsSession(
+          conversationId,
+          openingWeakItemsDrill,
+          config.targetLanguage,
+        )
+      ).state
+    : undefined;
   // feed: listening-words — the kickoff also gets the listening review words, so even the first sentence can re-expose one.
   const dictationFocusWords =
     drill?.def.feed === "listening-words"
-      ? await getListeningFocusWords()
+      ? await getListeningFocusWords(6, config.targetLanguage)
       : undefined;
 
   const ctx: PracticeContext = {
@@ -758,6 +1129,7 @@ async function openConversationWithInstruction(
     proficiency,
     agentModifiers: openingModifiers,
     drill,
+    weakItemsState: openingWeakItemsState,
     dictationFocusWords,
     callbacks: cb,
     turnPersisted,
@@ -784,6 +1156,7 @@ export async function startDerivedConversation(
   turnId?: string,
   _opts?: { signal?: AbortSignal },
 ): Promise<TurnResult> {
+  await loadConversationForCurrentLanguage(conversationId);
   const provider = await getProvider();
   if (!provider) throw new MissingApiKeyError();
 
@@ -817,15 +1190,19 @@ export async function startDrillSession(
   turnId?: string,
   _opts?: { signal?: AbortSignal },
 ): Promise<TurnResult> {
-  const conv = await getConversation(conversationId);
+  const { conversation: conv, config } =
+    await loadConversationForCurrentLanguage(conversationId);
   const drill = await resolveDrill(
     parseAgentModifiers(conv?.agentModifiersJson ?? null),
   );
   if (!drill) throw new Error("This conversation has no drill configured");
+  if (isBuiltinWeakItemsDrill(drill)) {
+    await prepareWeakItemsSession(conversationId, drill, config.targetLanguage);
+  }
   const opening = renderDrillOpening(
     drill.def,
     drill.params,
-    drillLangExtras(loadConfig()),
+    drillLangExtras(config),
   );
   return openConversationWithInstruction(
     conversationId,
@@ -883,7 +1260,8 @@ async function runLearningTurn(
   turnId?: string,
   offRecord = false,
 ): Promise<TurnResult> {
-  const conversation = await getConversation(conversationId);
+  const { conversation, config } =
+    await loadConversationForCurrentLanguage(conversationId);
   const provider = await getProvider(
     getConversationModelOverride(conversation),
   );
@@ -895,7 +1273,6 @@ async function runLearningTurn(
   const agent = await getLearningAgent(agentId);
   if (!agent) throw new Error(staticT("errors.agentNotFound"));
 
-  const config = loadConfig();
   // Auto-compression: lesson context = rolling summary (older content) + all verbatim turns after the watermark. Falls back to pure verbatim when summary is NULL.
   const [summaryData, dataContext, profileMd] = await Promise.all([
     getSummary(conversationId),
@@ -976,12 +1353,12 @@ export async function regenerateReply(
     onContext?: (promptTokens: number) => void;
   },
 ): Promise<string> {
-  const conv = await getConversation(conversationId);
+  const { conversation: conv, config } =
+    await loadConversationForCurrentLanguage(conversationId);
   const regenModifiers = parseAgentModifiers(conv?.agentModifiersJson ?? null);
   const provider = await getProvider(getConversationModelOverride(conv));
   if (!provider) throw new MissingApiKeyError();
 
-  const config = loadConfig();
   // Context composition matches the conversation side of runTurn: summary + verbatim turns after watermark, with profile / review / calibration / session modifiers layered on top.
   const [
     summaryData,
@@ -992,9 +1369,9 @@ export async function regenerateReply(
   ] = await Promise.all([
     getSummary(conversationId),
     readProfile(config),
-    getComfortableList(),
-    getReviewDueList(),
-    getProficiencySnapshot(),
+    getComfortableList(8, config.targetLanguage),
+    getReviewDueList(5, config.targetLanguage),
+    getProficiencySnapshot(20, config.targetLanguage),
   ]);
   const verbatimTurns = await getTurnsAfterId(
     conversationId,
@@ -1022,6 +1399,25 @@ export async function regenerateReply(
     "conversation",
   );
   const regenDrill = await resolveDrill(regenModifiers);
+  let regenWeakItemsState: WeakItemsState | undefined;
+  const regenWeakItemsDrill = isBuiltinWeakItemsDrill(regenDrill)
+    ? regenDrill
+    : undefined;
+  if (regenWeakItemsDrill) {
+    const prepared = await prepareWeakItemsSession(
+      conversationId,
+      regenWeakItemsDrill,
+      config.targetLanguage,
+    );
+    const allTurns = prepared.turns;
+    const allTargetIndex = allTurns.findIndex((turn) => turn.id === turnId);
+    const throughTarget =
+      allTargetIndex >= 0 ? allTurns.slice(0, allTargetIndex + 1) : allTurns;
+    regenWeakItemsState = reconstructPersistedWeakItemsState(
+      regenWeakItemsDrill.params.items ?? [],
+      throughTarget,
+    );
+  }
 
   const reply = await converse(
     provider,
@@ -1036,11 +1432,10 @@ export async function regenerateReply(
       calibrationHint: proficiency.calibrationHint,
       sessionAdjustments: formatModifierInstructions(regenModifiers, {
         drillBlock: regenDrill
-          ? renderDrillInstructions(
-              regenDrill.def,
-              regenDrill.params,
-              drillLangExtras(config),
-            )
+          ? renderDrillInstructions(regenDrill.def, regenDrill.params, {
+              ...drillLangExtras(config),
+              weakItemsState: regenWeakItemsState,
+            })
           : undefined,
       }),
       summary: summaryData.summary ?? "",

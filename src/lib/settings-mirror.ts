@@ -1,4 +1,9 @@
+import { loadConfig } from "../config";
 import { getAppState, setAppState } from "../db/app-state";
+import {
+  claimLegacyMasteryLanguageScope,
+  registerMasteryLanguageBootstrap,
+} from "../db/mastery-scope";
 import { SETTINGS_MIRROR_KEYS } from "./data-registry";
 
 // Durability mirror for user-asset settings that live in WebView localStorage.
@@ -64,18 +69,28 @@ export async function restoreSettingsFromMirror(): Promise<string[]> {
 // Boot hook: restore lost settings before the app reads them, then keep the
 // mirror fresh — once now, on hide/close, and on a slow heartbeat. Must be
 // awaited before the first render so config/theme/i18n see restored values.
-export async function startSettingsMirror(): Promise<void> {
-  try {
-    await restoreSettingsFromMirror();
-  } catch {
-    // DB unavailable (e.g. plain-browser dev) — run without the mirror.
-    return;
-  }
-  const snapshot = () => void snapshotSettingsToMirror().catch(() => {});
-  snapshot();
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden) snapshot();
-  });
-  window.addEventListener("beforeunload", snapshot);
-  window.setInterval(snapshot, SNAPSHOT_INTERVAL_MS);
+export function startSettingsMirror(): Promise<void> {
+  const bootstrap = (async () => {
+    try {
+      await restoreSettingsFromMirror();
+      // v60 cannot read WebView localStorage during SQL migration. Only after
+      // mirror recovery is complete do we know the authoritative target
+      // language; claim legacy mastery rows once during boot.
+      await claimLegacyMasteryLanguageScope(loadConfig().targetLanguage);
+    } catch {
+      // DB unavailable (e.g. plain-browser dev) — run without the mirror.
+      return;
+    }
+    const snapshot = () => void snapshotSettingsToMirror().catch(() => {});
+    snapshot();
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) snapshot();
+    });
+    window.addEventListener("beforeunload", snapshot);
+    window.setInterval(snapshot, SNAPSHOT_INTERVAL_MS);
+  })();
+  // Registration is synchronous, before bootstrap reaches its first await, so
+  // a one-second first-paint timeout cannot race a fallback mastery claim.
+  registerMasteryLanguageBootstrap(bootstrap);
+  return bootstrap;
 }

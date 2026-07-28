@@ -25,6 +25,8 @@ import {
 } from "../db/learning-projects";
 import { createManualMasteryItem, getMasteryKeyHints } from "../db/mastery";
 import type { MasteryType } from "../db/mastery-logic";
+import { normalizeMasteryLanguageScope } from "../db/mastery-scope";
+import { staticT } from "../i18n";
 import {
   appendClassifiedPreferences,
   preferencesFromProfile,
@@ -135,7 +137,17 @@ export async function previewLearningDataEditWithInstruction(
 export async function applyLearningDataEditPreview(
   preview: DataEditPreview,
 ): Promise<DataEditResult> {
-  return applyDataEditOperations(preview.operations, preview.summary);
+  if (
+    normalizeMasteryLanguageScope(loadConfig().targetLanguage) !==
+    normalizeMasteryLanguageScope(preview.targetLanguage)
+  ) {
+    throw new Error(staticT("errors.learningDataLanguageChanged"));
+  }
+  return applyDataEditOperations(
+    preview.operations,
+    preview.summary,
+    preview.targetLanguage,
+  );
 }
 
 export async function applyProfilePreferenceInstruction(
@@ -165,6 +177,8 @@ export interface SelectionLearningItemPreview {
   key: string;
   label: string;
   type: MasteryType;
+  /** Frozen at preview time so a later confirmation cannot cross language ledgers. */
+  targetLanguage: string;
   status?: "learning" | "struggling" | "known";
   example?: string | null;
   notes?: string | null;
@@ -176,20 +190,23 @@ export async function previewSelectionLearningItem(
 ): Promise<SelectionLearningItemPreview> {
   const config = loadConfig();
   const provider = await getProvider();
-  return provider
+  const draft = provider
     ? await generateSelectionLearningItem(provider, {
         nativeLanguage: config.nativeLanguage,
         targetLanguage: config.targetLanguage,
         selection,
         context,
-        existingKeys: (await getMasteryKeyHints(60)).map((h) => h.key),
+        existingKeys: (await getMasteryKeyHints(60, config.targetLanguage)).map(
+          (h) => h.key,
+        ),
       })
     : fallbackSelectionLearningItem(selection, context);
+  return { ...draft, targetLanguage: config.targetLanguage };
 }
 
 export async function createSelectionLearningItem(
   draft: SelectionLearningItemPreview,
 ): Promise<{ key: string; label: string; type: string }> {
-  await createManualMasteryItem(draft);
+  await createManualMasteryItem(draft, draft.targetLanguage);
   return { key: draft.key, label: draft.label, type: draft.type };
 }

@@ -90,6 +90,7 @@ import {
   MissingApiKeyError,
   recommendConversationTopics,
   recommendQuickfireTopics,
+  recoverWeakItemsPendingConversation,
   regenerateReply,
   retryTurnAnalysis,
   runTurn,
@@ -99,7 +100,7 @@ import {
   startMasteryLessonConversation,
   startTopicConversation,
 } from "../orchestrator";
-import { beginAction } from "../runtime";
+import { beginAction, isAgentEnabled } from "../runtime";
 import {
   loadTtsConfig,
   normalizeAutoSpeakIntervalSeconds,
@@ -553,6 +554,9 @@ export function ChatView({
   const isSayDrill = isDictation;
   // Drills targeting snapshotted review items: extra progress badge.
   const isReviewDrill = drillDef?.setup === "review-items";
+  const isWeakItemsDrill =
+    activeDrill?.modeId === BUILTIN_DRILL_IDS.weakItems ||
+    drillDraft?.id === BUILTIN_DRILL_IDS.weakItems;
   // Practice sub-mode for the turn renderers: each drill family trims actions that don't apply.
   // Say drills reuse the dictation variant (fixed target sentence → no "more natural").
   const practiceVariant:
@@ -739,10 +743,18 @@ export function ChatView({
     setMasteryLessonActive(!!initialMasteryLesson);
     setLastPromptTokens(null); // reset the context meter; repopulated on the next send in this conversation
     void (async () => {
-      const [fallbackTurns, conv] = await Promise.all([
-        loadChatHistory(conversationId),
-        isDraft ? Promise.resolve(null) : getConversation(conversationId),
-      ]);
+      const conv = isDraft ? null : await getConversation(conversationId);
+      if (conv) {
+        const marker = parseAgentModifiers(conv.agentModifiersJson).drill;
+        if (marker?.modeId === BUILTIN_DRILL_IDS.weakItems) {
+          try {
+            await recoverWeakItemsPendingConversation(conversationId);
+          } catch {
+            // loadChatHistory hides any still-pending reply and exposes retry.
+          }
+        }
+      }
+      const fallbackTurns = await loadChatHistory(conversationId);
       if (cancelled) return;
       const loaded = fallbackTurns;
       if (cancelled) return;
@@ -1068,14 +1080,20 @@ export function ChatView({
             analysisDiagnostic: opts?.diagnostic ?? null,
           });
         },
-      }).catch((e) => {
-        patchTurn(turnId, {
-          analysisPending: false,
-          analysisError: describeError(e, t).summary,
+      })
+        .then(async () => {
+          if (!isWeakItemsDrill) return;
+          const refreshed = await loadChatHistory(conversationId);
+          setTurns(refreshed);
+        })
+        .catch((e) => {
+          patchTurn(turnId, {
+            analysisPending: false,
+            analysisError: describeError(e, t).summary,
+          });
         });
-      });
     },
-    [conversationId, patchTurn, t],
+    [conversationId, isWeakItemsDrill, patchTurn, t],
   );
 
   async function startLesson(replacingId?: string) {
@@ -1387,6 +1405,13 @@ export function ChatView({
       return;
     if (drillDraft.setup === "topic" && !params.setup?.trim()) return;
     if (drillDraft.setup === "review-items" && !params.items?.length) return;
+    if (
+      drillDraft.id === BUILTIN_DRILL_IDS.weakItems &&
+      !isAgentEnabled("builtin:tutor")
+    ) {
+      showUnknownError(new Error(t("errors.weakDrillTutorDisabled")));
+      return;
+    }
     drillDraftStartedRef.current = true;
     try {
       if (!(await ensureLlmReady())) return;
@@ -1641,7 +1666,10 @@ export function ChatView({
       : turns;
     const isFirstMessage = priorTurns.length === 0;
     const turnGen = ++turnGenRef.current;
-    const turnId = crypto.randomUUID();
+    const turnId =
+      isWeakItemsDrill && opts?.replacingId
+        ? opts.replacingId
+        : crypto.randomUUID();
     liveTurnIdsRef.current.add(turnId);
     stickToBottomRef.current = true;
     if (!isRetry) setInput("");
@@ -1829,6 +1857,19 @@ export function ChatView({
       finishReplyAutoSpeak();
       stopSpeech(); // stop any in-progress TTS on error
       speaker?.abort();
+      if (
+        isWeakItemsDrill &&
+        typeof e === "object" &&
+        e !== null &&
+        "name" in e &&
+        e.name === "AbortError"
+      ) {
+        setTurns((previous) => previous.filter((turn) => turn.id !== turnId));
+        setInput(text);
+        setError(null);
+        setRetry(null);
+        return;
+      }
       patchTurn(turnId, {
         analysisPending: false,
         analysisError: learningMode
@@ -2322,16 +2363,6 @@ export function ChatView({
         ? { label: drillBadgeName, tone: "info" }
         : { label: t("chat.practiceBadge"), tone: "muted" },
   ];
-  // Item-targeting drill progress: answered micro-tasks out of the snapshotted item count (capped —
-  // the drill keeps cycling shaky items after the first full pass).
-  const drillItemCount = activeDrill?.itemCount ?? 0;
-  if (isReviewDrill && drillItemCount > 0) {
-    const answered = turns.filter((turn) => turn.userText.trim()).length;
-    optionBadges.push({
-      label: `${Math.min(answered, drillItemCount)}/${drillItemCount}`,
-      tone: "muted",
-    });
-  }
   const derivedBannerLabel = derivedBanner
     ? derivedBanner.actionId
       ? conversationActionLabel(
@@ -2509,7 +2540,7 @@ export function ChatView({
                   editDisabled={structuralActionsBusy}
                   onEditFrom={() => void editFromHere(turn.id)}
                   onRedo={
-                    !learningMode && !isSayDrill
+                    !learningMode && !isSayDrill && !isWeakItemsDrill
                       ? () => {
                           setRedoActive(true);
                           setInput("");

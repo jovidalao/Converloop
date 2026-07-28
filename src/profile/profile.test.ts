@@ -1,52 +1,38 @@
 import { describe, expect, it } from "vitest";
-import { profileSliceForConversation } from "./profile";
+import { loadConfig } from "../config";
+import {
+  defaultProfile,
+  profileForConfig,
+  profileTargetLanguageScope,
+} from "./profile";
 
-const legacyMd = `# Learner Profile · Chinese → English · B1
+describe("active-language learner profile", () => {
+  const baseConfig = loadConfig();
 
-## About me
-- Frontend engineer in Hobart
-
-## AI preferences
-### Global
-- Use Australian English.
-
-## Working on
-- Articles
-
-## Comfortable with
-- Basic questions
-
-## Avoids / rarely attempts
-- Conditionals
-
-## Interests
-- Hiking
-
-## Recently introduced
-- look forward to
-
-## Expression gaps
-- Politely declining
-
-## My notes
-- Interview next Monday
-`;
-
-describe("profileSliceForConversation", () => {
-  it("includes learning evidence but excludes preferences and legacy personal facts", () => {
-    const slice = profileSliceForConversation(legacyMd);
-    expect(slice).toContain("## Working on\n- Articles");
-    expect(slice).not.toContain("Practice preferences");
-    expect(slice).not.toContain("Australian English");
-    expect(slice).not.toContain("Frontend engineer");
-    expect(slice).not.toContain("Hiking");
-    expect(slice).not.toContain("Interview next Monday");
+  it("keeps a matching language projection", () => {
+    const english = defaultProfile(baseConfig).replace(
+      "## Working on\n-",
+      "## Working on\n- grammar:articles",
+    );
+    expect(profileForConfig(english, baseConfig)).toContain("grammar:articles");
+    expect(profileTargetLanguageScope(english)).toBe("en");
   });
 
-  it("bounds long learning profiles", () => {
-    const longMd = `${legacyMd.replace("- Articles", Array.from({ length: 100 }, (_, i) => `- item ${i}: ${"x".repeat(80)}`).join("\n"))}`;
-    const slice = profileSliceForConversation(longMd, { maxChars: 900 });
-    expect(slice.length).toBeLessThanOrEqual(900);
-    expect(slice).toContain("[Profile trimmed for prompt budget]");
+  it("drops derived sections from another language but preserves explicit choices", () => {
+    const english = defaultProfile(baseConfig)
+      .replace("## Learning goals\n-", "## Learning goals\n- Speak at work")
+      .replace(
+        "### Conversation\n",
+        "### Conversation\n- Prefer short replies\n",
+      )
+      .replace("## Working on\n-", "## Working on\n- grammar:english_articles");
+    const spanishConfig = { ...baseConfig, targetLanguage: "Spanish" };
+
+    const projected = profileForConfig(english, spanishConfig);
+
+    expect(profileTargetLanguageScope(projected)).toBe("es");
+    expect(projected).toContain("Speak at work");
+    expect(projected).toContain("Prefer short replies");
+    expect(projected).not.toContain("grammar:english_articles");
   });
 });

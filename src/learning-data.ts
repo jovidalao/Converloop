@@ -10,6 +10,7 @@ import {
   getReviewDueList,
   getWeakList,
 } from "./db/mastery";
+import { normalizeMasteryLanguageScope } from "./db/mastery-scope";
 import { getProficiencySnapshot } from "./db/proficiency";
 import type { Turn } from "./db/schema";
 import { getRecentTurns, getTurnsSince, parseTurnFeedback } from "./db/turns";
@@ -121,6 +122,7 @@ export async function buildLearningDataContext(
 ): Promise<string> {
   const scopes = agent.dataScopes;
   const sections: string[] = [];
+  const targetScope = normalizeMasteryLanguageScope(config.targetLanguage);
 
   const [
     profileMd,
@@ -134,19 +136,25 @@ export async function buildLearningDataContext(
   ] = await Promise.all([
     hasScope(scopes, "profile") ? readProfile(config) : Promise.resolve(""),
     hasScope(scopes, "comfortable")
-      ? getComfortableList(12)
+      ? getComfortableList(12, config.targetLanguage)
       : Promise.resolve([]),
-    hasScope(scopes, "weak_all") ? getWeakList(15) : Promise.resolve([]),
+    hasScope(scopes, "weak_all")
+      ? getWeakList(15, config.targetLanguage)
+      : Promise.resolve([]),
     hasScope(scopes, "weak_grammar") || hasScope(scopes, "expression_gaps")
-      ? getAllMastery()
+      ? getAllMastery(config.targetLanguage)
       : Promise.resolve([]),
-    hasScope(scopes, "due_review") ? getReviewDueList(8) : Promise.resolve([]),
+    hasScope(scopes, "due_review")
+      ? getReviewDueList(8, config.targetLanguage)
+      : Promise.resolve([]),
     hasScope(scopes, "today_turns")
-      ? getTurnsSince(startOfLocalToday(), 18)
+      ? getTurnsSince(startOfLocalToday(), targetScope, 18)
       : Promise.resolve([]),
-    hasScope(scopes, "today_turns") ? getRecentTurns(8) : Promise.resolve([]),
+    hasScope(scopes, "today_turns")
+      ? getRecentTurns(targetScope, 8)
+      : Promise.resolve([]),
     hasScope(scopes, "proficiency")
-      ? getProficiencySnapshot()
+      ? getProficiencySnapshot(20, config.targetLanguage)
       : Promise.resolve({ calibrationHint: "" }),
   ]);
 

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://converloop.app/schemas/portable-backup-v1.json",
   "title": "Converloop portable backup",
-  "description": "Stable cross-platform learning-data envelope. Runtime import also checks unique IDs, turn ownership, summary watermarks, unique mastery keys, and mastery-event references before mutating local data.",
+  "description": "Stable cross-platform learning-data envelope. Portable v1 mastery keys are globally unique and every mastery row belongs to data.profile.targetLanguage; runtime import also checks unique IDs, turn ownership, summary watermarks, and mastery-event references before mutating local data.",
   "type": "object",
   "required": ["kind", "version", "exportedAt", "source", "data", "extensions"],
   "properties": {
@@ -77,6 +77,11 @@
       "required": ["id", "createdAt", "updatedAt", "kind", "pinned"],
       "properties": {
         "id": { "$ref": "#/$defs/id" },
+        "targetLanguage": {
+          "type": "string",
+          "pattern": "^(?:[a-z]{2,3}(?:-[a-z0-9]{2,8})*|x(?:-[a-z0-9]{1,8})+)$",
+          "description": "Normalized target-language scope for this conversation. Optional for early v1 files; when absent, import assigns data.profile.targetLanguage."
+        },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" },
         "kind": { "enum": ["practice", "learning_agent"] },
@@ -138,6 +143,11 @@
         "id": { "$ref": "#/$defs/id" },
         "type": { "$ref": "#/$defs/masteryType" },
         "key": { "$ref": "#/$defs/masteryKey" },
+        "targetLanguage": {
+          "type": "string",
+          "pattern": "^(?:[a-z]{2,3}(?:-[a-z0-9]{2,8})*|x(?:-[a-z0-9]{1,8})+)$",
+          "description": "Normalized target-language scope. It must equal data.profile.targetLanguage. Optional only for early v1 files; when absent, import assigns the profile scope once."
+        },
         "label": { "type": "string", "minLength": 1, "maxLength": 240 },
         "status": { "$ref": "#/$defs/masteryStatus" },
         "statusOverride": { "oneOf": [{ "$ref": "#/$defs/masteryStatus" }, { "type": "null" }] },
@@ -159,6 +169,11 @@
         "createdAt": { "type": "string", "format": "date-time" },
         "turnID": { "$ref": "#/$defs/nullableString" },
         "key": { "$ref": "#/$defs/masteryKey" },
+        "targetLanguage": {
+          "type": "string",
+          "pattern": "^(?:[a-z]{2,3}(?:-[a-z0-9]{2,8})*|x(?:-[a-z0-9]{1,8})+)$",
+          "description": "Must equal data.profile.targetLanguage and the referenced item's scope. Optional only for early v1 files; when absent, import assigns the profile scope once."
+        },
         "label": { "type": "string", "minLength": 1, "maxLength": 240 },
         "type": { "$ref": "#/$defs/masteryType" },
         "kind": { "enum": ["error", "correct", "introduced", "gap"] },
