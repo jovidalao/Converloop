@@ -17,16 +17,13 @@ import {
   slashMenuToken,
 } from "../commands";
 import {
-  apiKeyAccount,
   findModelOption,
   getContextLimitForSelection,
   getProvider,
   isOAuthProvider,
   loadConfig,
-  oauthAccount,
   PROVIDER_PRESETS,
   type ProviderSelection,
-  type ProviderType,
   providerModelLabel,
   providerModels,
   useConfig,
@@ -63,7 +60,6 @@ import type {
   DrillSummary,
 } from "../drills/types";
 import { useTranslation } from "../i18n";
-import { getSecret } from "../keychain";
 import {
   actionAriaKeyshortcuts,
   actionShortcutLabel,
@@ -79,7 +75,6 @@ import {
   type MasteryLessonTarget,
 } from "../lib/mastery-lesson";
 import { estimatePromptTokens } from "../lib/tokens";
-import { getTokens } from "../oauth/store";
 import {
   generateAndSetConversationTitle,
   generateInputHintsForConversation,
@@ -385,29 +380,6 @@ export function ChatView({
   const config = useConfig();
   const [conversationModelOverride, setConversationModelOverrideState] =
     useState<ProviderSelection | null>(null);
-  // Providers that actually have a credential (API key / OAuth login); the model picker hides the rest.
-  // null = not yet loaded → fall back to showing everything so the list never flashes empty.
-  const [configuredProviders, setConfiguredProviders] =
-    useState<Set<ProviderType> | null>(null);
-  const refreshConfiguredProviders = useCallback(async () => {
-    const entries = await Promise.all(
-      MODEL_PROVIDERS.map(
-        async (type) =>
-          [
-            type,
-            isOAuthProvider(type)
-              ? !!(await getTokens(oauthAccount(type)))
-              : !!(await getSecret(apiKeyAccount(type))),
-          ] as const,
-      ),
-    );
-    setConfiguredProviders(
-      new Set(entries.filter(([, ok]) => ok).map(([type]) => type)),
-    );
-  }, []);
-  useEffect(() => {
-    void refreshConfiguredProviders();
-  }, [refreshConfiguredProviders]);
   const { nativeLanguage, autoBilingual } = config;
   const confirm = useConfirm();
   const learningMode = mode === "learning_agent";
@@ -2914,9 +2886,6 @@ export function ChatView({
                 <Select
                   value={selectedModelValue}
                   onValueChange={selectModelProvider}
-                  onOpenChange={(open) => {
-                    if (open) void refreshConfiguredProviders();
-                  }}
                   disabled={replyBusy || isDraft}
                 >
                   <SelectTrigger
@@ -2975,14 +2944,7 @@ export function ChatView({
                       </SelectItem>
                     )}
                     <SelectSeparator />
-                    {MODEL_PROVIDERS.filter(
-                      (providerType) =>
-                        // Unconfigured providers are hidden; the active one always stays
-                        // so the current selection keeps a matching option.
-                        configuredProviders == null ||
-                        configuredProviders.has(providerType) ||
-                        providerType === activeModelSelection.providerType,
-                    ).map((providerType) => {
+                    {MODEL_PROVIDERS.map((providerType) => {
                       const preset = PROVIDER_PRESETS[providerType];
                       const models = isOAuthProvider(providerType)
                         ? preset.models

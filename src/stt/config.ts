@@ -1,5 +1,5 @@
 import { staticT } from "../i18n";
-import { getSecret } from "../keychain";
+import { credentialExists } from "../keychain";
 import { languageToBcp47 } from "../lib/language";
 
 // Voice input (speech-to-text). BYOK, same trust model as the LLM providers.
@@ -99,10 +99,10 @@ export function saveSttConfig(config: SttConfig): void {
   window.dispatchEvent(new Event(STT_CONFIG_CHANGED_EVENT));
 }
 
-export async function getSttApiKey(
+export async function hasSttApiKey(
   provider: CloudSttProvider,
-): Promise<string | null> {
-  return getSecret(sttKeyAccount(provider));
+): Promise<boolean> {
+  return credentialExists(sttKeyAccount(provider));
 }
 
 export class MissingSttProviderError extends Error {

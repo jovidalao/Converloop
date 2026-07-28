@@ -5,14 +5,16 @@
 //! `secrets.json` file is read only for one-time migration: once an account is
 //! copied successfully into the OS vault, its legacy entry is removed.
 //!
-//! Tauri command names stay set/get/delete_secret so the frontend API remains
-//! stable. Vault calls are blocking platform IPC, so commands run them on a
-//! blocking worker rather than the webview/main thread.
+//! The WebView may set/delete a credential or query whether it exists, but only
+//! native Rust code can read the secret value. Vault calls are blocking
+//! platform IPC, so commands run them on a blocking worker rather than the
+//! webview/main thread.
 
 use std::collections::HashMap;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use chacha20poly1305::aead::{Aead, KeyInit};
@@ -28,6 +30,15 @@ const SERVICE: &str = "lang-agent";
 const KEY_FILE: &str = "secret.key";
 const STORE_FILE: &str = "secrets.json";
 const NONCE_LEN: usize = 24;
+
+// Process-lifetime cache. The OS vault remains the durable source of truth;
+// this prevents every status badge and concurrent agent from asking Keychain
+// for the same present or absent credential again. App-owned set/delete calls
+// update the cache immediately.
+static SECRET_CACHE: LazyLock<Mutex<HashMap<String, Option<String>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+static VAULT_READ_LOCK: LazyLock<tokio::sync::Mutex<()>> =
+    LazyLock::new(|| tokio::sync::Mutex::new(()));
 
 #[derive(Debug, PartialEq, Eq)]
 enum VaultError {
@@ -188,10 +199,25 @@ impl LegacySecretStore for FileLegacyStore<'_> {
 }
 
 fn validate_account(account: &str) -> Result<(), String> {
-    if account.is_empty()
-        || account.len() > 160
-        || account.chars().any(|character| character.is_control())
-    {
+    if !matches!(
+        account,
+        "openai_api_key"
+            | "gemini_api_key"
+            | "anthropic_api_key"
+            | "deepseek_api_key"
+            | "openrouter_api_key"
+            | "xai_api_key"
+            | "mistral_api_key"
+            | "qwen_api_key"
+            | "moonshot_api_key"
+            | "glm_api_key"
+            | "minimax_api_key"
+            | "claude-oauth_oauth"
+            | "codex-oauth_oauth"
+            | "soniox_stt_api_key"
+            | "stt_api_key"
+            | "mimo_tts_api_key"
+    ) {
         return Err("secret_account_invalid".to_string());
     }
     Ok(())
@@ -201,6 +227,25 @@ fn vault_error(error: VaultError) -> String {
     match error {
         VaultError::NotFound => "secret_not_found".to_string(),
         VaultError::Unavailable => "secret_os_store_unavailable".to_string(),
+    }
+}
+
+fn cached_secret(account: &str) -> Option<Option<String>> {
+    SECRET_CACHE
+        .lock()
+        .ok()
+        .and_then(|cache| cache.get(account).cloned())
+}
+
+fn cache_secret(account: &str, secret: &str) {
+    if let Ok(mut cache) = SECRET_CACHE.lock() {
+        cache.insert(account.to_string(), Some(secret.to_string()));
+    }
+}
+
+fn cache_missing_secret(account: &str) {
+    if let Ok(mut cache) = SECRET_CACHE.lock() {
+        cache.insert(account.to_string(), None);
     }
 }
 
@@ -258,13 +303,14 @@ fn delete_everywhere<V: CredentialVault, L: LegacySecretStore>(
     legacy_result
 }
 
-#[tauri::command]
-pub async fn set_secret(
+pub async fn write_secret(
     app: tauri::AppHandle,
     account: String,
     secret: String,
 ) -> Result<(), String> {
     validate_account(&account)?;
+    let cached_account = account.clone();
+    let cached_secret = secret.clone();
     tauri::async_runtime::spawn_blocking(move || {
         set_in_vault(
             &OsCredentialVault,
@@ -274,27 +320,59 @@ pub async fn set_secret(
         )
     })
     .await
-    .map_err(|_| "secret_worker_failed".to_string())?
+    .map_err(|_| "secret_worker_failed".to_string())??;
+    cache_secret(&cached_account, &cached_secret);
+    Ok(())
 }
 
 #[tauri::command]
-pub async fn get_secret(app: tauri::AppHandle, account: String) -> Result<Option<String>, String> {
+pub async fn set_secret(
+    app: tauri::AppHandle,
+    account: String,
+    secret: String,
+) -> Result<(), String> {
+    write_secret(app, account, secret).await
+}
+
+pub async fn read_secret(app: tauri::AppHandle, account: String) -> Result<Option<String>, String> {
     validate_account(&account)?;
-    tauri::async_runtime::spawn_blocking(move || {
+    if let Some(secret) = cached_secret(&account) {
+        return Ok(secret);
+    }
+    let _read_guard = VAULT_READ_LOCK.lock().await;
+    if let Some(secret) = cached_secret(&account) {
+        return Ok(secret);
+    }
+    let cached_account = account.clone();
+    let secret = tauri::async_runtime::spawn_blocking(move || {
         get_or_migrate(&OsCredentialVault, &FileLegacyStore { app: &app }, &account)
     })
     .await
-    .map_err(|_| "secret_worker_failed".to_string())?
+    .map_err(|_| "secret_worker_failed".to_string())??;
+    if let Some(secret) = secret.as_deref() {
+        cache_secret(&cached_account, secret);
+    } else {
+        cache_missing_secret(&cached_account);
+    }
+    Ok(secret)
+}
+
+#[tauri::command]
+pub async fn credential_exists(app: tauri::AppHandle, account: String) -> Result<bool, String> {
+    Ok(read_secret(app, account).await?.is_some())
 }
 
 #[tauri::command]
 pub async fn delete_secret(app: tauri::AppHandle, account: String) -> Result<(), String> {
     validate_account(&account)?;
+    let cached_account = account.clone();
     tauri::async_runtime::spawn_blocking(move || {
         delete_everywhere(&OsCredentialVault, &FileLegacyStore { app: &app }, &account)
     })
     .await
-    .map_err(|_| "secret_worker_failed".to_string())?
+    .map_err(|_| "secret_worker_failed".to_string())??;
+    cache_missing_secret(&cached_account);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -424,6 +502,11 @@ mod tests {
         assert_eq!(validate_account(""), Err("secret_account_invalid".into()));
         assert_eq!(
             validate_account("bad\naccount"),
+            Err("secret_account_invalid".into())
+        );
+        assert!(validate_account("openai_api_key").is_ok());
+        assert_eq!(
+            validate_account("unknown_api_key"),
             Err("secret_account_invalid".into())
         );
     }

@@ -32,6 +32,18 @@ export interface Usage {
   outputTokens?: number;
 }
 
+/** Reference resolved by Rust from the OS credential vault. */
+export interface NativeCredential {
+  account: string;
+  scheme:
+    | "bearer"
+    | "anthropic_api_key"
+    | "gemini_api_key"
+    | "mimo_api_key"
+    | "claude_oauth"
+    | "codex_oauth";
+}
+
 export interface GenerateOptions {
   messages: ChatMessage[];
   temperature?: number;

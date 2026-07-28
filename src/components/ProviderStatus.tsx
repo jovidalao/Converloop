@@ -11,8 +11,8 @@ import {
   providerModelLabel,
   useConfig,
 } from "../config";
-import { getSecret } from "../keychain";
-import { getTokens } from "../oauth/store";
+import { credentialExists } from "../keychain";
+import { hasOAuthTokens } from "../oauth/store";
 import {
   type CloudSttProvider,
   loadSttConfig,
@@ -119,17 +119,17 @@ export function ProviderStatus({
     void (async () => {
       const [llmConnected, ttsConnected, sttConnected] = await Promise.all([
         isOAuthProvider(config.providerType)
-          ? getTokens(oauthAccount(config.providerType)).then(Boolean)
-          : getSecret(apiKeyAccount(config.providerType)).then(Boolean),
+          ? hasOAuthTokens(oauthAccount(config.providerType))
+          : credentialExists(apiKeyAccount(config.providerType)),
         tts.ttsProvider === "edge"
           ? Promise.resolve(true)
-          : getSecret(MIMO_TTS_KEY_ACCOUNT).then(Boolean),
+          : credentialExists(MIMO_TTS_KEY_ACCOUNT),
         stt.sttProvider === null
           ? Promise.resolve(false)
           : stt.sttProvider === "soniox" || stt.sttProvider === "openai"
-            ? getSecret(
+            ? credentialExists(
                 sttKeyAccount(stt.sttProvider as CloudSttProvider),
-              ).then(Boolean)
+              )
             : localAsrModelStatus(stt.sttProvider as LocalSttEngine).catch(
                 () => false,
               ),

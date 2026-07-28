@@ -4,7 +4,7 @@ import type { ChatMessage } from "./types";
 
 const cfg = {
   baseUrl: "https://api.deepseek.com/v1",
-  apiKey: "k",
+  credential: { account: "deepseek_api_key", scheme: "bearer" as const },
   model: "deepseek-chat",
 };
 const schema = {

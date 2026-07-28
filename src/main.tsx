@@ -7,14 +7,11 @@ import { ThemeProvider } from "./components/theme-provider";
 import { LocaleProvider } from "./i18n";
 import { platformName } from "./lib/platform";
 import { startSettingsMirror } from "./lib/settings-mirror";
-import { ensureDefaultApiKeys } from "./secrets/bootstrap";
 import "./index.css";
 
 // Drives platform-specific chrome via CSS (e.g. [data-platform="windows"]).
 // Set before render so the topbar lays out correctly on first paint.
 document.documentElement.dataset.platform = platformName();
-
-void ensureDefaultApiKeys();
 
 async function boot() {
   // Restore mirrored user settings (provider config, locale, theme, macros…)

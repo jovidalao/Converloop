@@ -1,15 +1,12 @@
 import { useSyncExternalStore } from "react";
 import { z } from "zod";
-import { getSecret } from "./keychain";
-import { refreshAnthropic } from "./oauth/anthropic";
-import { refreshOpenAICodex } from "./oauth/openai";
-import { getTokens, type OAuthTokens, setTokens } from "./oauth/store";
+import { credentialExists } from "./keychain";
 import { createAnthropicProvider } from "./providers/anthropic";
 import { createGeminiProvider } from "./providers/gemini";
 import { createOpenAIProvider } from "./providers/openai";
 import { createOpenAICodexProvider } from "./providers/openai-responses";
 import { defaultPlugins, withPlugins } from "./providers/plugins";
-import type { ModelProvider } from "./providers/types";
+import type { ModelProvider, NativeCredential } from "./providers/types";
 
 // deepseek…minimax: extra OpenAI-compatible API-key providers (reuse the OpenAI adapter, only the baseUrl/model differ).
 // claude-oauth / codex-oauth: sign in via subscription (Claude Pro/Max, ChatGPT) browser login instead of an API key.
@@ -592,32 +589,20 @@ export function useConfig(): AppConfig {
   return useSyncExternalStore(subscribeConfig, loadConfig);
 }
 
-// Single-flight token refresh for OAuth providers: on the hot path, the conversation and tutor both fetch the provider almost simultaneously,
-// and without deduplication the same refresh would be fired twice (one of the resulting refresh tokens would immediately become invalid).
-const refreshInFlight = new Map<ProviderType, Promise<OAuthTokens>>();
-
-// Fetch the current tokens; refresh and write back if expired. Returns null when there are no tokens (not logged in).
-async function ensureFreshTokens(
-  type: ProviderType,
-  refreshFn: (refresh: string) => Promise<OAuthTokens>,
-): Promise<OAuthTokens | null> {
-  const tokens = await getTokens(oauthAccount(type));
-  if (!tokens) return null;
-  if (Date.now() < tokens.expires) return tokens;
-
-  let inflight = refreshInFlight.get(type);
-  if (!inflight) {
-    inflight = refreshFn(tokens.refresh)
-      .then(async (fresh) => {
-        // If the refresh response omits some fields (e.g. Codex accountId), retain the old values.
-        const merged: OAuthTokens = { ...tokens, ...fresh };
-        await setTokens(oauthAccount(type), merged);
-        return merged;
-      })
-      .finally(() => refreshInFlight.delete(type));
-    refreshInFlight.set(type, inflight);
+function providerCredential(type: ProviderType): NativeCredential {
+  if (type === "claude-oauth") {
+    return { account: oauthAccount(type), scheme: "claude_oauth" };
   }
-  return inflight;
+  if (type === "codex-oauth") {
+    return { account: oauthAccount(type), scheme: "codex_oauth" };
+  }
+  if (type === "anthropic") {
+    return { account: apiKeyAccount(type), scheme: "anthropic_api_key" };
+  }
+  if (type === "gemini") {
+    return { account: apiKeyAccount(type), scheme: "gemini_api_key" };
+  }
+  return { account: apiKeyAccount(type), scheme: "bearer" };
 }
 
 // Build a provider from the given provider type's config + keychain. Returns null when there is no key or the user is not logged in.
@@ -626,13 +611,13 @@ async function buildProviderFor(
   type: ProviderType,
 ): Promise<ModelProvider | null> {
   const entry = config.providers[type];
+  const credential = providerCredential(type);
 
   if (type === "claude-oauth") {
-    const tokens = await ensureFreshTokens("claude-oauth", refreshAnthropic);
-    if (!tokens) return null;
+    if (!(await credentialExists(credential.account))) return null;
     const provider = createAnthropicProvider({
       baseUrl: entry.baseUrl,
-      apiKey: tokens.access,
+      credential,
       model: entry.model,
       oauth: true,
     });
@@ -640,20 +625,17 @@ async function buildProviderFor(
   }
 
   if (type === "codex-oauth") {
-    const tokens = await ensureFreshTokens("codex-oauth", refreshOpenAICodex);
-    if (!tokens) return null;
+    if (!(await credentialExists(credential.account))) return null;
     const provider = createOpenAICodexProvider({
       baseUrl: entry.baseUrl,
-      apiKey: tokens.access,
+      credential,
       model: entry.model,
-      accountId: tokens.accountId,
     });
     return withPlugins(provider, defaultPlugins());
   }
 
-  const apiKey = await getSecret(apiKeyAccount(type));
-  if (!apiKey) return null;
-  const base = { baseUrl: entry.baseUrl, apiKey, model: entry.model };
+  if (!(await credentialExists(credential.account))) return null;
+  const base = { baseUrl: entry.baseUrl, credential, model: entry.model };
   let provider: ModelProvider;
   if (type === "gemini") {
     provider = createGeminiProvider(base);

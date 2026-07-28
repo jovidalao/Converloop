@@ -12,7 +12,10 @@ import {
 
 const cfg: AnthropicConfig = {
   baseUrl: "https://api.anthropic.com/v1",
-  apiKey: "test-key",
+  credential: {
+    account: "anthropic_api_key",
+    scheme: "anthropic_api_key",
+  },
   model: "claude-sonnet-4-20250514",
 };
 
@@ -199,16 +202,16 @@ describe("anthropic REST alignment", () => {
     expect(system[1].text).toBe("Analyze.");
   });
 
-  it("oauth mode uses Bearer auth + oauth beta, drops x-api-key", () => {
+  it("oauth mode leaves authentication native and adds oauth protocol headers", () => {
     const headers = authHeaders({ ...cfg, oauth: true });
-    expect(headers.Authorization).toBe("Bearer test-key");
+    expect(headers.Authorization).toBeUndefined();
     expect(headers["x-api-key"]).toBeUndefined();
     expect(headers["anthropic-beta"]).toContain("oauth-2025-04-20");
   });
 
-  it("api-key mode keeps x-api-key and no Authorization header", () => {
+  it("api-key mode also leaves authentication native", () => {
     const headers = authHeaders(cfg);
-    expect(headers["x-api-key"]).toBe("test-key");
+    expect(headers["x-api-key"]).toBeUndefined();
     expect(headers.Authorization).toBeUndefined();
   });
 

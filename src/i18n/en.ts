@@ -915,7 +915,7 @@ export const en = {
       apiKeyStateSaved: "(saved · leave blank to keep)",
       apiKeyStateUnset: "(not set)",
       keyStorageNote:
-        "Stored in your operating system's secure credential vault and never included in backups. Sent only to the provider you configure.",
+        "Stored in your operating system's credential vault and never returned to the WebView or included in backups. Rust sends it only to the provider you configure.",
       saveKey: "Save key",
       clear: "Clear",
       clearKeyConfirmTitle: "Clear {provider} API key?",
@@ -931,9 +931,11 @@ export const en = {
       statusSignedOut: "Not signed in · browser subscription login required",
       statusKeySaved: "API key saved",
       statusKeyUnset: "No API key set",
-      keySaved: "API key encrypted and saved locally.",
+      statusNotChecked: "Open to check credential",
+      keySaved: "API key saved in the operating system credential vault.",
       keyCleared: "API key cleared from local storage.",
-      loginSuccess: "✓ Signed in. Token encrypted and saved locally.",
+      loginSuccess:
+        "✓ Signed in. Tokens are held by the operating system credential vault.",
       loginFailed: "✗ Login failed: {error}",
       loggedOut: "Signed out; token cleared.",
       noSubscription: "This provider doesn't support subscription login yet.",

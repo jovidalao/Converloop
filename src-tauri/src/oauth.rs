@@ -3,16 +3,18 @@
 //! listen on a socket, so Rust starts a one-shot loopback HTTP server, captures
 //! ?code=&state=, returns a "you can close this" page, then resolves.
 //!
-//! Uses only std::net + spawn_blocking, without adding a direct tokio dependency.
-//! The full OAuth flow (PKCE, opening the browser, token exchange/refresh) stays
-//! in TS; token exchange reuses the generic llm_request POST path.
+//! PKCE and browser navigation stay in the WebView, but token exchange,
+//! persistence and refresh live here so access/refresh tokens never return to
+//! JavaScript after the authorization code is captured.
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+use serde::{Deserialize, Serialize};
+use std::sync::LazyLock;
 
 #[derive(Serialize)]
 pub struct CallbackResult {
@@ -25,6 +27,189 @@ const SUCCESS_HTML: &str = "<!doctype html><meta charset=utf-8><title>登录完�
 justify-content:center;height:100vh;margin:0;background:#1c1c1e;color:#f2f2f7\">\
 <div style=\"text-align:center\"><h2 style=\"font-weight:600\">✓ 登录完成</h2>\
 <p style=\"opacity:.7\">已捕获授权码,可以关闭此页面回到 app。</p></div>";
+
+const REFRESH_SKEW_MS: i64 = 5 * 60 * 1000;
+const ANTHROPIC_CLIENT_ID: &str = "9d1c250a-e61b-44d9-88ed-5944d1962f5e";
+const ANTHROPIC_TOKEN_URL: &str = "https://platform.claude.com/v1/oauth/token";
+const ANTHROPIC_REDIRECT_URI: &str = "http://localhost:53692/callback";
+const OPENAI_CLIENT_ID: &str = "app_EMoamEEZ73f0CkXaXp7hrann";
+const OPENAI_TOKEN_URL: &str = "https://auth.openai.com/oauth/token";
+const OPENAI_REDIRECT_URI: &str = "http://localhost:1455/auth/callback";
+const ANTHROPIC_ACCOUNT: &str = "claude-oauth_oauth";
+const OPENAI_ACCOUNT: &str = "codex-oauth_oauth";
+
+// Token refresh is rare and refresh tokens may rotate. Serializing it in the
+// native process prevents the conversation and Tutor agents from refreshing
+// the same account concurrently.
+static OAUTH_REFRESH_LOCK: LazyLock<tokio::sync::Mutex<()>> =
+    LazyLock::new(|| tokio::sync::Mutex::new(()));
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum OAuthProvider {
+    ClaudeOauth,
+    CodexOauth,
+}
+
+impl OAuthProvider {
+    fn account(self) -> &'static str {
+        match self {
+            Self::ClaudeOauth => ANTHROPIC_ACCOUNT,
+            Self::CodexOauth => OPENAI_ACCOUNT,
+        }
+    }
+
+    fn client_id(self) -> &'static str {
+        match self {
+            Self::ClaudeOauth => ANTHROPIC_CLIENT_ID,
+            Self::CodexOauth => OPENAI_CLIENT_ID,
+        }
+    }
+
+    fn redirect_uri(self) -> &'static str {
+        match self {
+            Self::ClaudeOauth => ANTHROPIC_REDIRECT_URI,
+            Self::CodexOauth => OPENAI_REDIRECT_URI,
+        }
+    }
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredOAuthTokens {
+    access: String,
+    refresh: String,
+    expires: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    account_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct OAuthTokenResponse {
+    access_token: String,
+    #[serde(default)]
+    refresh_token: Option<String>,
+    expires_in: i64,
+}
+
+pub struct OAuthAccess {
+    pub access: String,
+    pub account_id: Option<String>,
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as i64
+}
+
+fn openai_account_id(access: &str) -> Option<String> {
+    let segment = access.split('.').nth(1)?;
+    let decoded = URL_SAFE_NO_PAD.decode(segment).ok()?;
+    let payload: serde_json::Value = serde_json::from_slice(&decoded).ok()?;
+    payload
+        .get("https://api.openai.com/auth")?
+        .get("chatgpt_account_id")?
+        .as_str()
+        .map(str::to_string)
+}
+
+async fn post_oauth_token(
+    provider: OAuthProvider,
+    fields: &HashMap<String, String>,
+) -> Result<OAuthTokenResponse, String> {
+    let request = match provider {
+        OAuthProvider::ClaudeOauth => crate::llm::HTTP.post(ANTHROPIC_TOKEN_URL).json(fields),
+        OAuthProvider::CodexOauth => crate::llm::HTTP.post(OPENAI_TOKEN_URL).form(fields),
+    };
+    let response = request.send().await.map_err(|error| error.to_string())?;
+    let status = response.status();
+    let text = response.text().await.map_err(|error| error.to_string())?;
+    if !status.is_success() {
+        return Err(format!("HTTP {}: {}", status.as_u16(), text));
+    }
+    serde_json::from_str(&text).map_err(|_| "oauth_token_response_invalid".to_string())
+}
+
+async fn persist_token_response(
+    app: tauri::AppHandle,
+    provider: OAuthProvider,
+    response: OAuthTokenResponse,
+    previous: Option<&StoredOAuthTokens>,
+) -> Result<StoredOAuthTokens, String> {
+    let refresh = response
+        .refresh_token
+        .or_else(|| previous.map(|tokens| tokens.refresh.clone()))
+        .filter(|token| !token.is_empty())
+        .ok_or_else(|| "oauth_refresh_token_missing".to_string())?;
+    let account_id = match provider {
+        OAuthProvider::CodexOauth => openai_account_id(&response.access_token)
+            .or_else(|| previous.and_then(|tokens| tokens.account_id.clone())),
+        OAuthProvider::ClaudeOauth => None,
+    };
+    let tokens = StoredOAuthTokens {
+        access: response.access_token,
+        refresh,
+        expires: now_ms() + response.expires_in * 1000 - REFRESH_SKEW_MS,
+        account_id,
+    };
+    let serialized =
+        serde_json::to_string(&tokens).map_err(|_| "oauth_token_response_invalid".to_string())?;
+    crate::secrets::write_secret(app, provider.account().to_string(), serialized).await?;
+    Ok(tokens)
+}
+
+#[tauri::command]
+pub async fn oauth_exchange_and_store(
+    app: tauri::AppHandle,
+    provider: OAuthProvider,
+    form: HashMap<String, String>,
+) -> Result<(), String> {
+    if form.get("grant_type").map(String::as_str) != Some("authorization_code")
+        || form.get("client_id").map(String::as_str) != Some(provider.client_id())
+        || form.get("redirect_uri").map(String::as_str) != Some(provider.redirect_uri())
+        || form.get("code").is_none_or(String::is_empty)
+        || form.get("code_verifier").is_none_or(String::is_empty)
+    {
+        return Err("oauth_exchange_invalid".to_string());
+    }
+    let response = post_oauth_token(provider, &form).await?;
+    persist_token_response(app, provider, response, None).await?;
+    Ok(())
+}
+
+pub async fn resolve_oauth_access(
+    app: tauri::AppHandle,
+    provider: OAuthProvider,
+) -> Result<OAuthAccess, String> {
+    let _refresh_guard = OAUTH_REFRESH_LOCK.lock().await;
+    let raw = crate::secrets::read_secret(app.clone(), provider.account().to_string())
+        .await?
+        .ok_or_else(|| "secret_not_found".to_string())?;
+    let mut tokens: StoredOAuthTokens =
+        serde_json::from_str(&raw).map_err(|_| "oauth_tokens_invalid".to_string())?;
+    if now_ms() >= tokens.expires {
+        let fields = match provider {
+            OAuthProvider::ClaudeOauth => HashMap::from([
+                ("grant_type".to_string(), "refresh_token".to_string()),
+                ("client_id".to_string(), ANTHROPIC_CLIENT_ID.to_string()),
+                ("refresh_token".to_string(), tokens.refresh.clone()),
+            ]),
+            OAuthProvider::CodexOauth => HashMap::from([
+                ("grant_type".to_string(), "refresh_token".to_string()),
+                ("refresh_token".to_string(), tokens.refresh.clone()),
+                ("client_id".to_string(), OPENAI_CLIENT_ID.to_string()),
+            ]),
+        };
+        let response = post_oauth_token(provider, &fields).await?;
+        tokens = persist_token_response(app, provider, response, Some(&tokens)).await?;
+    }
+    Ok(OAuthAccess {
+        access: tokens.access,
+        account_id: tokens.account_id,
+    })
+}
 
 /// detail may come from a callback query error parameter, so escape before HTML insertion.
 fn html_escape(s: &str) -> String {
@@ -219,24 +404,39 @@ pub async fn oauth_listen(
         .map_err(|e| e.to_string())?
 }
 
-/// application/x-www-form-urlencoded POST for OAuth token endpoints.
-/// OpenAI (auth.openai.com) requires form encoding, while llm_request is JSON.
-/// Success returns the response body; failure returns "HTTP <code>: <body>" for debugging.
-#[tauri::command]
-pub async fn oauth_token_post(
-    url: String,
-    form: std::collections::HashMap<String, String>,
-) -> Result<String, String> {
-    let resp = crate::llm::HTTP
-        .post(&url)
-        .form(&form)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    let status = resp.status();
-    let text = resp.text().await.map_err(|e| e.to_string())?;
-    if !status.is_success() {
-        return Err(format!("HTTP {}: {}", status.as_u16(), text));
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extracts_openai_account_id_without_exposing_the_token() {
+        let payload = serde_json::json!({
+            "https://api.openai.com/auth": {
+                "chatgpt_account_id": "account-123"
+            }
+        });
+        let encoded = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&payload).unwrap());
+        let jwt = format!("header.{encoded}.signature");
+        assert_eq!(openai_account_id(&jwt).as_deref(), Some("account-123"));
     }
-    Ok(text)
+
+    #[test]
+    fn stored_tokens_keep_the_legacy_camel_case_shape() {
+        let tokens = StoredOAuthTokens {
+            access: "access".into(),
+            refresh: "refresh".into(),
+            expires: 123,
+            account_id: Some("account".into()),
+        };
+        let json = serde_json::to_string(&tokens).unwrap();
+        assert!(json.contains("\"accountId\""));
+        let decoded: StoredOAuthTokens = serde_json::from_str(&json).unwrap();
+        assert_eq!(decoded.account_id.as_deref(), Some("account"));
+    }
+
+    #[test]
+    fn provider_accounts_are_fixed_in_native_code() {
+        assert_eq!(OAuthProvider::ClaudeOauth.account(), ANTHROPIC_ACCOUNT);
+        assert_eq!(OAuthProvider::CodexOauth.account(), OPENAI_ACCOUNT);
+    }
 }

@@ -4,6 +4,7 @@ import type {
   FinishReason,
   GenerateOptions,
   ModelProvider,
+  NativeCredential,
   Usage,
 } from "./types";
 
@@ -13,9 +14,8 @@ import type {
 // HTTP still reuses Rust's llm_stream (JSON POST + streaming), only the TS side parses Responses events.
 export interface OpenAICodexConfig {
   baseUrl: string; // e.g. https://chatgpt.com/backend-api
-  apiKey: string; // subscription access token (JWT)
+  credential: NativeCredential;
   model: string;
-  accountId?: string; // chatgpt_account_id decoded from the access JWT
 }
 
 const ORIGINATOR = "codex_cli_rs";
@@ -30,11 +30,10 @@ function codexUrl(baseUrl: string): string {
   return `${n}/codex/responses`;
 }
 
-function authHeaders(cfg: OpenAICodexConfig): Record<string, string> {
+function authHeaders(): Record<string, string> {
   const requestId = crypto.randomUUID();
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
-    Authorization: `Bearer ${cfg.apiKey}`,
     "OpenAI-Beta": "responses=experimental",
     originator: ORIGINATOR,
     "User-Agent": USER_AGENT,
@@ -42,7 +41,6 @@ function authHeaders(cfg: OpenAICodexConfig): Record<string, string> {
     session_id: requestId,
     "x-client-request-id": requestId,
   };
-  if (cfg.accountId) headers["chatgpt-account-id"] = cfg.accountId;
   return headers;
 }
 
@@ -192,8 +190,9 @@ async function runStream(
   };
   await invoke("llm_stream", {
     url,
-    headers: authHeaders(cfg),
+    headers: authHeaders(),
     body: buildBody(cfg, opts),
+    credential: cfg.credential,
     onChunk: channel,
   });
   if (buffer.trim()) {

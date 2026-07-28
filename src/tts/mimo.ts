@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { staticT } from "../i18n";
 import { recordAiServiceFailure } from "../lib/ai-service-log";
 import { base64ToArrayBuffer } from "./audio";
+import { MIMO_TTS_KEY_ACCOUNT } from "./config";
 
 export function buildMimoChatCompletionsUrl(baseUrl: string): string {
   const trimmed = baseUrl.trim();
@@ -21,7 +22,6 @@ export function buildMimoChatCompletionsUrl(baseUrl: string): string {
 }
 
 export async function synthesizeMimo(opts: {
-  apiKey: string;
   baseUrl: string;
   model: string;
   voice: string;
@@ -47,9 +47,12 @@ export async function synthesizeMimo(opts: {
       url,
       headers: {
         "Content-Type": "application/json",
-        "api-key": opts.apiKey,
       },
       body,
+      credential: {
+        account: MIMO_TTS_KEY_ACCOUNT,
+        scheme: "mimo_api_key",
+      },
     });
 
     const json = JSON.parse(respText) as {

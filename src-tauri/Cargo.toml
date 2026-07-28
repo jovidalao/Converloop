@@ -43,7 +43,7 @@ machine-uid = "0.5"
 reqwest = { version = "0.12", features = ["json", "stream", "multipart"] }
 # tokio backs async HTTP/WebSocket work and local STT spawn_blocking tasks.
 # rt: local Parakeet/Qwen3 inference is CPU-heavy and must not block the async runtime.
-tokio = { version = "1", features = ["time", "rt"] }
+tokio = { version = "1", features = ["time", "rt", "sync"] }
 futures-util = "0.3"
 # Local STT: wraps the sherpa-onnx C API for offline recognition.
 # The build script fetches prebuilt static libs (including onnxruntime) from

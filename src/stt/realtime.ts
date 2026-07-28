@@ -1,20 +1,16 @@
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { loadConfig } from "../config";
 import { recordAiServiceFailure } from "../lib/ai-service-log";
 import {
-  getSttApiKey,
+  hasSttApiKey,
   languageHintsFor,
   loadSttConfig,
   MissingSttApiKeyError,
+  SONIOX_STT_KEY_ACCOUNT,
 } from "./config";
 
-// Soniox real-time transcription: the webview connects directly over WebSocket
-// (no CORS for WS, CSP connect-src already allows it), without Rust. Audio is
-// captured as s16le PCM by the AudioWorklet in public/pcm-worklet.js and pushed
-// upstream. Tokens stream into onPartial; after stop, the server flushes the
-// remaining tokens into the final transcript. Language hints match the batch
-// path: native + target language, with automatic language identification still on.
-const SONIOX_WS_URL = "wss://stt-rt.soniox.com/transcribe-websocket";
-/** Max wait after the end frame for the server to flush trailing tokens. */
+// The WebView captures PCM, while Rust owns the Soniox WebSocket and injects
+// the Keychain credential. Stored secrets never cross the native IPC boundary.
 const FINALIZE_TIMEOUT_MS = 10_000;
 
 interface SonioxToken {
@@ -30,22 +26,26 @@ interface SonioxMessage {
 }
 
 export interface StreamingSession {
-  /** Stop capture and resolve with the final transcript after server flush. */
   stop(): Promise<string>;
-  /** Stop and discard (Esc / unmount). */
   cancel(): void;
 }
 
+function audioBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  }
+  return btoa(binary);
+}
+
 export async function startSonioxStream(handlers: {
-  /** Full transcript so far (final + tentative tokens), called repeatedly. */
   onPartial: (text: string) => void;
-  /** Capture-time failure; the session has already cleaned itself up. */
   onError: (error: Error) => void;
 }): Promise<StreamingSession> {
   const startedAt = Date.now();
   const sttConfig = loadSttConfig();
-  const apiKey = await getSttApiKey("soniox");
-  if (!apiKey) throw new MissingSttApiKeyError();
+  if (!(await hasSttApiKey("soniox"))) throw new MissingSttApiKeyError();
   const app = loadConfig();
   const hints = languageHintsFor([app.targetLanguage, app.nativeLanguage]);
 
@@ -53,60 +53,51 @@ export async function startSonioxStream(handlers: {
   const releaseMic = () => {
     for (const track of stream.getTracks()) track.stop();
   };
-
   const ctx = new AudioContext();
-  // stop -> teardown can close twice; ignore the second rejection on a closed ctx.
   const closeCtx = () => {
     ctx.close().catch(() => {});
   };
   try {
     await ctx.audioWorklet.addModule("/pcm-worklet.js");
-  } catch (e) {
+  } catch (error) {
     releaseMic();
     closeCtx();
-    throw e instanceof Error ? e : new Error(String(e));
+    throw error instanceof Error ? error : new Error(String(error));
   }
+
   const source = ctx.createMediaStreamSource(stream);
   const capture = new AudioWorkletNode(ctx, "pcm-capture");
-  // Older WebKit may not run detached nodes. Route through a zero-gain output as
-  // a fallback without playing audio.
   const mute = ctx.createGain();
   mute.gain.value = 0;
-  source.connect(capture);
-  capture.connect(mute);
-  mute.connect(ctx.destination);
-  void ctx.resume();
 
   let finalText = "";
   let pendingText = "";
   let settled = false;
   let stopping = false;
+  let serverFinished = false;
+  let sessionId: string | null = null;
   let finishResolve: ((text: string) => void) | null = null;
   let finishReject: ((error: Error) => void) | null = null;
   let finalizeTimer: ReturnType<typeof setTimeout> | null = null;
-  // The worklet can start before the WS handshake; queue frames until open.
-  const preOpenQueue: ArrayBuffer[] = [];
-  let wsReady = false;
-
-  const ws = new WebSocket(SONIOX_WS_URL);
+  let sendChain: Promise<void> = Promise.resolve();
+  const events = new Channel<string>();
 
   const teardown = () => {
+    if (settled) return;
     settled = true;
     if (finalizeTimer) clearTimeout(finalizeTimer);
     capture.port.onmessage = null;
+    events.onmessage = () => {};
     releaseMic();
     closeCtx();
-    ws.onmessage = null;
-    ws.onclose = null;
-    ws.onerror = null;
-    try {
-      ws.close();
-    } catch {
-      // already closed
+    if (sessionId && !serverFinished) {
+      void invoke("stt_realtime_cancel", { sessionId }).catch(() => {});
     }
   };
 
-  const finish = () => {
+  const finish = (confirmedByServer = true) => {
+    if (settled) return;
+    serverFinished = confirmedByServer;
     const text = (finalText + pendingText).trim();
     const resolve = finishResolve;
     finishResolve = null;
@@ -115,8 +106,6 @@ export async function startSonioxStream(handlers: {
     resolve?.(text);
   };
 
-  // During recording, report via onError; while stop() is waiting, reject its
-  // promise so callers do not hang.
   const fail = (error: Error) => {
     if (settled) return;
     recordAiServiceFailure({ kind: "stt.soniox", error, startedAt });
@@ -128,46 +117,25 @@ export async function startSonioxStream(handlers: {
     else handlers.onError(error);
   };
 
-  capture.port.onmessage = (e: MessageEvent<ArrayBuffer>) => {
-    if (settled || stopping) return;
-    if (wsReady && ws.readyState === WebSocket.OPEN) ws.send(e.data);
-    else if (!wsReady) preOpenQueue.push(e.data);
-  };
-
-  ws.onopen = () => {
-    ws.send(
-      JSON.stringify({
-        api_key: apiKey,
-        model: sttConfig.sonioxModel,
-        audio_format: "pcm_s16le",
-        sample_rate: ctx.sampleRate,
-        num_channels: 1,
-        enable_language_identification: true,
-        ...(hints.length > 0 ? { language_hints: hints } : {}),
-      }),
-    );
-    wsReady = true;
-    for (const chunk of preOpenQueue) ws.send(chunk);
-    preOpenQueue.length = 0;
-    if (stopping) ws.send("");
-  };
-
-  ws.onmessage = (e: MessageEvent<string>) => {
+  events.onmessage = (raw) => {
     if (settled) return;
-    let msg: SonioxMessage;
+    let message: SonioxMessage;
     try {
-      msg = JSON.parse(e.data) as SonioxMessage;
+      message = JSON.parse(raw) as SonioxMessage;
     } catch {
       return;
     }
-    if (msg.error_code) {
-      fail(new Error(`Soniox ${msg.error_code}: ${msg.error_message ?? ""}`));
+    if (message.error_code) {
+      fail(
+        new Error(
+          `Soniox ${message.error_code}: ${message.error_message ?? ""}`,
+        ),
+      );
       return;
     }
-    if (msg.tokens && msg.tokens.length > 0) {
+    if (message.tokens?.length) {
       let tentative = "";
-      for (const token of msg.tokens) {
-        // Control tokens such as <end>/<fin> are not transcript text.
+      for (const token of message.tokens) {
         if (token.text.startsWith("<")) continue;
         if (token.is_final) finalText += token.text;
         else tentative += token.text;
@@ -175,16 +143,42 @@ export async function startSonioxStream(handlers: {
       pendingText = tentative;
       handlers.onPartial(finalText + pendingText);
     }
-    if (msg.finished) finish();
+    if (message.finished) finish(true);
   };
 
-  ws.onerror = () => fail(new Error("Soniox connection failed"));
-  ws.onclose = () => {
-    if (settled) return;
-    // During stop, the server closes after sending finished. If it closes early,
-    // fall back to the text we have; during recording, treat it as an error.
-    if (stopping) finish();
-    else fail(new Error("Soniox connection closed"));
+  try {
+    sessionId = await invoke<string>("stt_realtime_start", {
+      credentialAccount: SONIOX_STT_KEY_ACCOUNT,
+      model: sttConfig.sonioxModel,
+      sampleRate: Math.round(ctx.sampleRate),
+      languageHints: hints,
+      onEvent: events,
+    });
+  } catch (error) {
+    releaseMic();
+    closeCtx();
+    throw error instanceof Error ? error : new Error(String(error));
+  }
+
+  source.connect(capture);
+  capture.connect(mute);
+  mute.connect(ctx.destination);
+  void ctx.resume();
+
+  capture.port.onmessage = (event: MessageEvent<ArrayBuffer>) => {
+    if (settled || stopping || !sessionId) return;
+    const currentSession = sessionId;
+    const audioB64 = audioBase64(event.data);
+    sendChain = sendChain
+      .then(() =>
+        invoke<void>("stt_realtime_send", {
+          sessionId: currentSession,
+          audioB64,
+        }),
+      )
+      .catch((error) => {
+        fail(error instanceof Error ? error : new Error(String(error)));
+      });
   };
 
   return {
@@ -199,13 +193,19 @@ export async function startSonioxStream(handlers: {
         finishReject = reject;
         releaseMic();
         closeCtx();
-        if (ws.readyState === WebSocket.OPEN) {
-          ws.send(""); // End frame: ask the server to flush and send finished.
-        } else if (ws.readyState !== WebSocket.CONNECTING) {
-          finish();
+        const currentSession = sessionId;
+        if (!currentSession) {
+          finish(false);
           return;
         }
-        finalizeTimer = setTimeout(finish, FINALIZE_TIMEOUT_MS);
+        void sendChain
+          .then(() =>
+            invoke("stt_realtime_finish", { sessionId: currentSession }),
+          )
+          .catch((error) =>
+            fail(error instanceof Error ? error : new Error(String(error))),
+          );
+        finalizeTimer = setTimeout(() => finish(false), FINALIZE_TIMEOUT_MS);
       });
     },
     cancel() {

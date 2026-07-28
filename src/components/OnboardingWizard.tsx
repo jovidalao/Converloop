@@ -26,10 +26,10 @@ import {
   providerModels,
   saveConfig,
 } from "../config";
-import { getSecret, setSecret } from "../keychain";
+import { credentialExists, setSecret } from "../keychain";
 import { loginAnthropic } from "../oauth/anthropic";
 import { loginOpenAICodex } from "../oauth/openai";
-import { getTokens, setTokens } from "../oauth/store";
+import { hasOAuthTokens } from "../oauth/store";
 import {
   biLabel,
   levelsForLanguage,
@@ -180,8 +180,8 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
     setHasSavedCredential(false);
     void (async () => {
       const credential = isOAuthProvider(providerType)
-        ? await getTokens(oauthAccount(providerType))
-        : await getSecret(apiKeyAccount(providerType));
+        ? await hasOAuthTokens(oauthAccount(providerType))
+        : await credentialExists(apiKeyAccount(providerType));
       if (!alive) return;
       setHasSavedCredential(!!credential);
       if (credential && isOAuthProvider(providerType)) setVerified(true);
@@ -250,11 +250,8 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
     setStatus(null);
     setError(null);
     try {
-      const tokens =
-        providerType === "claude-oauth"
-          ? await loginAnthropic()
-          : await loginOpenAICodex();
-      await setTokens(oauthAccount(providerType), tokens);
+      if (providerType === "claude-oauth") await loginAnthropic();
+      else await loginOpenAICodex();
       setVerified(true);
       setStatus(t("onboarding.loginOk"));
     } catch (e) {

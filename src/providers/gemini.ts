@@ -4,6 +4,7 @@ import type {
   FinishReason,
   GenerateOptions,
   ModelProvider,
+  NativeCredential,
   Usage,
 } from "./types";
 
@@ -11,7 +12,7 @@ import type {
 // HTTP uses Rust's llm_request / llm_stream (same as the OpenAI adapter, generic HTTP).
 export interface GeminiConfig {
   baseUrl: string; // e.g. https://generativelanguage.googleapis.com/v1beta
-  apiKey: string;
+  credential: NativeCredential;
   model: string;
 }
 
@@ -131,8 +132,8 @@ export function buildGeminiRequestBody(opts: GenerateOptions): Body {
   return body;
 }
 
-function authHeaders(cfg: GeminiConfig): Record<string, string> {
-  return { "Content-Type": "application/json", "x-goog-api-key": cfg.apiKey };
+function authHeaders(): Record<string, string> {
+  return { "Content-Type": "application/json" };
 }
 
 function baseModelsUrl(cfg: GeminiConfig): string {
@@ -228,8 +229,9 @@ export function createGeminiProvider(cfg: GeminiConfig): ModelProvider {
     async generate(opts) {
       const text = await invoke<string>("llm_request", {
         url: geminiGenerateUrl(cfg),
-        headers: authHeaders(cfg),
+        headers: authHeaders(),
         body: buildGeminiRequestBody(opts),
+        credential: cfg.credential,
       });
       const json = JSON.parse(text) as {
         candidates?: { finishReason?: string }[];
@@ -265,8 +267,9 @@ export function createGeminiProvider(cfg: GeminiConfig): ModelProvider {
       };
       await invoke("llm_stream", {
         url: geminiStreamUrl(cfg),
-        headers: authHeaders(cfg),
+        headers: authHeaders(),
         body: buildGeminiRequestBody(opts),
+        credential: cfg.credential,
         onChunk: channel,
       });
       if (buffer.trim()) {

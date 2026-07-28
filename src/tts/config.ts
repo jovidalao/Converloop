@@ -1,5 +1,4 @@
 import { staticT } from "../i18n";
-import { getSecret } from "../keychain";
 import { languageToBcp47 } from "../lib/language";
 
 export const MIMO_TTS_KEY_ACCOUNT = "mimo_tts_api_key";
@@ -210,10 +209,6 @@ export function loadTtsConfig(): TtsConfig {
 export function saveTtsConfig(config: TtsConfig): void {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
   window.dispatchEvent(new Event(TTS_CONFIG_CHANGED_EVENT));
-}
-
-export async function getMimoTtsApiKey(): Promise<string | null> {
-  return getSecret(MIMO_TTS_KEY_ACCOUNT);
 }
 
 export class MissingTtsApiKeyError extends Error {

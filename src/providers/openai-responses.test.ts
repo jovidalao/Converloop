@@ -4,7 +4,7 @@ import type { ChatMessage } from "./types";
 
 const cfg: OpenAICodexConfig = {
   baseUrl: "https://chatgpt.com/backend-api",
-  apiKey: "token",
+  credential: { account: "codex-oauth_oauth", scheme: "codex_oauth" },
   model: "gpt-5.5",
 };
 

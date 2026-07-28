@@ -2,6 +2,7 @@
 //! formats are handled in TS ModelProvider implementations so agent-core remains
 //! provider-agnostic.
 use futures_util::StreamExt;
+use serde::Deserialize;
 use std::collections::HashMap;
 use std::sync::LazyLock;
 use tauri::ipc::Channel;
@@ -16,17 +17,131 @@ pub(crate) static HTTP: LazyLock<reqwest::Client> = LazyLock::new(|| {
         .expect("failed to build reqwest client")
 });
 
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CredentialScheme {
+    Bearer,
+    AnthropicApiKey,
+    GeminiApiKey,
+    MimoApiKey,
+    ClaudeOauth,
+    CodexOauth,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CredentialRequest {
+    account: String,
+    scheme: CredentialScheme,
+}
+
+struct ResolvedCredential {
+    secret: String,
+    scheme: CredentialScheme,
+    account_id: Option<String>,
+}
+
+fn credential_account_allowed(account: &str, scheme: CredentialScheme) -> bool {
+    match scheme {
+        CredentialScheme::Bearer => matches!(
+            account,
+            "openai_api_key"
+                | "deepseek_api_key"
+                | "openrouter_api_key"
+                | "xai_api_key"
+                | "mistral_api_key"
+                | "qwen_api_key"
+                | "moonshot_api_key"
+                | "glm_api_key"
+                | "minimax_api_key"
+        ),
+        CredentialScheme::AnthropicApiKey => account == "anthropic_api_key",
+        CredentialScheme::GeminiApiKey => account == "gemini_api_key",
+        CredentialScheme::MimoApiKey => account == "mimo_tts_api_key",
+        CredentialScheme::ClaudeOauth => account == "claude-oauth_oauth",
+        CredentialScheme::CodexOauth => account == "codex-oauth_oauth",
+    }
+}
+
+async fn resolve_credential(
+    app: tauri::AppHandle,
+    credential: Option<CredentialRequest>,
+) -> Result<Option<ResolvedCredential>, String> {
+    let Some(credential) = credential else {
+        return Ok(None);
+    };
+    if !credential_account_allowed(&credential.account, credential.scheme) {
+        return Err("credential_request_invalid".to_string());
+    }
+    let resolved = match credential.scheme {
+        CredentialScheme::ClaudeOauth => {
+            let access =
+                crate::oauth::resolve_oauth_access(app, crate::oauth::OAuthProvider::ClaudeOauth)
+                    .await?;
+            ResolvedCredential {
+                secret: access.access,
+                scheme: credential.scheme,
+                account_id: access.account_id,
+            }
+        }
+        CredentialScheme::CodexOauth => {
+            let access =
+                crate::oauth::resolve_oauth_access(app, crate::oauth::OAuthProvider::CodexOauth)
+                    .await?;
+            ResolvedCredential {
+                secret: access.access,
+                scheme: credential.scheme,
+                account_id: access.account_id,
+            }
+        }
+        _ => ResolvedCredential {
+            secret: crate::secrets::read_secret(app, credential.account)
+                .await?
+                .ok_or_else(|| "secret_not_found".to_string())?,
+            scheme: credential.scheme,
+            account_id: None,
+        },
+    };
+    Ok(Some(resolved))
+}
+
+fn is_sensitive_header(name: &str) -> bool {
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "authorization"
+            | "proxy-authorization"
+            | "x-api-key"
+            | "x-goog-api-key"
+            | "api-key"
+            | "chatgpt-account-id"
+    )
+}
+
 fn build_request(
     url: &str,
     headers: &HashMap<String, String>,
     body: &serde_json::Value,
+    credential: Option<&ResolvedCredential>,
 ) -> reqwest::RequestBuilder {
     let mut req = HTTP.post(url).json(body);
     for (k, v) in headers {
-        if k.eq_ignore_ascii_case("content-type") {
+        if k.eq_ignore_ascii_case("content-type") || is_sensitive_header(k) {
             continue;
         }
         req = req.header(k, v);
+    }
+    if let Some(credential) = credential {
+        req = match credential.scheme {
+            CredentialScheme::Bearer
+            | CredentialScheme::ClaudeOauth
+            | CredentialScheme::CodexOauth => req.bearer_auth(&credential.secret),
+            CredentialScheme::AnthropicApiKey => req.header("x-api-key", &credential.secret),
+            CredentialScheme::GeminiApiKey => req.header("x-goog-api-key", &credential.secret),
+            CredentialScheme::MimoApiKey => req.header("api-key", &credential.secret),
+        };
+        if let Some(account_id) = credential.account_id.as_deref() {
+            req = req.header("chatgpt-account-id", account_id);
+        }
     }
     req
 }
@@ -50,11 +165,14 @@ fn utf8_safe_prefix_len(buf: &[u8]) -> usize {
 /// Non-streaming: return the full response body on success, or "HTTP <code>: <body>" on failure.
 #[tauri::command]
 pub async fn llm_request(
+    app: tauri::AppHandle,
     url: String,
     headers: HashMap<String, String>,
     body: serde_json::Value,
+    credential: Option<CredentialRequest>,
 ) -> Result<String, String> {
-    let resp = build_request(&url, &headers, &body)
+    let credential = resolve_credential(app, credential).await?;
+    let resp = build_request(&url, &headers, &body, credential.as_ref())
         .send()
         .await
         .map_err(|e| e.to_string())?;
@@ -69,12 +187,15 @@ pub async fn llm_request(
 /// Streaming: forward raw response byte chunks to the frontend Channel; TS assembles SSE.
 #[tauri::command]
 pub async fn llm_stream(
+    app: tauri::AppHandle,
     url: String,
     headers: HashMap<String, String>,
     body: serde_json::Value,
+    credential: Option<CredentialRequest>,
     on_chunk: Channel<String>,
 ) -> Result<(), String> {
-    let resp = build_request(&url, &headers, &body)
+    let credential = resolve_credential(app, credential).await?;
+    let resp = build_request(&url, &headers, &body, credential.as_ref())
         .send()
         .await
         .map_err(|e| e.to_string())?;
@@ -110,7 +231,10 @@ pub async fn llm_stream(
 
 #[cfg(test)]
 mod tests {
-    use super::{build_request, utf8_safe_prefix_len};
+    use super::{
+        build_request, credential_account_allowed, utf8_safe_prefix_len, CredentialScheme,
+        ResolvedCredential,
+    };
     use reqwest::header::CONTENT_TYPE;
     use std::collections::HashMap;
 
@@ -124,6 +248,11 @@ mod tests {
             "https://example.test/responses",
             &headers,
             &serde_json::json!({ "stream": true }),
+            Some(&ResolvedCredential {
+                secret: "native-token".to_string(),
+                scheme: CredentialScheme::Bearer,
+                account_id: None,
+            }),
         )
         .build()
         .expect("request builds");
@@ -140,8 +269,24 @@ mod tests {
                 .headers()
                 .get("Authorization")
                 .expect("authorization header"),
-            "Bearer token",
+            "Bearer native-token",
         );
+    }
+
+    #[test]
+    fn credential_schemes_accept_only_their_fixed_accounts() {
+        assert!(credential_account_allowed(
+            "anthropic_api_key",
+            CredentialScheme::AnthropicApiKey
+        ));
+        assert!(!credential_account_allowed(
+            "openai_api_key",
+            CredentialScheme::AnthropicApiKey
+        ));
+        assert!(!credential_account_allowed(
+            "mimo_tts_api_key",
+            CredentialScheme::Bearer
+        ));
     }
 
     #[test]

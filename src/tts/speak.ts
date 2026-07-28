@@ -1,10 +1,11 @@
 import { loadConfig } from "../config";
+import { credentialExists } from "../keychain";
 import { buildTtsCacheKey, getCachedSpeech, setCachedSpeech } from "./cache";
 import {
   defaultEdgeVoiceForLanguage,
   EDGE_AUTO_VOICE,
-  getMimoTtsApiKey,
   loadTtsConfig,
+  MIMO_TTS_KEY_ACCOUNT,
   MissingTtsApiKeyError,
   resolveMimoVoice,
 } from "./config";
@@ -59,11 +60,11 @@ export async function speakText(
         pitch: cfg.edgePitch,
       });
   } else {
-    const apiKey = await getMimoTtsApiKey();
-    if (!apiKey) throw new MissingTtsApiKeyError();
+    if (!(await credentialExists(MIMO_TTS_KEY_ACCOUNT))) {
+      throw new MissingTtsApiKeyError();
+    }
     synth = () =>
       synthesizeMimo({
-        apiKey,
         baseUrl: cfg.baseUrl,
         model: cfg.model,
         voice: resolveMimoVoice(cfg.voice),

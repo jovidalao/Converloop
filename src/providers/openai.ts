@@ -5,6 +5,7 @@ import type {
   GenerateOptions,
   JsonSchemaSpec,
   ModelProvider,
+  NativeCredential,
   Usage,
 } from "./types";
 
@@ -12,7 +13,7 @@ import type {
 // HTTP uses Rust's llm_request / llm_stream (bypasses CORS + true streaming).
 export interface OpenAIConfig {
   baseUrl: string; // e.g. https://api.openai.com/v1
-  apiKey: string;
+  credential: NativeCredential;
   model: string;
   /** When the endpoint can't honor response_format:json_schema (many non-OpenAI vendors: DeepSeek/Qwen/Kimi/GLM/MiniMax),
    *  downgrade json_schema requests to json_object up front and put the schema in the prompt instead. */
@@ -116,11 +117,8 @@ export function extractOpenAIMessageContent(json: unknown): string {
   return msg?.content ?? "";
 }
 
-function authHeaders(cfg: OpenAIConfig): Record<string, string> {
-  return {
-    "Content-Type": "application/json",
-    Authorization: `Bearer ${cfg.apiKey}`,
-  };
+function authHeaders(): Record<string, string> {
+  return { "Content-Type": "application/json" };
 }
 
 function endpoint(cfg: OpenAIConfig): string {
@@ -185,8 +183,9 @@ export function createOpenAIProvider(cfg: OpenAIConfig): ModelProvider {
     async generate(opts) {
       const text = await invoke<string>("llm_request", {
         url,
-        headers: authHeaders(cfg),
+        headers: authHeaders(),
         body: buildBody(cfg, opts, false),
+        credential: cfg.credential,
       });
       const json = JSON.parse(text);
       const content = extractOpenAIMessageContent(json);
@@ -214,8 +213,9 @@ export function createOpenAIProvider(cfg: OpenAIConfig): ModelProvider {
       };
       await invoke("llm_stream", {
         url,
-        headers: authHeaders(cfg),
+        headers: authHeaders(),
         body: buildBody(cfg, opts, true),
+        credential: cfg.credential,
         onChunk: channel,
       });
       // Finalize: flush complete lines remaining in buffer (prevent missing the last chunk)

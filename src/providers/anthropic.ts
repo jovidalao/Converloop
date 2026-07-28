@@ -4,16 +4,17 @@ import type {
   FinishReason,
   GenerateOptions,
   ModelProvider,
+  NativeCredential,
   Usage,
 } from "./types";
 
 // Native Anthropic Messages API. Structured output uses tool_use + input_schema.
 export interface AnthropicConfig {
   baseUrl: string; // e.g. https://api.anthropic.com/v1
-  apiKey: string;
+  credential: NativeCredential;
   model: string;
   maxTokens?: number;
-  /** Subscription login (Claude Pro/Max) mode: apiKey is an sk-ant-oat… access token, uses Bearer + Claude Code identity headers. */
+  /** Subscription login (Claude Pro/Max) mode uses a native OAuth credential. */
   oauth?: boolean;
 }
 
@@ -149,10 +150,9 @@ export function anthropicMessagesUrl(cfg: AnthropicConfig): string {
 
 export function authHeaders(cfg: AnthropicConfig): Record<string, string> {
   if (cfg.oauth) {
-    // Subscription token: Bearer auth + Claude Code identity headers, no x-api-key sent.
+    // Rust injects the Bearer token; the WebView owns only protocol headers.
     return {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${cfg.apiKey}`,
       "anthropic-version": ANTHROPIC_API_VERSION,
       "anthropic-beta": "claude-code-20250219,oauth-2025-04-20",
       "User-Agent": CLAUDE_CODE_USER_AGENT,
@@ -160,7 +160,6 @@ export function authHeaders(cfg: AnthropicConfig): Record<string, string> {
   }
   return {
     "Content-Type": "application/json",
-    "x-api-key": cfg.apiKey,
     "anthropic-version": ANTHROPIC_API_VERSION,
   };
 }
@@ -293,6 +292,7 @@ export function createAnthropicProvider(cfg: AnthropicConfig): ModelProvider {
         url,
         headers: authHeaders(cfg),
         body: buildAnthropicRequestBody(cfg, opts, false),
+        credential: cfg.credential,
       });
       const json = JSON.parse(text) as { stop_reason?: string };
       const content = extractAnthropicContent(json);
@@ -321,6 +321,7 @@ export function createAnthropicProvider(cfg: AnthropicConfig): ModelProvider {
         url,
         headers: authHeaders(cfg),
         body: buildAnthropicRequestBody(cfg, opts, true),
+        credential: cfg.credential,
         onChunk: channel,
       });
       if (buffer.trim()) {

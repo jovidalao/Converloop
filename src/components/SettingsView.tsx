@@ -66,16 +66,11 @@ import {
   providerModels,
   saveConfig,
 } from "../config";
-import { deleteSecret, getSecret, setSecret } from "../keychain";
+import { credentialExists, deleteSecret, setSecret } from "../keychain";
 import { languageToBcp47 } from "../lib/language";
 import { loginAnthropic } from "../oauth/anthropic";
 import { loginOpenAICodex } from "../oauth/openai";
-import {
-  clearTokens,
-  getTokens,
-  type OAuthTokens,
-  setTokens,
-} from "../oauth/store";
+import { clearTokens, hasOAuthTokens } from "../oauth/store";
 import { applyProfilePreferenceInstruction } from "../orchestrator";
 import {
   type PreferenceScope,
@@ -364,14 +359,14 @@ function SttSettings({ targetLanguage }: { targetLanguage: string }) {
 
   useEffect(() => {
     let alive = true;
-    void Promise.all(
-      (["soniox", "openai"] satisfies CloudSttProvider[]).map(
-        async (provider) =>
-          [provider, !!(await getSecret(sttKeyAccount(provider)))] as const,
-      ),
-    ).then((items) => {
-      if (alive) setKeyStatus(Object.fromEntries(items));
-    });
+    if (expandedStt === "soniox" || expandedStt === "openai") {
+      const provider = expandedStt;
+      void credentialExists(sttKeyAccount(provider)).then((exists) => {
+        if (alive) {
+          setKeyStatus((previous) => ({ ...previous, [provider]: exists }));
+        }
+      });
+    }
     for (const engine of ["parakeet", "qwen3"] satisfies LocalSttEngine[]) {
       void localAsrModelStatus(engine).then((ready) => {
         if (alive) setLocalReady((prev) => ({ ...prev, [engine]: ready }));
@@ -380,7 +375,7 @@ function SttSettings({ targetLanguage }: { targetLanguage: string }) {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [expandedStt]);
 
   async function downloadLocal(engine: LocalSttEngine, fileCount: number) {
     setLocalProgress((prev) => ({
@@ -436,8 +431,10 @@ function SttSettings({ targetLanguage }: { targetLanguage: string }) {
     setStatus({ provider, text: t("settings.stt.keyCleared") });
   }
 
-  const sonioxHasKey = !!keyStatus.soniox;
-  const openAiHasKey = !!keyStatus.openai;
+  const sonioxKnown = keyStatus.soniox;
+  const openAiKnown = keyStatus.openai;
+  const sonioxHasKey = sonioxKnown === true;
+  const openAiHasKey = openAiKnown === true;
 
   return (
     <section className="space-y-8">
@@ -519,9 +516,11 @@ function SttSettings({ targetLanguage }: { targetLanguage: string }) {
           <ProviderCard
             title={t("settings.stt.sonioxTitle")}
             statusText={
-              sonioxHasKey
-                ? t("settings.llm.statusKeySaved")
-                : t("settings.llm.statusKeyUnset")
+              sonioxKnown === undefined
+                ? t("settings.llm.statusNotChecked")
+                : sonioxHasKey
+                  ? t("settings.llm.statusKeySaved")
+                  : t("settings.llm.statusKeyUnset")
             }
             configured={sonioxHasKey}
             active={cfg.sttProvider === "soniox"}
@@ -595,9 +594,11 @@ function SttSettings({ targetLanguage }: { targetLanguage: string }) {
           <ProviderCard
             title={t("settings.stt.openaiTitle")}
             statusText={
-              openAiHasKey
-                ? t("settings.llm.statusKeySaved")
-                : t("settings.llm.statusKeyUnset")
+              openAiKnown === undefined
+                ? t("settings.llm.statusNotChecked")
+                : openAiHasKey
+                  ? t("settings.llm.statusKeySaved")
+                  : t("settings.llm.statusKeyUnset")
             }
             configured={openAiHasKey}
             active={cfg.sttProvider === "openai"}
@@ -1897,10 +1898,10 @@ export function SettingsView({
   const [keyStatus, setKeyStatus] = useState<
     Partial<Record<ProviderType, boolean>>
   >({});
-  const [oauthTokens, setOauthTokens] = useState<
-    Partial<Record<ProviderType, OAuthTokens | null>>
+  const [oauthStatus, setOauthStatus] = useState<
+    Partial<Record<ProviderType, boolean>>
   >({});
-  const [hasTtsKey, setHasTtsKey] = useState(false);
+  const [hasTtsKey, setHasTtsKey] = useState<boolean | undefined>(undefined);
 
   // Single-open accordion: expand the current provider by default.
   const [expandedLlm, setExpandedLlm] = useState<ProviderType | null>(
@@ -1954,29 +1955,30 @@ export function SettingsView({
 
   useEffect(() => {
     let alive = true;
-    void (async () => {
-      const keys = await Promise.all(
-        PROVIDER_TYPES.filter((t) => !isOAuthProvider(t)).map(
-          async (t) => [t, !!(await getSecret(apiKeyAccount(t)))] as const,
-        ),
+    if (expandedLlm) {
+      const provider = expandedLlm;
+      const status = isOAuthProvider(provider)
+        ? hasOAuthTokens(oauthAccount(provider))
+        : credentialExists(apiKeyAccount(provider));
+      void status.then((exists) => {
+        if (!alive) return;
+        if (isOAuthProvider(provider)) {
+          setOauthStatus((previous) => ({ ...previous, [provider]: exists }));
+        } else {
+          setKeyStatus((previous) => ({ ...previous, [provider]: exists }));
+        }
+      });
+    }
+    if (expandedTts === "mimo") {
+      void credentialExists(MIMO_TTS_KEY_ACCOUNT).then(
+        (exists) => alive && setHasTtsKey(exists),
       );
-      const oauth = await Promise.all(
-        PROVIDER_TYPES.filter(isOAuthProvider).map(
-          async (t) => [t, await getTokens(oauthAccount(t))] as const,
-        ),
-      );
-      if (!alive) return;
-      setKeyStatus(Object.fromEntries(keys));
-      setOauthTokens(Object.fromEntries(oauth));
-    })();
-    void getSecret(MIMO_TTS_KEY_ACCOUNT).then(
-      (k) => alive && setHasTtsKey(!!k),
-    );
+    }
     void getTtsCacheCount().then((n) => alive && setTtsCacheCount(n));
     return () => {
       alive = false;
     };
-  }, []);
+  }, [expandedLlm, expandedTts]);
 
   function update<K extends keyof AppConfig>(k: K, v: AppConfig[K]) {
     const next = { ...cfg, [k]: v };
@@ -2069,7 +2071,7 @@ export function SettingsView({
     setLlmStatus({ type, text: t("settings.llm.keyCleared") });
   }
 
-  function loginForProvider(type: ProviderType): Promise<OAuthTokens> {
+  function loginForProvider(type: ProviderType): Promise<void> {
     if (type === "claude-oauth") return loginAnthropic();
     if (type === "codex-oauth") return loginOpenAICodex();
     throw new Error(t("settings.llm.noSubscription"));
@@ -2079,9 +2081,8 @@ export function SettingsView({
     setLoggingIn(type);
     setLlmStatus(null);
     try {
-      const tokens = await loginForProvider(type);
-      await setTokens(oauthAccount(type), tokens);
-      setOauthTokens((prev) => ({ ...prev, [type]: tokens }));
+      await loginForProvider(type);
+      setOauthStatus((prev) => ({ ...prev, [type]: true }));
       notifyCredentialsChanged();
       setLlmStatus({ type, text: t("settings.llm.loginSuccess") });
     } catch (e) {
@@ -2105,7 +2106,7 @@ export function SettingsView({
     )
       return;
     await clearTokens(oauthAccount(type));
-    setOauthTokens((prev) => ({ ...prev, [type]: null }));
+    setOauthStatus((prev) => ({ ...prev, [type]: false }));
     notifyCredentialsChanged();
     setLlmStatus({ type, text: t("settings.llm.loggedOut") });
   }
@@ -2206,13 +2207,11 @@ export function SettingsView({
           pitch: ttsCfg.edgePitch,
         });
       } else {
-        const apiKey = await getSecret(MIMO_TTS_KEY_ACCOUNT);
-        if (!apiKey) {
+        if (!(await credentialExists(MIMO_TTS_KEY_ACCOUNT))) {
           setTtsStatus({ provider, text: t("settings.tts.noMimoKey") });
           return;
         }
         audio = await synthesizeMimo({
-          apiKey,
           baseUrl: ttsCfg.baseUrl,
           model: ttsCfg.model,
           voice: resolveMimoVoice(ttsCfg.voice),
@@ -2263,22 +2262,26 @@ export function SettingsView({
     const preset = PROVIDER_PRESETS[type];
     const oauth = isOAuthProvider(type);
     const contextOverride = providerAllowsContextOverride(type);
-    const tokens = oauthTokens[type] ?? null;
-    const hasKey = !!keyStatus[type];
-    const configured = oauth ? !!tokens : hasKey;
+    const known = oauth ? oauthStatus[type] : keyStatus[type];
+    const signedIn = oauthStatus[type] === true;
+    const hasKey = keyStatus[type] === true;
+    const configured = known === true;
     const modelOptions = oauth ? preset.models : providerModels(type, entry);
     const selectedModel = modelOptions.find((m) => m.model === entry.model);
     const isCustom = !oauth && ((customModel[type] ?? false) || !selectedModel);
     const modelValue = isCustom
       ? CUSTOM_MODEL_VALUE
       : (selectedModel?.model ?? preset.model);
-    const statusText = oauth
-      ? tokens
-        ? t("settings.llm.statusSignedIn")
-        : t("settings.llm.statusSignedOut")
-      : hasKey
-        ? t("settings.llm.statusKeySaved")
-        : t("settings.llm.statusKeyUnset");
+    const statusText =
+      known === undefined
+        ? t("settings.llm.statusNotChecked")
+        : oauth
+          ? signedIn
+            ? t("settings.llm.statusSignedIn")
+            : t("settings.llm.statusSignedOut")
+          : hasKey
+            ? t("settings.llm.statusKeySaved")
+            : t("settings.llm.statusKeyUnset");
 
     return (
       <ProviderCard
@@ -2383,39 +2386,32 @@ export function SettingsView({
           <div className="space-y-3">
             <ProviderActionStrip
               title={t("settings.llm.subscriptionLogin", {
-                state: tokens
+                state: signedIn
                   ? t("settings.llm.stateSignedIn")
                   : t("settings.llm.stateSignedOut"),
               })}
-              description={
-                tokens
-                  ? t("settings.llm.tokenRefresh", {
-                      date: new Date(tokens.expires).toLocaleString(),
-                    })
-                  : undefined
-              }
             >
               <ProviderButtonGroup>
                 <Button
                   size="sm"
-                  variant={tokens ? "ghost" : "default"}
+                  variant={signedIn ? "ghost" : "default"}
                   className="h-7 rounded-sm px-2.5 text-ui-caption shadow-none"
                   onClick={() => void handleOauthLogin(type)}
                   disabled={loggingIn === type}
                 >
                   {loggingIn !== type &&
-                    (tokens ? (
+                    (signedIn ? (
                       <RotateCcwIcon className="size-3.5" />
                     ) : (
                       <ExternalLinkIcon className="size-3.5" />
                     ))}
                   {loggingIn === type
                     ? t("settings.llm.waitingBrowser")
-                    : tokens
+                    : signedIn
                       ? t("settings.llm.reLogin")
                       : t("settings.llm.loginWithBrowser")}
                 </Button>
-                {tokens && (
+                {signedIn && (
                   <Button
                     variant="ghost"
                     size="sm"
@@ -2723,11 +2719,13 @@ export function SettingsView({
                 <ProviderCard
                   title={t("settings.tts.mimoTitle")}
                   statusText={
-                    hasTtsKey
-                      ? t("settings.llm.statusKeySaved")
-                      : t("settings.llm.statusKeyUnset")
+                    hasTtsKey === undefined
+                      ? t("settings.llm.statusNotChecked")
+                      : hasTtsKey
+                        ? t("settings.llm.statusKeySaved")
+                        : t("settings.llm.statusKeyUnset")
                   }
-                  configured={hasTtsKey}
+                  configured={hasTtsKey === true}
                   active={ttsCfg.ttsProvider === "mimo"}
                   expanded={expandedTts === "mimo"}
                   onToggle={() =>

@@ -10,7 +10,7 @@ import {
 
 const cfg: GeminiConfig = {
   baseUrl: "https://generativelanguage.googleapis.com/v1beta",
-  apiKey: "test-key",
+  credential: { account: "gemini_api_key", scheme: "gemini_api_key" },
   model: "gemini-2.0-flash",
 };
 

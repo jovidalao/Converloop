@@ -1,6 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import { recordAiServiceFailure } from "../lib/ai-service-log";
-import { getSttApiKey, loadSttConfig, MissingSttApiKeyError } from "./config";
+import {
+  hasSttApiKey,
+  loadSttConfig,
+  MissingSttApiKeyError,
+  OPENAI_STT_KEY_ACCOUNT,
+} from "./config";
 
 // Batch transcription for OpenAI-compatible engines (record the whole utterance,
 // then upload). HTTP goes through Rust multipart to bypass webview CORS, like LLM
@@ -13,8 +18,7 @@ export async function transcribeAudio(
   const startedAt = Date.now();
   try {
     const config = loadSttConfig();
-    const apiKey = await getSttApiKey("openai");
-    if (!apiKey) throw new MissingSttApiKeyError();
+    if (!(await hasSttApiKey("openai"))) throw new MissingSttApiKeyError();
 
     const buffer = await blob.arrayBuffer();
     const bytes = new Uint8Array(buffer);
@@ -33,7 +37,7 @@ export async function transcribeAudio(
 
     const text = await invoke<string>("stt_transcribe", {
       baseUrl: config.baseUrl,
-      apiKey,
+      credentialAccount: OPENAI_STT_KEY_ACCOUNT,
       model: config.model,
       audioB64,
       mime,
