@@ -31,8 +31,10 @@
 <!--
 README SCREENSHOT 01 — HERO
 Replace the placeholder below with a 1600 × 1000 PNG or WebP.
-Show a populated ordinary conversation with all three product surfaces visible:
-conversation history, an inline correction, and the Coach panel.
+Show a populated ordinary conversation with the core product surfaces visible:
+conversation history, an inline correction, a lightweight composer hint, and the
+Reply ideas detail opened from that same composer control. Do not add a separate
+Coach entry to the top-right toolbar.
 Use realistic but non-sensitive learning content; avoid settings, onboarding, or an empty state.
 -->
 
@@ -83,19 +85,22 @@ Most AI tutors can answer the sentence in front of them. Converloop also remembe
 
 The conversation agent responds to what you meant while the tutor works in parallel. A mixed-language sentence becomes a useful “how do I say this?” moment instead of a broken red-and-green diff. Long chats keep rolling summaries, and `/btw` lets you ask an off-record side question without derailing the scene.
 
+While you compose, one lightweight reply hint offers a useful next move without taking over the conversation. **Reply ideas**, beside it in the composer, opens a right-side detail view that expands the same suggestion into a main approach, alternative directions, target-language examples, and reusable sentence patterns or phrases. Corrections remain attached to the learner message, while evidence, review, and observations stay in **Learning Data**; there is no separate Coach entry in the top-right toolbar.
+
 ### Evidence, not mysterious AI memory
 
 Converloop keeps structured mastery records and the evidence behind them in local SQLite. Its readable Markdown profile is deliberately learning-only: goals, practice preferences, current focus, strengths, avoided language moves, recent items, and expression gaps. It does not retain identity, work, location, relationships, interests, routines, or life events. The model can observe and propose; deterministic code owns counts, state changes, review selection, and persistence. Marking an item as known records an explicit learner override without inventing a successful attempt or rewriting its evidence.
 
 <!--
-README SCREENSHOT 02 — CORRECTION DETAIL
+README SCREENSHOT 02 — REPLY IDEAS IN CONTEXT
 Replace the placeholder below with a 1400 × 900 PNG or WebP.
-Crop around one learner turn and the corresponding Coach feedback. Make the error span,
-full correction, natural alternative, and explanation readable without opening the image.
+Crop around one learner turn, its inline correction, the composer hint, and the expanded
+Reply ideas detail. Keep the linked main approach, other directions, target-language
+examples, and useful sentence patterns or phrases readable without opening the image.
 -->
 
 <p align="center">
-  <img src="docs/readme-assets/conversation-coach-placeholder.svg" alt="Inline correction and Coach feedback screenshot placeholder" width="92%">
+  <img src="docs/readme-assets/conversation-coach-placeholder.svg" alt="Inline correction, composer hint, and expanded Reply ideas screenshot placeholder" width="92%">
 </p>
 
 ### Keep the conversation focused on learning
@@ -122,7 +127,7 @@ shows how a conversation becomes future practice.
 
 | | |
 |---|---|
-| **Talk and get corrected**<br>Streaming replies, inline corrections, natural rewrites, grammar notes, expression-gap teaching, and message-level conversation branching. | **Build durable learning memory**<br>Evidence timelines, due review, known-item scaffolding, editable learner profiles, stats, and confirmed natural-language data edits. |
+| **Talk and get corrected**<br>Streaming replies, a lightweight composer hint with expanded Reply ideas, inline corrections, natural rewrites, grammar notes, expression-gap teaching, and message-level conversation branching. | **Build durable learning memory**<br>Evidence timelines, due review, known-item scaffolding, editable learner profiles, stats, and confirmed natural-language data edits. |
 | **Practice with voice**<br>Speech input, read-aloud, local and cloud speech providers, plus one Conversation Replay area for listening and dictation. | **Train with a purpose**<br>One-tap grammar teaching conversations, scenario practice, weak-item quick drills, focused lessons, learning projects, custom Markdown drills, reports, and import/export packages. |
 | **Choose your own models**<br>OpenAI-compatible endpoints, Anthropic, Gemini, Claude and ChatGPT subscription sign-in paths, plus cloud or local speech options. | **Shape the tutor**<br>Enable or extend built-in capabilities, then create observers, conversation actions, and reply transformers with auditable runs and guarded memory writes. |
 
@@ -133,6 +138,8 @@ shows how a conversation becomes future practice.
 
 - Parallel streaming conversation and two-stage correction, so visible feedback does not wait for memory bookkeeping.
 - Structured feedback with the corrected sentence, a more natural alternative, error span, native-language explanation, severity, and stable mastery key.
+- One lightweight hint appears in the composer; its adjacent Reply ideas action opens related detail with a main approach, other directions, target-language examples, and reusable sentence patterns or phrases.
+- Corrections stay on the learner message, and evidence, review, and observations remain in Learning Data instead of a general-purpose Coach panel.
 - High-value learning actions stay visible; editing and extension actions move into a compact overflow menu.
 - Multi-conversation sidebar with pinning, date groups, automatic titles, rolling summaries, context hints, `/btw`, and message-level branching/editing.
 
