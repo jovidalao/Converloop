@@ -6,7 +6,7 @@
 //!
 //! Both models are batch-only: the frontend AudioWorklet captures the whole utterance
 //! as s16le PCM (base64 input), this module decodes to f32, resamples to 16k if
-//! needed, then runs one OfflineRecognizer pass.
+//! needed, trims silence with Silero VAD, then runs one OfflineRecognizer pass.
 //!
 //! Models are not bundled. They are downloaded on demand from HuggingFace into
 //! app_config_dir/models/<engine-dir>/, beside SQLite/profile data. Recognizers
@@ -15,7 +15,10 @@
 use base64::Engine;
 use futures_util::StreamExt;
 use serde::Serialize;
-use sherpa_onnx::{OfflineRecognizer, OfflineRecognizerConfig};
+use sherpa_onnx::{
+    OfflineRecognizer, OfflineRecognizerConfig, SileroVadModelConfig, VadModelConfig,
+    VoiceActivityDetector,
+};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use tauri::ipc::Channel;
@@ -54,6 +57,16 @@ const QWEN3: LocalModelSpec = LocalModelSpec {
         "tokenizer/vocab.json",
         "tokenizer/tokenizer_config.json",
     ],
+};
+
+/// Silero VAD v5, used only to cut leading/trailing silence off an utterance before
+/// recognition. Both engines cost roughly linearly in audio length, and push-to-talk
+/// recordings routinely carry a second of dead air at each end. About 2MB, so it
+/// downloads alongside whichever engine the learner picks.
+const SILERO_VAD: LocalModelSpec = LocalModelSpec {
+    dir: "models/silero-vad",
+    hf_base: "https://huggingface.co/csukuangfj/vad/resolve/main",
+    files: &["silero_vad_v5.onnx"],
 };
 
 fn spec_for(engine: &str) -> Result<&'static LocalModelSpec, String> {
@@ -97,7 +110,11 @@ pub struct DownloadProgress {
 
 /// Download model files one by one, sending progress to the frontend over a Channel.
 /// Writes are atomic (.part then rename). Existing files are skipped, which gives
-/// whole-file resume behavior on retry.
+/// whole-file resume behavior on retry — and lets an install that predates the VAD
+/// model pick it up from the same "redownload" button without refetching gigabytes.
+///
+/// The VAD model is fetched first because it is small: the first progress event
+/// arrives almost immediately instead of after the first 200MB shard.
 #[tauri::command]
 pub async fn local_asr_download_model(
     app: tauri::AppHandle,
@@ -105,11 +122,18 @@ pub async fn local_asr_download_model(
     on_progress: Channel<DownloadProgress>,
 ) -> Result<(), String> {
     let spec = spec_for(&engine)?;
-    let dir = model_dir(&app, spec)?;
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let plan: Vec<(&LocalModelSpec, &str)> = SILERO_VAD
+        .files
+        .iter()
+        .map(|f| (&SILERO_VAD, *f))
+        .chain(spec.files.iter().map(|f| (spec, *f)))
+        .collect();
+    let file_count = plan.len();
     let client = reqwest::Client::new();
 
-    for (idx, name) in spec.files.iter().enumerate() {
+    for (idx, (spec, name)) in plan.into_iter().enumerate() {
+        let dir = model_dir(&app, spec)?;
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let dest = dir.join(name);
         if dest.is_file() {
             continue;
@@ -146,7 +170,7 @@ pub async fn local_asr_download_model(
                 let _ = on_progress.send(DownloadProgress {
                     file: name.to_string(),
                     file_index: idx + 1,
-                    file_count: spec.files.len(),
+                    file_count,
                     received,
                     total,
                 });
@@ -159,7 +183,7 @@ pub async fn local_asr_download_model(
         let _ = on_progress.send(DownloadProgress {
             file: name.to_string(),
             file_index: idx + 1,
-            file_count: spec.files.len(),
+            file_count,
             received: total.max(received),
             total,
         });
@@ -220,6 +244,97 @@ fn resample_to_16k(samples: &[f32], from_rate: i32) -> Vec<f32> {
     out
 }
 
+/// Silero v5 expects 512-sample windows at 16k.
+const VAD_WINDOW: usize = 512;
+/// Segments are drained while feeding, so the detector only ever holds a few
+/// windows; this bound just has to exceed one `max_speech_duration`.
+const VAD_BUFFER_SECONDS: f32 = 30.0;
+/// Keep 150ms around the detected speech. VAD boundaries clip weak onsets and
+/// final consonants, which is exactly the detail the ASR models need.
+const VAD_PAD_SAMPLES: usize = TARGET_SAMPLE_RATE as usize * 15 / 100;
+/// Below 100ms of kept audio the detection is far likelier to be wrong than the
+/// recording is to be that short, so the trim is discarded.
+const VAD_MIN_KEPT_SAMPLES: usize = TARGET_SAMPLE_RATE as usize / 10;
+
+/// Lazy global detector. Loading the model costs more than running it on one
+/// short utterance, and the Mutex serializes reuse of its internal state.
+static VAD: OnceLock<Mutex<Option<VoiceActivityDetector>>> = OnceLock::new();
+
+fn vad_model_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    Ok(model_dir(app, &SILERO_VAD)?.join(SILERO_VAD.files[0]))
+}
+
+fn vad_config(model: String) -> VadModelConfig {
+    VadModelConfig {
+        silero_vad: SileroVadModelConfig {
+            model: Some(model),
+            threshold: 0.5,
+            min_silence_duration: 0.5,
+            // Below sherpa's 0.25 default: a one-word answer such as "Yes" is a
+            // legitimate learner turn and must not be detected away.
+            min_speech_duration: 0.1,
+            window_size: VAD_WINDOW as i32,
+            max_speech_duration: 20.0,
+        },
+        sample_rate: TARGET_SAMPLE_RATE,
+        num_threads: 1,
+        ..Default::default()
+    }
+}
+
+/// Outer bounds of the detected speech, padded and clamped to the recording.
+/// Interior pauses are deliberately kept: a learner hesitating mid-sentence is
+/// normal, and splicing those out would change what the model hears.
+/// `None` means "no usable speech found", i.e. transcribe the audio unchanged.
+fn speech_span(segments: &[(usize, usize)], total: usize, pad: usize) -> Option<(usize, usize)> {
+    let first = segments.iter().map(|(start, _)| *start).min()?;
+    let last = segments.iter().map(|(start, n)| start + n).max()?;
+    let start = first.saturating_sub(pad);
+    let end = (last + pad).min(total);
+    if end.saturating_sub(start) < VAD_MIN_KEPT_SAMPLES {
+        return None;
+    }
+    Some((start, end))
+}
+
+fn drain_segments(vad: &VoiceActivityDetector, out: &mut Vec<(usize, usize)>) {
+    while let Some(segment) = vad.front() {
+        out.push((segment.start().max(0) as usize, segment.n().max(0) as usize));
+        drop(segment);
+        vad.pop();
+    }
+}
+
+/// Trim silence around the utterance. Every failure path returns `None` so the
+/// caller falls back to the original audio: endpointing is an optimization here,
+/// never a gate on being able to transcribe.
+fn trim_to_speech(samples: &[f32], model: &Path) -> Option<Vec<f32>> {
+    let lock = VAD.get_or_init(|| Mutex::new(None));
+    let mut guard = lock.lock().ok()?;
+    if guard.is_none() {
+        *guard = VoiceActivityDetector::create(
+            &vad_config(model.to_string_lossy().into_owned()),
+            VAD_BUFFER_SECONDS,
+        );
+    }
+    let vad = guard.as_ref()?;
+    vad.clear();
+    vad.reset();
+
+    let mut segments: Vec<(usize, usize)> = Vec::new();
+    for window in samples.chunks(VAD_WINDOW) {
+        vad.accept_waveform(window);
+        // Draining as we go keeps the detector's buffer bounded regardless of
+        // how long the recording is.
+        drain_segments(vad, &mut segments);
+    }
+    vad.flush();
+    drain_segments(vad, &mut segments);
+
+    let (start, end) = speech_span(&segments, samples.len(), VAD_PAD_SAMPLES)?;
+    Some(samples[start..end].to_vec())
+}
+
 #[tauri::command]
 pub async fn stt_transcribe_local(
     app: tauri::AppHandle,
@@ -232,6 +347,8 @@ pub async fn stt_transcribe_local(
     if !files_present(&dir, spec) {
         return Err("本地模型尚未下载".to_string());
     }
+    // Absent on installs that predate the VAD model; recognition still works.
+    let vad_path = vad_model_path(&app)?;
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(pcm_s16le_b64)
         .map_err(|e| format!("invalid audio payload: {e}"))?;
@@ -244,6 +361,11 @@ pub async fn stt_transcribe_local(
             .map(|c| i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0)
             .collect();
         let samples = resample_to_16k(&samples, sample_rate);
+        let samples = if vad_path.is_file() {
+            trim_to_speech(&samples, &vad_path).unwrap_or(samples)
+        } else {
+            samples
+        };
 
         let lock = RECOGNIZER.get_or_init(|| Mutex::new(None));
         let mut guard = lock.lock().map_err(|_| "recognizer 锁中毒".to_string())?;
@@ -263,4 +385,123 @@ pub async fn stt_transcribe_local(
     })
     .await
     .map_err(|e| format!("本地转写任务失败: {e}"))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_speech_leaves_the_recording_alone() {
+        assert_eq!(speech_span(&[], 16_000, 0), None);
+    }
+
+    #[test]
+    fn silence_is_trimmed_from_both_ends() {
+        // 3s recording, speech from 1.0s to 2.0s, 0.1s of padding.
+        let span = speech_span(&[(16_000, 16_000)], 48_000, 1_600);
+        assert_eq!(span, Some((14_400, 33_600)));
+    }
+
+    #[test]
+    fn padding_never_runs_past_the_recording() {
+        let span = speech_span(&[(100, 15_800)], 16_000, 1_600);
+        assert_eq!(span, Some((0, 16_000)));
+    }
+
+    #[test]
+    fn interior_pauses_stay_inside_the_span() {
+        // Two segments with a gap: the span covers the gap rather than splicing.
+        let span = speech_span(&[(16_000, 8_000), (32_000, 8_000)], 64_000, 0);
+        assert_eq!(span, Some((16_000, 40_000)));
+    }
+
+    #[test]
+    fn segment_order_does_not_matter() {
+        let span = speech_span(&[(32_000, 8_000), (16_000, 8_000)], 64_000, 0);
+        assert_eq!(span, Some((16_000, 40_000)));
+    }
+
+    #[test]
+    fn a_span_too_short_to_be_real_is_discarded() {
+        // 30ms of "speech" is a detection artifact, not a learner turn.
+        assert_eq!(speech_span(&[(16_000, 480)], 48_000, 0), None);
+    }
+
+    /// End-to-end check against the real Silero model, which CI has no reason to
+    /// download. Run it by hand after touching the VAD parameters:
+    ///
+    /// ```text
+    /// CONVERLOOP_VAD_MODEL=/path/silero_vad_v5.onnx \
+    /// CONVERLOOP_VAD_SPEECH_WAV=/path/speech.wav \
+    ///   cargo test --lib trims_real_speech -- --ignored --nocapture
+    /// ```
+    #[test]
+    #[ignore = "needs the Silero model and a speech sample on disk"]
+    fn trims_real_speech() {
+        let model = std::env::var("CONVERLOOP_VAD_MODEL").expect("CONVERLOOP_VAD_MODEL");
+        let wav = std::env::var("CONVERLOOP_VAD_SPEECH_WAV").expect("CONVERLOOP_VAD_SPEECH_WAV");
+
+        let (speech, rate) = read_wav_mono_f32(Path::new(&wav));
+        let speech = resample_to_16k(&speech, rate);
+        // Frame the sample the way push-to-talk does: dead air at both ends.
+        let lead = TARGET_SAMPLE_RATE as usize * 3 / 2;
+        let mut recording = vec![0.0f32; lead];
+        recording.extend_from_slice(&speech);
+        recording.extend(std::iter::repeat(0.0).take(lead));
+
+        let trimmed = trim_to_speech(&recording, Path::new(&model)).expect("VAD found no speech");
+        let secs = |n: usize| n as f32 / TARGET_SAMPLE_RATE as f32;
+        println!(
+            "recording {:.2}s -> trimmed {:.2}s (speech {:.2}s)",
+            secs(recording.len()),
+            secs(trimmed.len()),
+            secs(speech.len()),
+        );
+
+        // The 3s of silence should be gone, and none of the speech with it.
+        assert!(trimmed.len() >= speech.len());
+        assert!(trimmed.len() < recording.len() - 2 * TARGET_SAMPLE_RATE as usize);
+    }
+
+    /// Minimal 16-bit PCM WAV reader for the test above.
+    fn read_wav_mono_f32(path: &Path) -> (Vec<f32>, i32) {
+        let bytes = std::fs::read(path).expect("read wav");
+        let u16_at = |i: usize| u16::from_le_bytes([bytes[i], bytes[i + 1]]);
+        let u32_at = |i: usize| u32::from_le_bytes(bytes[i..i + 4].try_into().unwrap());
+        assert_eq!(&bytes[0..4], b"RIFF");
+        assert_eq!(&bytes[8..12], b"WAVE");
+
+        let (mut rate, mut channels) = (0i32, 0usize);
+        let mut cursor = 12;
+        loop {
+            let id = &bytes[cursor..cursor + 4];
+            let size = u32_at(cursor + 4) as usize;
+            let body = cursor + 8;
+            match id {
+                b"fmt " => {
+                    assert_eq!(u16_at(body), 1, "expected uncompressed PCM");
+                    channels = u16_at(body + 2) as usize;
+                    rate = u32_at(body + 4) as i32;
+                    assert_eq!(u16_at(body + 14), 16, "expected 16-bit samples");
+                }
+                b"data" => {
+                    // Mix down to mono; the models are single-channel.
+                    let samples = bytes[body..body + size]
+                        .chunks_exact(2 * channels)
+                        .map(|frame| {
+                            frame
+                                .chunks_exact(2)
+                                .map(|s| i16::from_le_bytes([s[0], s[1]]) as f32 / 32768.0)
+                                .sum::<f32>()
+                                / channels as f32
+                        })
+                        .collect();
+                    return (samples, rate);
+                }
+                _ => {}
+            }
+            cursor = body + size + (size % 2);
+        }
+    }
 }
