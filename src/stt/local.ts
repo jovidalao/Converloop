@@ -5,6 +5,8 @@ import { recordAiServiceFailure } from "../lib/ai-service-log";
 // The model runs in Rust via sherpa-onnx; the frontend only:
 //  1. Captures the whole utterance as s16le PCM (same public/pcm-worklet.js as Soniox streaming).
 //  2. Sends the PCM to Rust once recording stops (no streaming).
+// Rust trims the silence around the utterance with Silero VAD before recognizing,
+// so pressing record early or releasing late no longer costs inference time.
 // The recording-session shape intentionally stays close to stt/record.ts batch
 // semantics, but stop() returns text directly because local inference happens there.
 
