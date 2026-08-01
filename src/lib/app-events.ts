@@ -1,17 +1,16 @@
-// Tiny in-process event bus between the data layer and panels that mirror it.
+// Tiny in-process event bus between the data layer and views that mirror it.
 // Observer annotations, write proposals, and input hints are committed to the DB
-// asynchronously (after the turn persists); instead of panels polling on a timer,
+// asynchronously (after the turn persists); instead of views polling on a timer,
 // the writers emit an event here and subscribers refetch once. Module-level (not
 // window events) so non-DOM code and tests can use it directly.
 
 interface AppEventPayloads {
   /** A turn_annotation or memory_proposal row was written/updated. */
-  "coach-data-changed": { turnId?: string };
+  "learning-data-changed": { turnId?: string };
   /** Input hints for a conversation were (re)generated and cached. */
   "input-hints-changed": { conversationId: string };
-  /** Request a turn to open a specific in-bubble panel (coach focus card → detail).
-   * The owning turn matches by `${turnId}:` prefix on the panelId. */
-  "panel-command": { panelId: string };
+  /** A detailed guide became visible; the next learner turn is model-assisted. */
+  "reply-ideas-shown": { conversationId: string; anchorHint: string };
 }
 
 export type AppEventName = keyof AppEventPayloads;

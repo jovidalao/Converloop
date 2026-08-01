@@ -28,7 +28,7 @@ export type LearningAgentKind = (typeof LEARNING_AGENT_KIND_VALUES)[number];
 export const LEARNING_AGENT_OUTPUT_MODE_VALUES = [
   "panel", // drop-below Markdown panel under the reply
   "replace", // replace the reply bubble in place (toggle)
-  "coach", // write a Coach-panel note for this turn
+  "coach", // legacy persisted value: write a Learning Data note for this turn
   "memory", // propose a learning-memory write for review
 ] as const;
 

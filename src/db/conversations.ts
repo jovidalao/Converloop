@@ -654,8 +654,9 @@ export async function deleteConversation(id: string): Promise<void> {
   await cleanupTurnArtifacts(ids);
   await db.delete(turn).where(eq(turn.conversationId, id));
   await db.delete(conversation).where(eq(conversation.id, id));
-  // Cached input hints for this conversation (app_state) are now stale garbage.
+  // Derived reply guidance for this conversation (app_state) is now stale garbage.
   await deleteAppState(`inputHints:${id}`);
+  await deleteAppState(`replyIdeas:${id}`);
   // Children of this conversation would point at a missing parent; drop the lineage pointer.
   await db
     .update(conversation)

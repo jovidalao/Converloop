@@ -1,5 +1,5 @@
 // Drill-scoped observer (# Observer section): runs in parallel after each learner answer in that
-// drill's sessions and posts a short note to the coach panel as a turn annotation. Memory writes are
+// drill's sessions and posts a short note to Learning Data as a turn annotation. Memory writes are
 // proposal-only (writeback: propose) and always require user confirmation — same guarantee as custom
 // observer agents; a drill document can never touch learning memory directly.
 
@@ -56,7 +56,7 @@ export async function runDrillObserver(
       role: "system",
       content: `You are the observer agent of a training mode ("${drill.def.name}") in a language-learning app.
 
-Your job is to inspect the learner's latest answer in this drill and produce a short visible note for the Coach Panel.
+Your job is to inspect the learner's latest answer in this drill and produce a short visible note for Learning Data.
 Follow the training mode's observer instructions exactly, but stay inside the output schema.
 
 Rules:

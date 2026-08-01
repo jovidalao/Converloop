@@ -13,7 +13,7 @@ export interface ExplainPointContext {
   evidence?: string;
 }
 
-// On-demand mini-lesson for ONE mastery point surfaced in the coach panel. The
+// On-demand mini-lesson for ONE mastery point surfaced in Learning Data. The
 // goal is generalization (举一反三): teach the rule, contrast it with the
 // learner's slip, and give fresh examples so they can transfer it — not just fix
 // the one sentence (that already lives inline in the chat bubble).

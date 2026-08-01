@@ -40,7 +40,9 @@ export async function createMemoryProposal(input: {
     operationsJson: JSON.stringify(operations),
     resultJson: null,
   });
-  emitAppEvent("coach-data-changed", { turnId: input.turnId ?? undefined });
+  emitAppEvent("learning-data-changed", {
+    turnId: input.turnId ?? undefined,
+  });
   return id;
 }
 
@@ -60,8 +62,27 @@ export async function listPendingMemoryProposals(
     .orderBy(desc(memoryProposal.createdAt));
 }
 
-// Conversation-scoped pending writes: join turn to gather all pending proposals for every turn in this conversation,
-// for the Coach Panel "entire conversation" view to aggregate and display.
+export async function listPendingMemoryProposalsForTargetLanguage(
+  targetLanguage: string,
+): Promise<MemoryProposal[]> {
+  const scope = await ensureLegacyConversationLanguageScope(targetLanguage);
+  const rows = await db
+    .select({ proposal: memoryProposal })
+    .from(memoryProposal)
+    .innerJoin(turn, eq(memoryProposal.turnId, turn.id))
+    .innerJoin(conversation, eq(turn.conversationId, conversation.id))
+    .where(
+      and(
+        eq(memoryProposal.status, "pending"),
+        eq(conversation.targetLanguage, scope),
+      ),
+    )
+    .orderBy(desc(memoryProposal.createdAt));
+  return rows.map((row) => row.proposal);
+}
+
+// Legacy conversation-scoped query kept for database/API compatibility. The
+// current Learning Data view consumes the target-language-scoped queue above.
 export async function listPendingMemoryProposalsForConversation(
   conversationId: string,
 ): Promise<MemoryProposal[]> {
@@ -127,6 +148,7 @@ export async function applyMemoryProposal(id: string): Promise<{
       resultJson: JSON.stringify(result),
     })
     .where(eq(memoryProposal.id, id));
+  emitAppEvent("learning-data-changed", { turnId: row.turnId });
   return result;
 }
 
@@ -135,4 +157,5 @@ export async function dismissMemoryProposal(id: string): Promise<void> {
     .update(memoryProposal)
     .set({ status: "dismissed", updatedAt: Date.now() })
     .where(eq(memoryProposal.id, id));
+  emitAppEvent("learning-data-changed", {});
 }

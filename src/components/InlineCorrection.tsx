@@ -95,7 +95,7 @@ export function buildDiffSegments(
 // Word-level diff between the original sentence and a whole corrected sentence.
 // Fallback for when the tutor returns a corrected sentence but no locatable issue
 // spans (empty issues, or spans that aren't verbatim substrings of the original):
-// the coach panel still shows this via analysis.corrected, so we mirror it here.
+// structured analysis still carries this via analysis.corrected, so mirror it here.
 // Standard LCS over whitespace-preserving tokens; deleted/inserted runs coalesce
 // into one change segment, with surrounding whitespace kept in "same" segments so
 // sentence spacing is preserved.
@@ -206,7 +206,7 @@ function DiffView({ segments }: { segments: DiffSegment[] }) {
 // A sentence in the user's bubble: shows an inline diff when there's a correction,
 // otherwise plain text. Prefers the precise issue-span diff; falls back to a
 // whole-sentence diff against analysis.corrected when no spans are locatable, so
-// the main page never silently drops a correction the coach panel does show.
+// the main page never silently drops a correction present in structured analysis.
 export function UserSentence({
   text,
   analysis,

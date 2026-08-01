@@ -27,13 +27,13 @@ export type ActivePanelId = string | null;
 // Custom transformers (user-created, kind="reply_transformer") render as per-turn buttons — under the AI
 // reply (stage="ai_reply") or under the learner's own message (stage="user_message"), selected via the `stage` arg.
 // Output by mode: panel = drop-below Markdown card; replace = swap the bubble (lifted to PartnerReply, ai_reply only);
-// coach/memory = persist a side artifact and show a brief ✓. See runtime/custom-agents.runCustomReplyTransformer.
+// coach/memory = persist a Learning Data artifact and show a brief ✓. See runtime/custom-agents.runCustomReplyTransformer.
 
 type Status = {
   loading: boolean;
   error: string | null;
   markdown: string | null; // cached output (panel/replace), reused on re-open without re-running
-  ack: boolean; // coach/memory: last run succeeded
+  ack: boolean; // persisted Learning Data note/proposal: last run succeeded
 };
 
 const EMPTY: Status = {

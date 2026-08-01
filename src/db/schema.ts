@@ -134,7 +134,9 @@ export const learningAgent = sqliteTable("learning_agent", {
   hook: text("hook"),
   enabled: integer("enabled").notNull().default(1),
   // kind="reply_transformer" rows: the lucide icon name for the reply button,
-  // whether it auto-runs on each new reply, and where its output goes.
+  // whether it auto-runs on each new reply, and where its output goes. Legacy
+  // output_mode="coach" now means a note reviewed in Learning Data; retaining the
+  // persisted value avoids rewriting installed agents and imported packages.
   icon: text("icon"),
   autoRun: integer("auto_run").notNull().default(0),
   outputMode: text("output_mode", {
@@ -165,7 +167,8 @@ export const learningAgent = sqliteTable("learning_agent", {
 export type LearningAgent = typeof learningAgent.$inferSelect;
 export type NewLearningAgent = typeof learningAgent.$inferInsert;
 
-// Per-turn visible output from custom observers. Does not write mastery; only attaches observation results to a turn for display in the Coach Panel.
+// Per-turn visible output from custom observers. Does not write mastery; notes
+// are reviewed in Learning Data.
 export const turnAnnotation = sqliteTable("turn_annotation", {
   id: text("id").primaryKey(),
   turnId: text("turn_id").notNull(),

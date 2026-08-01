@@ -73,8 +73,8 @@ const AppConfigSchema = z.object({
   autoBilingual: z.boolean(),
   /** Show text labels next to chat action buttons (bilingual / custom transformers). Off = icon only. */
   actionLabels: z.boolean(),
-  /** Auto-generate reply coaching hints after each turn (one extra model call per turn).
-   *  Off = hints are only generated on demand via the coach panel's regenerate button. */
+  /** Automatically show a reply hint after each turn. Hints are usually generated with the reply.
+   *  Off = no reply hint is generated or shown automatically. */
   inputHintsAuto: z.boolean(),
   /** Daily practice goal: target countable sentences/day, shown as the progress ring on the new-chat start page. */
   dailyGoal: z.number().int().positive(),

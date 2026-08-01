@@ -2,35 +2,154 @@ import { generateConversationTopics } from "../agents/conversation-topics";
 import {
   cleanInputHintForDisplay,
   generateInputHints,
+  type InputHintsContext,
 } from "../agents/input-hints";
 import { generateQuickfireTopics } from "../agents/quickfire-topics";
-import { getProvider, loadConfig } from "../config";
+import {
+  type AppConfig,
+  getProvider,
+  loadConfig,
+  type ProviderSelection,
+} from "../config";
 import { getAppState, setAppState } from "../db/app-state";
-import { getConversationModelOverride } from "../db/conversations";
+import {
+  type ConversationMeta,
+  getConversationModelOverride,
+} from "../db/conversations";
 import { getReviewDueList, getWeakList } from "../db/mastery";
+import type { Turn } from "../db/schema";
 import { formatTurns, getTurnsAfterId } from "../db/turns";
+import { staticT } from "../i18n";
 import { emitAppEvent } from "../lib/app-events";
 import { profileSliceForConversation, readProfile } from "../profile/profile";
 import { extractSectionBlock } from "../profile/sanity";
 import {
   type CachedInputHints,
   INPUT_HINTS_CACHE_PREFIX,
+  INPUT_HINTS_CACHE_VERSION,
+  inputHintContextFingerprint,
+  inputHintGenerationContextFingerprint,
   loadConversationForCurrentLanguage,
   MissingApiKeyError,
   tailTurnsByChars,
 } from "./shared";
 
+const inputHintFlights = new Map<string, Promise<string[]>>();
+
+interface PreparedInputHintGeneration {
+  throughTurnId: string | null;
+  sourceFingerprint: string;
+  generationContextFingerprint: string;
+  modelSelection: ProviderSelection;
+  promptContext: InputHintsContext;
+}
+
+async function prepareInputHintSource(conversationId: string): Promise<{
+  throughTurnId: string | null;
+  sourceFingerprint: string;
+}> {
+  const { config } = await loadConversationForCurrentLanguage(conversationId);
+  const turns = await getTurnsAfterId(conversationId, null);
+  return inputHintSourceFingerprint(turns, config);
+}
+
+function inputHintSourceFingerprint(
+  turns: Turn[],
+  config: AppConfig,
+): { throughTurnId: string | null; sourceFingerprint: string } {
+  const throughTurnId = turns[turns.length - 1]?.id ?? null;
+  return {
+    throughTurnId,
+    sourceFingerprint: inputHintContextFingerprint({
+      throughTurnId,
+      latestReply: turns[turns.length - 1]?.reply ?? "",
+      targetLanguage: config.targetLanguage,
+      nativeLanguage: config.nativeLanguage,
+      level: config.level,
+    }),
+  };
+}
+
+function effectiveInputHintModelSelection(
+  conversation: ConversationMeta | null,
+  config: AppConfig,
+): ProviderSelection {
+  return (
+    getConversationModelOverride(conversation) ?? {
+      providerType: config.providerType,
+      model: config.providers[config.providerType].model,
+    }
+  );
+}
+
+async function prepareInputHintGeneration(
+  conversationId: string,
+): Promise<PreparedInputHintGeneration> {
+  const { conversation, config } =
+    await loadConversationForCurrentLanguage(conversationId);
+  const [turns, profileMd, dueReview, weakList] = await Promise.all([
+    getTurnsAfterId(conversationId, null),
+    readProfile(config),
+    getReviewDueList(5, config.targetLanguage),
+    getWeakList(8, config.targetLanguage),
+  ]);
+  const { throughTurnId, sourceFingerprint } = inputHintSourceFingerprint(
+    turns,
+    config,
+  );
+  const recentHistory = formatTurns(tailTurnsByChars(turns, 4000));
+  const dueKeys = new Set(dueReview.map((item) => item.key));
+  const reviewLabels = [
+    ...dueReview,
+    ...weakList.filter((item) => !dueKeys.has(item.key)),
+  ]
+    .slice(0, 8)
+    .map((item) => item.label.trim())
+    .filter(Boolean);
+  const promptContext: InputHintsContext = {
+    targetLanguage: config.targetLanguage,
+    nativeLanguage: config.nativeLanguage,
+    level: config.level,
+    recentHistory,
+    profileSlice: profileSliceForConversation(profileMd).trim(),
+    pastMistakes: reviewLabels.map((label) => `- ${label}`).join("\n"),
+  };
+  const modelSelection = effectiveInputHintModelSelection(conversation, config);
+  const generationContextFingerprint = inputHintGenerationContextFingerprint({
+    sourceFingerprint,
+    targetLanguage: promptContext.targetLanguage,
+    nativeLanguage: promptContext.nativeLanguage,
+    level: promptContext.level,
+    recentHistory: promptContext.recentHistory,
+    profileSlice: promptContext.profileSlice ?? "",
+    pastMistakes: promptContext.pastMistakes ?? "",
+    modelSelection,
+  });
+  return {
+    throughTurnId,
+    sourceFingerprint,
+    generationContextFingerprint,
+    modelSelection,
+    promptContext,
+  };
+}
+
 // Load cached hints for a conversation, but only if they were generated for the current
 // last-turn watermark. Returns [] on miss/stale/corrupt so callers can regenerate.
-export async function loadCachedInputHints(
-  conversationId: string,
+export function decodeInputHintCache(
+  raw: string | null,
   throughTurnId: string | null,
-): Promise<string[]> {
-  const raw = await getAppState(INPUT_HINTS_CACHE_PREFIX + conversationId);
+  contextFingerprint: string,
+): string[] {
   if (!raw) return [];
   try {
     const parsed = JSON.parse(raw) as CachedInputHints;
-    if (parsed.throughTurnId === throughTurnId && Array.isArray(parsed.hints)) {
+    if (
+      parsed.version === INPUT_HINTS_CACHE_VERSION &&
+      parsed.throughTurnId === throughTurnId &&
+      parsed.contextFingerprint === contextFingerprint &&
+      Array.isArray(parsed.hints)
+    ) {
       return parsed.hints
         .filter((hint): hint is string => typeof hint === "string")
         .map(cleanInputHintForDisplay)
@@ -40,6 +159,18 @@ export async function loadCachedInputHints(
     // Corrupt cache entry — treat as a miss.
   }
   return [];
+}
+
+export async function loadCachedInputHints(
+  conversationId: string,
+  throughTurnId: string | null,
+  contextFingerprint: string,
+): Promise<string[]> {
+  return decodeInputHintCache(
+    await getAppState(INPUT_HINTS_CACHE_PREFIX + conversationId),
+    throughTurnId,
+    contextFingerprint,
+  );
 }
 
 // Generate short coaching hints for the next user reply based on recent conversation history,
@@ -53,58 +184,68 @@ export async function generateInputHintsForConversation(
   opts: { reuseCached?: boolean; throwOnError?: boolean } = {},
 ): Promise<string[]> {
   try {
-    const { conversation, config } =
-      await loadConversationForCurrentLanguage(conversationId);
-    const provider = await getProvider(
-      getConversationModelOverride(conversation),
-    );
-    if (!provider) throw new MissingApiKeyError();
-    const turns = await getTurnsAfterId(conversationId, null);
+    const { throughTurnId, sourceFingerprint } =
+      await prepareInputHintSource(conversationId);
     if (opts.reuseCached) {
-      const throughTurnId = turns[turns.length - 1]?.id ?? null;
-      const cached = await loadCachedInputHints(conversationId, throughTurnId);
-      if (cached.length > 0) return cached;
+      const cached = await loadCachedInputHints(
+        conversationId,
+        throughTurnId,
+        sourceFingerprint,
+      );
+      if (cached.length > 0) {
+        // The app-state read yields. Recheck only the cheap source snapshot so
+        // a language, level, turn, or same-turn reply change during that wait
+        // cannot return a now-stale cache entry. This intentionally does not
+        // load profile or mastery data on the cache-hit path.
+        const currentSource = await prepareInputHintSource(conversationId);
+        if (currentSource.sourceFingerprint === sourceFingerprint)
+          return cached;
+      }
     }
-    const [profileMd, dueReview, weakList] = await Promise.all([
-      readProfile(config),
-      getReviewDueList(5, config.targetLanguage),
-      getWeakList(8, config.targetLanguage),
-    ]);
-    const recent = tailTurnsByChars(turns, 4000);
-    const recentHistory = formatTurns(recent);
-    // Re-practice candidates for the hint: spaced-repetition picks first (retention
-    // has decayed per dueReviewScore — the same forgetting model the conversation
-    // agent's DUE-FOR-REVIEW list uses), then recent weak items to fill. Recently
-    // missed items are still fresh in memory; the fading ones are where a quiet
-    // re-exposure pays. Listening/drill keys are excluded by both queries.
-    const dueKeys = new Set(dueReview.map((item) => item.key));
-    const rePractice = [
-      ...dueReview,
-      ...weakList.filter((w) => !dueKeys.has(w.key)),
-    ].slice(0, 8);
-    const pastMistakes = rePractice
-      .map((w) => {
-        const note = w.notes?.trim();
-        return `- ${w.label}${note ? ` (${note})` : ""}`;
-      })
-      .join("\n");
-    const hints = await generateInputHints(provider, {
-      targetLanguage: config.targetLanguage,
-      nativeLanguage: config.nativeLanguage,
-      level: config.level,
-      recentHistory,
-      profileSlice: profileSliceForConversation(profileMd),
-      pastMistakes,
-    });
-    if (hints.length > 0) {
-      const throughTurnId = turns[turns.length - 1]?.id ?? null;
+
+    // A cache miss is the boundary where the heavier prompt context becomes
+    // necessary. Re-read it as one authoritative snapshot: the lightweight
+    // cache lookup above may itself have yielded while the conversation,
+    // profile, review queue, or model selection changed.
+    const request = await prepareInputHintGeneration(conversationId);
+    const flightKey = `${conversationId}:${request.generationContextFingerprint}`;
+    const existing = inputHintFlights.get(flightKey);
+    if (existing) return await existing;
+
+    const generation = (async () => {
+      const provider = await getProvider(request.modelSelection);
+      if (!provider) throw new MissingApiKeyError();
+      const hints = await generateInputHints(provider, request.promptContext);
+      if (hints.length === 0) return [];
+
+      const current = await prepareInputHintGeneration(conversationId);
+      if (
+        current.generationContextFingerprint !==
+        request.generationContextFingerprint
+      ) {
+        throw new Error(staticT("replyIdeas.contextChanged"));
+      }
       await setAppState(
         INPUT_HINTS_CACHE_PREFIX + conversationId,
-        JSON.stringify({ throughTurnId, hints } satisfies CachedInputHints),
+        JSON.stringify({
+          version: INPUT_HINTS_CACHE_VERSION,
+          generationId: crypto.randomUUID(),
+          throughTurnId: request.throughTurnId,
+          contextFingerprint: request.sourceFingerprint,
+          hints,
+        } satisfies CachedInputHints),
       );
       emitAppEvent("input-hints-changed", { conversationId });
+      return hints;
+    })();
+    inputHintFlights.set(flightKey, generation);
+    try {
+      return await generation;
+    } finally {
+      if (inputHintFlights.get(flightKey) === generation) {
+        inputHintFlights.delete(flightKey);
+      }
     }
-    return hints;
   } catch (error) {
     if (opts.throwOnError) throw error;
     return [];

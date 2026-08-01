@@ -1,5 +1,80 @@
 import { describe, expect, it } from "vitest";
-import { decodeTopicCache, profileLearningEntries } from "./topics-and-hints";
+import { inputHintGenerationContextFingerprint } from "./shared";
+import {
+  decodeInputHintCache,
+  decodeTopicCache,
+  profileLearningEntries,
+} from "./topics-and-hints";
+
+describe("input hint cache", () => {
+  it("requires the current reply fingerprint as well as the turn watermark", () => {
+    const raw = JSON.stringify({
+      version: 2,
+      generationId: "generation-1",
+      throughTurnId: "turn-1",
+      contextFingerprint: "v2:reply-a",
+      hints: ["回应问题 → The hardest part was ___."],
+    });
+
+    expect(decodeInputHintCache(raw, "turn-1", "v2:reply-a")).toEqual([
+      "回应问题 → The hardest part was ___.",
+    ]);
+    expect(decodeInputHintCache(raw, "turn-1", "v2:reply-b")).toEqual([]);
+    expect(decodeInputHintCache(raw, "turn-2", "v2:reply-a")).toEqual([]);
+  });
+
+  it("drops legacy and malformed cache entries", () => {
+    expect(
+      decodeInputHintCache(
+        JSON.stringify({ throughTurnId: "turn-1", hints: ["legacy"] }),
+        "turn-1",
+        "v2:reply-a",
+      ),
+    ).toEqual([]);
+    expect(decodeInputHintCache("not json", "turn-1", "v2:reply-a")).toEqual(
+      [],
+    );
+  });
+
+  it("fingerprints every transformed standalone prompt input and model selection", () => {
+    const base = {
+      sourceFingerprint: "v2:source",
+      targetLanguage: "English",
+      nativeLanguage: "Chinese",
+      level: "B1",
+      recentHistory: "User: hello\nPartner: hi",
+      profileSlice: "## Learning goals\n- Speak naturally",
+      pastMistakes: "- past tense",
+      modelSelection: { providerType: "openai", model: "gpt-test" },
+    };
+    const fingerprint = inputHintGenerationContextFingerprint(base);
+
+    expect(
+      inputHintGenerationContextFingerprint({
+        ...base,
+        recentHistory: `${base.recentHistory}!`,
+      }),
+    ).not.toBe(fingerprint);
+    expect(
+      inputHintGenerationContextFingerprint({
+        ...base,
+        profileSlice: `${base.profileSlice}\n- Keep replies short`,
+      }),
+    ).not.toBe(fingerprint);
+    expect(
+      inputHintGenerationContextFingerprint({
+        ...base,
+        pastMistakes: "- articles",
+      }),
+    ).not.toBe(fingerprint);
+    expect(
+      inputHintGenerationContextFingerprint({
+        ...base,
+        modelSelection: { providerType: "openai", model: "gpt-other" },
+      }),
+    ).not.toBe(fingerprint);
+  });
+});
 
 describe("learning-only topic recommendation helpers", () => {
   it("extracts only explicit entries from the requested profile section", () => {

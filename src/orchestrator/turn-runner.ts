@@ -89,6 +89,8 @@ import {
   drillLangExtras,
   estimateNonHistoryTokens,
   INPUT_HINTS_CACHE_PREFIX,
+  INPUT_HINTS_CACHE_VERSION,
+  inputHintContextFingerprint,
   loadConversationForCurrentLanguage,
   loadTurnContextData,
   MissingApiKeyError,
@@ -523,10 +525,13 @@ export async function runTurn(
       ? getListeningFocusWords(6, config.targetLanguage)
       : Promise.resolve<string[] | undefined>(undefined);
   // In-band input hint: the reply agent appends a private [[HINT]] trailer that becomes
-  // the input-box hint (full context, no extra call). Drills opt in via hints: on (all
-  // built-ins keep it off); also gated by the user's auto-hints setting.
+  // the input-box hint (full context, no extra call). Drills opt in via hints: on;
+  // focused mastery lessons never receive answer scaffolds. Also gated by the
+  // user's auto-hints setting.
   const wantsInlineHint =
-    (drill ? drill.def.hints === "on" : true) && config.inputHintsAuto;
+    !agentModifiers.masteryLesson &&
+    (drill ? drill.def.hints === "on" : true) &&
+    config.inputHintsAuto;
   const tutorMemoryContext = Promise.all([
     weakListPromise,
     keyHintsPromise,
@@ -837,7 +842,16 @@ export async function runTurn(
       await setAppState(
         INPUT_HINTS_CACHE_PREFIX + conversationId,
         JSON.stringify({
+          version: INPUT_HINTS_CACHE_VERSION,
+          generationId: crypto.randomUUID(),
           throughTurnId: id,
+          contextFingerprint: inputHintContextFingerprint({
+            throughTurnId: id,
+            latestReply: reply,
+            targetLanguage: config.targetLanguage,
+            nativeLanguage: config.nativeLanguage,
+            level: config.level,
+          }),
           hints: [inlineHint],
         } satisfies CachedInputHints),
       );

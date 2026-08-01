@@ -1,4 +1,5 @@
 import {
+  ArrowRightIcon,
   CheckIcon,
   EarIcon,
   GaugeIcon,
@@ -464,12 +465,12 @@ function SettingsPopover({
 export function DictationReviewView({
   conversations,
   onOpenProviderSettings,
-  embedded = false,
+  onOpenListening,
 }: {
   conversations: ConversationMeta[];
   onOpenProviderSettings?: (kind: ProviderKind) => void;
-  /** Conversation replay supplies the shared mode switch and title. */
-  embedded?: boolean;
+  /** Cross-navigate to the listening replay view (sibling replay mode). */
+  onOpenListening?: () => void;
 }) {
   const { t } = useTranslation();
   const languageConfig = loadConfig();
@@ -1098,12 +1099,10 @@ export function DictationReviewView({
           <ProviderStatus onOpen={onOpenProviderSettings} kinds={["tts"]} />
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex min-w-0 items-center gap-4">
-              {!embedded && (
-                <h2 className="m-0 flex shrink-0 items-center gap-2.5 text-ui-title font-semibold">
-                  <Repeat2Icon className="size-6 shrink-0 text-primary" />
-                  {t("dictationReview.title")}
-                </h2>
-              )}
+              <h2 className="m-0 flex shrink-0 items-center gap-2.5 text-ui-title font-semibold">
+                <Repeat2Icon className="size-6 shrink-0 text-primary" />
+                {t("dictationReview.title")}
+              </h2>
               <div className="inline-flex shrink-0 rounded-md bg-muted p-0.5 text-ui-caption">
                 {(["audio", "meaning"] as const).map((m) => {
                   const ModeIcon = m === "audio" ? EarIcon : LanguagesIcon;
@@ -1139,6 +1138,17 @@ export function DictationReviewView({
               )}
             </div>
             <div className="ml-auto flex items-center gap-2">
+              {onOpenListening && (
+                <button
+                  type="button"
+                  onClick={onOpenListening}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-ui-caption font-medium text-ui-muted transition-colors hover:bg-accent hover:text-foreground"
+                  title={t("dictationReview.goListeningTooltip")}
+                >
+                  {t("dictationReview.goListening")}
+                  <ArrowRightIcon className="size-3.5" />
+                </button>
+              )}
               <ConversationPickerPopover
                 conversations={scopedConversations}
                 selectedIds={selectedIds}

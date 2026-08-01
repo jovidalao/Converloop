@@ -85,7 +85,7 @@ export async function explainReply(
   );
 }
 
-// On-demand mini-lesson for ONE mastery point shown in the coach panel (recurring
+// On-demand mini-lesson for ONE mastery point shown in Learning Data (recurring
 // error, latest fix, or a review target). Teaches the rule + fresh examples so the
 // learner can generalize; transient, not persisted, regenerated on demand.
 export interface MasteryPointExplainArgs {

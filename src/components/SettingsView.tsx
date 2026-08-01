@@ -716,7 +716,7 @@ function SttSettings({ targetLanguage }: { targetLanguage: string }) {
             <Field label={t("settings.stt.parakeetModelLabel")}>
               <div className="flex flex-wrap items-center gap-2">
                 <Button
-                  onClick={() => void downloadLocal("parakeet", 4)}
+                  onClick={() => void downloadLocal("parakeet", 5)}
                   disabled={!!localProgress.parakeet}
                 >
                   <DownloadIcon className="size-4" />
@@ -791,7 +791,7 @@ function SttSettings({ targetLanguage }: { targetLanguage: string }) {
             <Field label={t("settings.stt.qwen3ModelLabel")}>
               <div className="flex flex-wrap items-center gap-2">
                 <Button
-                  onClick={() => void downloadLocal("qwen3", 6)}
+                  onClick={() => void downloadLocal("qwen3", 7)}
                   disabled={!!localProgress.qwen3}
                 >
                   <DownloadIcon className="size-4" />

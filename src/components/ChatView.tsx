@@ -1,7 +1,7 @@
 import {
   ArrowUpIcon,
   ChevronDownIcon,
-  RefreshCwIcon,
+  LightbulbIcon,
   RotateCcwIcon,
   SquareIcon,
   XIcon,
@@ -70,6 +70,7 @@ import {
 import { onAppEvent } from "../lib/app-events";
 import { editMessagePosition } from "../lib/conversation-edit";
 import { type DisplayError, describeError } from "../lib/error-display";
+import { languageToBcp47 } from "../lib/language";
 import {
   buildMasteryLessonOpening,
   type MasteryLessonTarget,
@@ -78,6 +79,7 @@ import { estimatePromptTokens } from "../lib/tokens";
 import {
   generateAndSetConversationTitle,
   generateInputHintsForConversation,
+  inputHintContextFingerprint,
   loadCachedConversationTopics,
   loadCachedDrillTopics,
   loadCachedInputHints,
@@ -184,8 +186,10 @@ interface ChatViewProps {
   ) => Promise<void>;
   /** Materialize a lesson draft into a real learning-agent conversation before the AI kickoff. */
   onCreateLearningAgentDraft?: (id: string, agentId: string) => Promise<void>;
-  /** Reports all turns to the coach panel; re-reported when analysis arrives (read-only, doesn't affect this component's logic). */
-  onTurnsChange?: (turns: ChatTurn[]) => void;
+  /** Whether the contextual reply-ideas side panel is currently visible. */
+  replyIdeasOpen?: boolean;
+  /** Opens/closes reply details anchored to the exact compact hint in the composer. */
+  onReplyIdeasOpenChange?: (open: boolean, anchorHint?: string) => void;
   /** Called when a conversation action creates a branch; App switches to the new conversation. */
   onNavigateConversation?: (id: string, initialInput?: string) => void;
   /** Opens the slash-command settings page (the "Customize commands…" footer in the slash menu). */
@@ -200,6 +204,25 @@ const SETTINGS_DEFAULT_MODEL_VALUE = "__settings_default_model__";
 
 const INPUT_TEXTAREA_MIN_HEIGHT = 56;
 const INPUT_TEXTAREA_MAX_HEIGHT = 104;
+
+const ASSISTANCE_STRENGTH: Record<EvidenceAssistance, number> = {
+  none: 0,
+  intent: 1,
+  keyword: 2,
+  replay: 2,
+  sentence_starter: 3,
+  model: 4,
+  copy: 5,
+};
+
+function strongerDraftAssistance(
+  current: EvidenceAssistance,
+  next: EvidenceAssistance,
+): EvidenceAssistance {
+  return ASSISTANCE_STRENGTH[next] > ASSISTANCE_STRENGTH[current]
+    ? next
+    : current;
+}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
@@ -229,7 +252,8 @@ export function ChatView({
   onCreateTopicDraft,
   onCreateMasteryLessonDraft,
   onCreateLearningAgentDraft,
-  onTurnsChange,
+  replyIdeasOpen = false,
+  onReplyIdeasOpenChange,
   onNavigateConversation,
   onOpenCommandSettings,
   onOpenProviderSettings,
@@ -316,9 +340,12 @@ export function ChatView({
   const [retry, setRetry] = useState<{ run: () => void } | null>(null);
   // A single most-relevant hint (no carousel rotation); rendered from inputHints[0].
   const [inputHints, setInputHints] = useState<string[] | null>(null);
-  // Manual "try another" from the hint overlay; ref guards double-clicks.
-  const [hintRegenerating, setHintRegenerating] = useState(false);
-  const hintRegeneratingRef = useRef(false);
+  // On-record sends and reply regeneration invalidate the current hint before
+  // the turn watermark necessarily changes. Keep a synchronous ref beside the
+  // render state so an already-resolving cache read cannot flash the old hint
+  // back into the composer during that gap. /btw deliberately does not block.
+  const [replyGuidanceBlocked, setReplyGuidanceBlocked] = useState(false);
+  const replyGuidanceBlockedRef = useRef(false);
   const messagesRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const streamingFrameRef = useRef<number | null>(null);
@@ -360,15 +387,15 @@ export function ChatView({
   const chatShortcutActionsRef = useRef<{
     latestTurnId?: string;
     latestReplyText: string;
-    canRefreshHints: boolean;
-    refreshHints: () => void;
+    canToggleReplyIdeas: boolean;
+    toggleReplyIdeas: () => void;
     canRegenerateLatest: boolean;
     regenerateLatest: () => void;
     jumpToLatest: () => void;
   }>({
     latestReplyText: "",
-    canRefreshHints: false,
-    refreshHints: () => {},
+    canToggleReplyIdeas: false,
+    toggleReplyIdeas: () => {},
     canRegenerateLatest: false,
     regenerateLatest: () => {},
     jumpToLatest: () => {},
@@ -554,20 +581,58 @@ export function ChatView({
   // Lesson start screen is up (learning conversation not yet kicked off): the composer is a no-op gate — the only way
   // in is the Start button, so disable input and let the AI open the lesson as designed.
   const lessonGateActive = learningMode && turns.length === 0;
-  // Coaching hints are rendered as an animated overlay (not the native placeholder, which can't
-  // transition between hints). Active only in practice mode, when hints exist and the input is empty.
-  const hintsActive =
-    !compact &&
+  // Reply guidance must never reveal the expected answer in a focused lesson or
+  // retrieval-style drill. Custom drills opt in explicitly with `hints: on`.
+  const replyGuidanceAllowed =
     !learningMode &&
+    !masteryLessonActive &&
     !isSayDrill &&
     !isReviewDrill &&
+    (!drillDef || drillDef.hints === "on");
+  // Compact hints are rendered as an animated overlay (not the native
+  // placeholder, which cannot transition). Details open from the attached button.
+  const hintsActive =
+    !compact &&
+    !replyGuidanceBlocked &&
+    replyGuidanceAllowed &&
     !!inputHints &&
     inputHints.length > 0 &&
     input.length === 0;
-  const inputHintWatermark = useMemo(
-    () => [...turns].reverse().find((tn) => !tn.excludeFromContext)?.id ?? null,
+  const inputHintTurn = useMemo(
+    () => [...turns].reverse().find((turn) => !turn.excludeFromContext) ?? null,
     [turns],
   );
+  const inputHintWatermark = inputHintTurn?.id ?? null;
+  const inputHintFingerprint = inputHintContextFingerprint({
+    throughTurnId: inputHintWatermark,
+    latestReply: inputHintTurn?.partnerText ?? "",
+    targetLanguage: config.targetLanguage,
+    nativeLanguage: config.nativeLanguage,
+    level: config.level,
+  });
+  const replyIdeasSourceKey = `${inputHintWatermark ?? ""}\u0000${inputHints?.[0]?.trim() ?? ""}`;
+  const visibleHint = useMemo(
+    () => splitHintParts(inputHints?.[0] ?? ""),
+    [inputHints],
+  );
+  const targetLanguageTag = languageToBcp47(config.targetLanguage) || undefined;
+  const nativeLanguageTag = languageToBcp47(config.nativeLanguage) || undefined;
+  const replyIdeasSourceRef = useRef<string | null>(null);
+
+  // A detail panel must never survive into a newer turn while still describing
+  // the previous hint. Typing in the current composer does not change the
+  // watermark, so learners can keep the panel open while drafting.
+  useEffect(() => {
+    const previous = replyIdeasSourceRef.current;
+    replyIdeasSourceRef.current = replyIdeasSourceKey;
+    if (
+      previous !== null &&
+      previous !== replyIdeasSourceKey &&
+      replyIdeasOpen
+    ) {
+      onReplyIdeasOpenChange?.(false);
+    }
+  }, [onReplyIdeasOpenChange, replyIdeasOpen, replyIdeasSourceKey]);
 
   // Status bar below the input: current model + context usage (rough estimate, see lib/tokens).
   const contextLimit = getContextLimitForSelection(
@@ -649,22 +714,45 @@ export function ChatView({
   // When the input is empty, an animated coaching hint is overlaid on top — let it wrap to
   // multiple lines too, growing the box to fit the (clipped at three lines) hint so it isn't
   // cut off to a single line. The overlay has no bottom padding, so add the textarea's pb-2 (8px).
-  // biome-ignore lint/correctness/useExhaustiveDependencies: input/hint changes are the intentional triggers; the effect measures inputRef/hintOverlayRef after they change, not the values directly
+  // biome-ignore lint/correctness/useExhaustiveDependencies: input/hint changes recreate the measurement; ResizeObserver covers width changes from the reply-ideas panel transition and manual resizing
   useEffect(() => {
     const el = inputRef.current;
     if (!el) return;
-    el.style.height = "auto";
-    let contentHeight = el.scrollHeight;
-    const overlay = hintOverlayRef.current;
-    if (overlay)
-      contentHeight = Math.max(contentHeight, overlay.scrollHeight + 8);
-    const nextHeight = Math.min(
-      Math.max(contentHeight, INPUT_TEXTAREA_MIN_HEIGHT),
-      INPUT_TEXTAREA_MAX_HEIGHT,
-    );
-    el.style.height = `${nextHeight}px`;
-    el.style.overflowY =
-      contentHeight > INPUT_TEXTAREA_MAX_HEIGHT ? "auto" : "hidden";
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      el.style.height = "auto";
+      let contentHeight = el.scrollHeight;
+      const overlay = hintOverlayRef.current;
+      if (overlay)
+        contentHeight = Math.max(contentHeight, overlay.scrollHeight + 8);
+      const nextHeight = Math.min(
+        Math.max(contentHeight, INPUT_TEXTAREA_MIN_HEIGHT),
+        INPUT_TEXTAREA_MAX_HEIGHT,
+      );
+      el.style.height = `${nextHeight}px`;
+      el.style.overflowY =
+        contentHeight > INPUT_TEXTAREA_MAX_HEIGHT ? "auto" : "hidden";
+    };
+    const scheduleMeasure = () => {
+      if (!frame) frame = requestAnimationFrame(measure);
+    };
+    measure();
+
+    const container = el.parentElement;
+    if (!container || typeof ResizeObserver === "undefined") return;
+    let lastWidth = container.getBoundingClientRect().width;
+    const observer = new ResizeObserver((entries) => {
+      const nextWidth = entries[0]?.contentRect.width ?? container.clientWidth;
+      if (Math.abs(nextWidth - lastWidth) < 0.5) return;
+      lastWidth = nextWidth;
+      scheduleMeasure();
+    });
+    observer.observe(container);
+    return () => {
+      observer.disconnect();
+      if (frame) cancelAnimationFrame(frame);
+    };
   }, [input, hintsActive, inputHints]);
 
   function syncStickToBottom() {
@@ -785,12 +873,26 @@ export function ChatView({
         }
         // Restore input hints for the reopened conversation. The watermark is the last
         // on-record turn (off-record /btw turns are excluded from hint generation).
-        const lastTurnId =
-          [...loaded].reverse().find((tn) => !tn.excludeFromContext)?.id ??
+        const lastHintTurn =
+          [...loaded].reverse().find((turn) => !turn.excludeFromContext) ??
           null;
-        if (lastTurnId) {
+        const lastTurnId = lastHintTurn?.id ?? null;
+        const storedGuidanceAllowed =
+          !mods.masteryLesson && (!mods.drill || mods.drill.def.hints === "on");
+        if (lastTurnId && storedGuidanceAllowed) {
           const capturedGen = turnGenRef.current;
-          const cached = await loadCachedInputHints(conversationId, lastTurnId);
+          const currentConfig = loadConfig();
+          const cached = await loadCachedInputHints(
+            conversationId,
+            lastTurnId,
+            inputHintContextFingerprint({
+              throughTurnId: lastTurnId,
+              latestReply: lastHintTurn?.partnerText ?? "",
+              targetLanguage: currentConfig.targetLanguage,
+              nativeLanguage: currentConfig.nativeLanguage,
+              level: currentConfig.level,
+            }),
+          );
           if (cancelled || turnGenRef.current !== capturedGen) return;
           if (cached.length > 0) setInputHints(cached);
           else if (loadConfig().inputHintsAuto)
@@ -813,16 +915,21 @@ export function ChatView({
   }, [conversationId, learningMode]);
 
   useEffect(() => {
-    if (learningMode || isSayDrill || isReviewDrill || !inputHintWatermark) {
+    if (replyGuidanceBlocked || !replyGuidanceAllowed || !inputHintWatermark) {
+      setInputHints(null);
       return;
     }
     let cancelled = false;
     const load = () =>
-      void loadCachedInputHints(conversationId, inputHintWatermark).then(
-        (hints) => {
-          if (!cancelled) setInputHints(hints.length > 0 ? hints : null);
-        },
-      );
+      void loadCachedInputHints(
+        conversationId,
+        inputHintWatermark,
+        inputHintFingerprint,
+      ).then((hints) => {
+        if (!cancelled && !replyGuidanceBlockedRef.current) {
+          setInputHints(hints.length > 0 ? hints : null);
+        }
+      });
     load();
     const off = onAppEvent("input-hints-changed", (p) => {
       if (p.conversationId === conversationId) load();
@@ -833,11 +940,28 @@ export function ChatView({
     };
   }, [
     conversationId,
+    inputHintFingerprint,
     inputHintWatermark,
-    isReviewDrill,
-    isSayDrill,
-    learningMode,
+    replyGuidanceBlocked,
+    replyGuidanceAllowed,
   ]);
+
+  useEffect(
+    () =>
+      onAppEvent("reply-ideas-shown", (payload) => {
+        if (
+          payload.conversationId !== conversationId ||
+          payload.anchorHint !== inputHints?.[0]
+        ) {
+          return;
+        }
+        draftAssistanceRef.current = strongerDraftAssistance(
+          draftAssistanceRef.current,
+          "model",
+        );
+      }),
+    [conversationId, inputHints],
+  );
 
   // Drill start page (setup: topic): when the draft opens, reuse the cached recommendations verbatim —
   // no model call, no record reads. Only a cold cache (first ever) or the Regenerate button generates a
@@ -962,11 +1086,6 @@ export function ChatView({
     };
   }, [newChatDraftActive, newChatReloadTick, t]);
 
-  // All turns are reported to the coach panel. Turns are patched (new object) when analysis arrives, so re-reporting is automatic.
-  useEffect(() => {
-    onTurnsChange?.(turns);
-  }, [turns, onTurnsChange]);
-
   // biome-ignore lint/correctness/useExhaustiveDependencies: turns/streaming/layoutTick are intentional scroll triggers; the effect reads refs only
   useEffect(() => {
     // New content arrived while the user is reading further up — surface the
@@ -987,20 +1106,15 @@ export function ChatView({
     requestAnimationFrame(() => inputRef.current?.focus());
   }
 
-  function refreshInputHintsAfterReply(turnGen: number) {
-    if (
-      learningMode ||
-      isSayDrill ||
-      isReviewDrill ||
-      !loadConfig().inputHintsAuto
-    ) {
+  function refreshInputHintsAfterReply(turnGen: number, reuseCached = true) {
+    if (!replyGuidanceAllowed || !loadConfig().inputHintsAuto) {
       return;
     }
     // reuseCached: the reply usually carried an in-band [[HINT]] trailer that runTurn
     // already cached — this then costs no model call. Only a missing trailer falls
     // back to the standalone generator.
     void generateInputHintsForConversation(conversationId, {
-      reuseCached: true,
+      reuseCached,
     }).then((hints) => {
       if (turnGenRef.current === turnGen && hints.length > 0) {
         setInputHints(hints);
@@ -1008,29 +1122,11 @@ export function ChatView({
     });
   }
 
-  // "Try another" on the hint overlay: re-run generation for the current turn.
-  // On failure/empty the old hint stays — worse than a new one, better than blank.
-  function regenerateInputHints() {
-    if (hintRegeneratingRef.current) return;
-    hintRegeneratingRef.current = true;
-    setHintRegenerating(true);
-    const turnGen = turnGenRef.current;
-    void generateInputHintsForConversation(conversationId, {
-      throwOnError: true,
-    })
-      .then((hints) => {
-        if (turnGenRef.current === turnGen && hints.length > 0) {
-          setInputHints(hints);
-        }
-      })
-      .catch((error) => {
-        if (turnGenRef.current === turnGen) showUnknownError(error);
-      })
-      .finally(() => {
-        hintRegeneratingRef.current = false;
-        setHintRegenerating(false);
-        requestAnimationFrame(() => inputRef.current?.focus());
-      });
+  function toggleReplyIdeas() {
+    if (replyGuidanceBlockedRef.current) return;
+    const anchorHint = inputHints?.[0]?.trim();
+    if (!anchorHint) return;
+    onReplyIdeasOpenChange?.(!replyIdeasOpen, anchorHint);
   }
 
   const retryCorrection = useCallback(
@@ -1645,15 +1741,21 @@ export function ChatView({
     liveTurnIdsRef.current.add(turnId);
     stickToBottomRef.current = true;
     if (!isRetry) setInput("");
-    if (!isRetry) {
+    if (!isRetry && !offRecord) {
       draftAssistanceRef.current = "none";
       inputModalityRef.current = "writing";
     }
     setError(null);
     setRetry(null);
     replyCommittedRef.current = false;
-    // Reset hints for the new turn; hints generation fires after the reply arrives.
-    setInputHints(null);
+    // An off-record /btw turn does not change the on-record conversation
+    // watermark, so its compact hint and open detail remain valid.
+    if (!offRecord) {
+      replyGuidanceBlockedRef.current = true;
+      setReplyGuidanceBlocked(true);
+      setInputHints(null);
+      onReplyIdeasOpenChange?.(false);
+    }
     setTurns((prev) => [
       ...(opts?.replacingId
         ? prev.filter((t) => t.id !== opts.replacingId)
@@ -1872,6 +1974,10 @@ export function ChatView({
         setReplyBusy(false);
         setStoppable(false);
         abortControllerRef.current = null;
+        if (!offRecord) {
+          replyGuidanceBlockedRef.current = false;
+          setReplyGuidanceBlocked(false);
+        }
       } else {
         autoSpeakCancelled = true;
         finishReplyAutoSpeak();
@@ -1974,6 +2080,12 @@ export function ChatView({
   async function regenerate(turnId: string) {
     if (replyBusy) return;
     stopSpeech();
+    // The reply text is about to change without changing its turn id. Remove
+    // guidance immediately so the old hint/detail cannot describe the stream.
+    replyGuidanceBlockedRef.current = true;
+    setReplyGuidanceBlocked(true);
+    setInputHints(null);
+    onReplyIdeasOpenChange?.(false);
     const turnGen = ++turnGenRef.current;
     const originalTurn = turns.find((turn) => turn.id === turnId);
     const original = originalTurn?.partnerText ?? "";
@@ -2000,17 +2112,25 @@ export function ChatView({
       });
       await touchConversation(conversationId);
       onActivity?.();
+      // The turn id is unchanged, but the partner reply — and therefore the
+      // useful next move — changed. Bypass the old watermark cache.
+      refreshInputHintsAfterReply(turnGen, false);
     } catch (e) {
       if (turnGenRef.current === turnGen)
         patchTurn(turnId, {
           partnerText: original,
         });
       showUnknownError(e);
+      // The original reply was restored, so its cached compact hint is valid
+      // again even though we hid it while regeneration was in flight.
+      refreshInputHintsAfterReply(turnGen, true);
       setRetry({ run: () => void regenerate(turnId) });
     } finally {
       if (turnGenRef.current === turnGen) {
         setReplyBusy(false);
         setRegeneratingId(null);
+        replyGuidanceBlockedRef.current = false;
+        setReplyGuidanceBlocked(false);
       }
     }
   }
@@ -2093,6 +2213,10 @@ export function ChatView({
       if (turnGenRef.current !== turnGen) return; // a new turn started while generating
       const opener = hints[0] ? splitHintParts(hints[0]).opener : "";
       if (opener) {
+        draftAssistanceRef.current = strongerDraftAssistance(
+          draftAssistanceRef.current,
+          "sentence_starter",
+        );
         setInput(opener);
         requestAnimationFrame(() => {
           const el = inputRef.current;
@@ -2196,8 +2320,12 @@ export function ChatView({
   chatShortcutActionsRef.current = {
     latestTurnId: lastReplyTurnId,
     latestReplyText: lastReplyTurn?.partnerText ?? "",
-    canRefreshHints: hintsActive && !hintRegeneratingRef.current,
-    refreshHints: regenerateInputHints,
+    canToggleReplyIdeas:
+      !compact &&
+      !replyGuidanceBlocked &&
+      replyGuidanceAllowed &&
+      !!inputHints?.[0]?.trim(),
+    toggleReplyIdeas,
     canRegenerateLatest: canRegenerateLatestReply,
     regenerateLatest: () => {
       if (lastReplyTurn) void regenerate(lastReplyTurn.id);
@@ -2208,7 +2336,7 @@ export function ChatView({
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if (e.defaultPrevented) return;
-      const wantsRefreshHints = matchesActionShortcut(e, "refresh-hints");
+      const wantsReplyIdeas = matchesActionShortcut(e, "toggle-reply-ideas");
       const wantsCopy = matchesActionShortcut(e, "copy-latest-reply");
       const wantsExplanation = matchesActionShortcut(
         e,
@@ -2229,7 +2357,7 @@ export function ChatView({
       );
       const wantsJumpToLatest = matchesActionShortcut(e, "jump-to-latest");
       if (
-        !wantsRefreshHints &&
+        !wantsReplyIdeas &&
         !wantsCopy &&
         !wantsExplanation &&
         !wantsReadingGuide &&
@@ -2245,9 +2373,11 @@ export function ChatView({
         !!e.target.closest("[data-modal-overlay]");
       if (inModal) return;
       const shortcutActions = chatShortcutActionsRef.current;
-      if (wantsRefreshHints) {
+      if (wantsReplyIdeas) {
         e.preventDefault();
-        if (shortcutActions.canRefreshHints) shortcutActions.refreshHints();
+        if (shortcutActions.canToggleReplyIdeas) {
+          shortcutActions.toggleReplyIdeas();
+        }
         return;
       }
       if (wantsJumpToLatest) {
@@ -2694,14 +2824,20 @@ export function ChatView({
               <div className="relative">
                 <textarea
                   ref={inputRef}
+                  aria-describedby={
+                    hintsActive ? "composer-reply-hint" : undefined
+                  }
                   value={input}
                   onChange={(e) => {
                     if (
                       input.length === 0 &&
                       e.target.value.length > 0 &&
-                      inputHints?.[0]
+                      hintsActive
                     ) {
-                      draftAssistanceRef.current = "sentence_starter";
+                      draftAssistanceRef.current = strongerDraftAssistance(
+                        draftAssistanceRef.current,
+                        "sentence_starter",
+                      );
                     }
                     inputModalityRef.current = "writing";
                     setInput(e.target.value);
@@ -2718,16 +2854,18 @@ export function ChatView({
                       enterNextDictation();
                       return;
                     }
-                    // ⌘⇧V / ⌘⇧H etc. fire while the input is focused (modifier chords don't
-                    // collide with typing). ⌘⇧H regenerates the reply hint — same as the refresh
-                    // button on the overlay; only acts when a hint is actually shown.
+                    // Modifier chords still work while the composer is focused.
+                    // The reply-ideas shortcut opens/closes the same detail panel
+                    // as the button attached to the current compact hint.
                     if (
-                      matchesActionShortcut(e.nativeEvent, "refresh-hints") &&
+                      matchesActionShortcut(
+                        e.nativeEvent,
+                        "toggle-reply-ideas",
+                      ) &&
                       !e.nativeEvent.isComposing
                     ) {
                       e.preventDefault();
-                      if (hintsActive && !hintRegeneratingRef.current)
-                        regenerateInputHints();
+                      if (inputHints?.[0]?.trim()) toggleReplyIdeas();
                       return;
                     }
                     // Intercept navigation keys when the menu is open (not during IME composition); don't let them bubble to send.
@@ -2823,31 +2961,40 @@ export function ChatView({
                     className="pointer-events-none absolute inset-0 overflow-hidden px-4 pt-3 text-ui-chat"
                   >
                     <span
+                      id="composer-reply-hint"
                       key={inputHints?.[0]}
-                      className="animate-hint-in line-clamp-3 pr-7 text-muted-foreground"
+                      className="animate-hint-in line-clamp-3 pr-28 text-muted-foreground"
                     >
-                      {inputHints?.[0]}
+                      {visibleHint.cue && (
+                        <>
+                          <span lang={nativeLanguageTag} dir="auto">
+                            {visibleHint.cue}
+                          </span>
+                          <span aria-hidden> → </span>
+                        </>
+                      )}
+                      <span lang={targetLanguageTag} dir="auto">
+                        {visibleHint.opener}
+                      </span>
                     </span>
                     <button
                       type="button"
-                      onClick={regenerateInputHints}
-                      disabled={hintRegenerating}
+                      onClick={toggleReplyIdeas}
                       title={actionShortcutTitle(
-                        t("coach.hints.regenerate"),
-                        "refresh-hints",
+                        t("replyIdeas.open"),
+                        "toggle-reply-ideas",
                       )}
-                      aria-label={t("coach.hints.regenerate")}
+                      aria-label={t("replyIdeas.open")}
+                      aria-expanded={replyIdeasOpen}
+                      aria-controls="reply-ideas-panel-content"
                       aria-keyshortcuts={actionAriaKeyshortcuts(
-                        "refresh-hints",
+                        "toggle-reply-ideas",
                       )}
-                      className="pointer-events-auto absolute top-2.5 right-2 rounded p-1 text-ui-muted transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
+                      data-active={replyIdeasOpen}
+                      className="pointer-events-auto absolute top-2 right-2 inline-flex items-center gap-1 rounded-lg border border-border/60 bg-background/85 px-2 py-1 text-ui-caption font-medium text-foreground shadow-xs backdrop-blur-sm transition-[background-color,border-color,transform] hover:bg-accent active:scale-[0.97] data-[active=true]:border-primary/30 data-[active=true]:bg-primary/10 data-[active=true]:text-primary"
                     >
-                      <RefreshCwIcon
-                        size={13}
-                        className={
-                          hintRegenerating ? "animate-spin" : undefined
-                        }
-                      />
+                      <LightbulbIcon size={12} />
+                      <span>{t("replyIdeas.open")}</span>
                     </button>
                   </div>
                 )}
@@ -2993,7 +3140,15 @@ export function ChatView({
                     (isSayDrill && dictationAwaitingEnter)
                   }
                   onPartial={(live) => {
-                    if (live) inputModalityRef.current = "speaking";
+                    if (live) {
+                      inputModalityRef.current = "speaking";
+                      if (hintsActive) {
+                        draftAssistanceRef.current = strongerDraftAssistance(
+                          draftAssistanceRef.current,
+                          "sentence_starter",
+                        );
+                      }
+                    }
                     setInput((cur) => {
                       if (sttBaseRef.current === null) {
                         sttBaseRef.current = cur.trim()
@@ -3004,7 +3159,15 @@ export function ChatView({
                     });
                   }}
                   onTranscript={(text) => {
-                    if (text) inputModalityRef.current = "speaking";
+                    if (text) {
+                      inputModalityRef.current = "speaking";
+                      if (hintsActive) {
+                        draftAssistanceRef.current = strongerDraftAssistance(
+                          draftAssistanceRef.current,
+                          "sentence_starter",
+                        );
+                      }
+                    }
                     setInput((cur) => {
                       const base = sttBaseRef.current;
                       sttBaseRef.current = null;

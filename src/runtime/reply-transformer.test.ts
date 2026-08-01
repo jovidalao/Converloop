@@ -78,16 +78,26 @@ describe("custom reply transformer runner routes by output mode", () => {
     expect(r.markdown).toBe("easy version");
   });
 
-  it("coach writes a turn annotation and returns no Markdown", async () => {
-    h.gen.impl = () => "a coach note";
-    const r = await replyTransformerFromAgent(agent("coach")).run(input);
+  it("legacy coach mode writes a Learning Data annotation and returns no Markdown", async () => {
+    let captured: GenerateOptions | null = null;
+    h.gen.impl = (opts) => {
+      captured = opts as GenerateOptions;
+      return "a learning note";
+    };
+    const transformer = replyTransformerFromAgent(agent("coach"));
+    const r = await transformer.run(input);
     expect(r.markdown).toBeUndefined();
+    expect(transformer.card.writes).toBe(
+      "Writes a Learning Data note on this turn",
+    );
+    const opts = captured as unknown as GenerateOptions;
+    expect(String(opts.messages[0]?.content)).not.toContain("Coach");
     expect(h.createTurnAnnotation).toHaveBeenCalledTimes(1);
     expect(h.createTurnAnnotation.mock.calls[0][0]).toMatchObject({
       turnId: "t1",
       agentId: "custom:a1",
       title: "Simplify",
-      bodyMd: "a coach note",
+      bodyMd: "a learning note",
     });
     expect(h.createMemoryProposal).not.toHaveBeenCalled();
   });
