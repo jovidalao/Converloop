@@ -47,7 +47,7 @@ describe("buildDiffSegments", () => {
 
 describe("buildWholeSentenceDiff", () => {
   // The main-page fallback when the tutor returns a corrected sentence but no
-  // locatable issue spans — mirrors what the coach panel shows via corrected.
+  // locatable issue spans — mirrors the structured analysis corrected sentence.
   it("diffs a single replaced word", () => {
     const segments = buildWholeSentenceDiff("I has a cat", "I have a cat");
     expect(segments).toContainEqual({

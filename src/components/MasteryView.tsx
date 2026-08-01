@@ -33,7 +33,19 @@ import {
   type EvidenceContext,
   evidenceContextFromPayload,
 } from "../db/mastery-logic";
-import type { MasteryEvent, MasteryItem } from "../db/schema";
+import { normalizeMasteryLanguageScope } from "../db/mastery-scope";
+import {
+  applyMemoryProposal,
+  dismissMemoryProposal,
+  listPendingMemoryProposalsForTargetLanguage,
+  memoryProposalOperations,
+} from "../db/memory-proposals";
+import type { MasteryEvent, MasteryItem, MemoryProposal } from "../db/schema";
+import {
+  type LearningDataAnnotation,
+  listRecentLearningDataAnnotations,
+} from "../db/turn-annotations";
+import { onAppEvent } from "../lib/app-events";
 import { findSimilarMasteryItems } from "../lib/mastery-similarity";
 import {
   applyLearningDataEditPreview,
@@ -63,6 +75,8 @@ const STATUS_CLASS: Record<string, string> = {
   known: "bg-success/10 text-success",
 };
 
+const ANNOTATION_PAGE_SIZE = 50;
+
 function ratio(item: MasteryItem): string {
   if (item.seenCount === 0) return "0/0";
   return `${item.errorCount}/${item.seenCount}`;
@@ -70,6 +84,13 @@ function ratio(item: MasteryItem): string {
 
 function dateLabel(ms: number, locale: Locale): string {
   return new Intl.DateTimeFormat(locale).format(new Date(ms));
+}
+
+function dateTimeLabel(ms: number, locale: Locale): string {
+  return new Intl.DateTimeFormat(locale, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(new Date(ms));
 }
 
 function matches(item: MasteryItem, query: string): boolean {
@@ -139,7 +160,7 @@ function operationLabel(
     changes: changes.join("; ") || t("mastery.operation.noFieldChanges"),
   });
 }
-// Tones for the evidence timeline, mirroring the coach panel's signal colors.
+// Tones for the evidence timeline's event kinds.
 const EVENT_KIND_TONE: Record<string, string> = {
   error: "bg-destructive/10 text-destructive",
   correct: "bg-success/10 text-success",
@@ -232,7 +253,7 @@ function MasteryHistory({ item }: { item: MasteryItem }) {
               }`}
             >
               {t(
-                `coach.signal.${ev.kind as "error" | "correct" | "introduced" | "gap"}`,
+                `mastery.signal.${ev.kind as "error" | "correct" | "introduced" | "gap"}`,
               )}
             </span>
             <span className="min-w-0 flex-1 text-ui-caption leading-snug">
@@ -281,9 +302,8 @@ function MasteryRow({
   const [example, setExample] = useState(item.example ?? "");
   const [notes, setNotes] = useState(item.notes ?? "");
 
-  // On-demand mini-lesson for this point — same explainer the coach panel uses,
-  // so the learner can understand *why* right here in the data view. Generated
-  // lazily on first open and cached until regenerated.
+  // On-demand explanation so the learner can understand *why* right here in
+  // the data view. Generated lazily on first open and cached until regenerated.
   const [lessonOpen, setLessonOpen] = useState(false);
   const [lessonLoading, setLessonLoading] = useState(false);
   const [lessonText, setLessonText] = useState("");
@@ -411,7 +431,7 @@ function MasteryRow({
         </div>
       ) : correction ? (
         // Error item: show "your text → correct form" inline so the fix is visible
-        // without opening the lesson. The diff mirrors the coach panel's DiffLine.
+        // without opening the explanation.
         <div className="mt-2 grid gap-1.5 text-ui-body leading-relaxed">
           <p className="m-0 flex flex-wrap items-center gap-1.5">
             <span className="text-ui-muted line-through">
@@ -507,7 +527,7 @@ function MasteryRow({
               data-active={lessonOpen}
               aria-expanded={lessonOpen}
               onClick={toggleLesson}
-              title={t("coach.lesson.explain")}
+              title={t("mastery.explanation.explain")}
             >
               <GraduationCapIcon size={15} />
             </Button>
@@ -559,7 +579,7 @@ function MasteryRow({
           {lessonLoading && !lessonText ? (
             <span className="inline-flex items-center gap-1.5 text-ui-caption text-ui-muted">
               <Spinner />
-              {t("coach.lesson.loading")}
+              {t("mastery.explanation.loading")}
             </span>
           ) : lessonError ? (
             <AiErrorNotice
@@ -580,7 +600,7 @@ function MasteryRow({
                   className="mt-2 inline-flex items-center gap-1 text-ui-caption text-ui-muted transition-colors hover:text-foreground"
                 >
                   <RefreshCwIcon size={11} />
-                  {t("coach.lesson.regenerate")}
+                  {t("mastery.explanation.regenerate")}
                 </button>
               )}
             </>
@@ -597,8 +617,11 @@ export function MasteryView({
 }: {
   onStartLesson: (target: MasteryLessonTarget) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
   const confirm = useConfirm();
+  const [targetScope] = useState(() =>
+    normalizeMasteryLanguageScope(loadConfig().targetLanguage),
+  );
   const [items, setItems] = useState<MasteryItem[]>([]);
   const [corrections, setCorrections] = useState<
     Map<string, MasteryCorrection>
@@ -612,22 +635,57 @@ export function MasteryView({
   const [editResult, setEditResult] = useState<string | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
   const [applyBusy, setApplyBusy] = useState(false);
+  const [pendingProposals, setPendingProposals] = useState<MemoryProposal[]>(
+    [],
+  );
+  const [observations, setObservations] = useState<LearningDataAnnotation[]>(
+    [],
+  );
+  const [hasMoreObservations, setHasMoreObservations] = useState(false);
+  const [observationsBusy, setObservationsBusy] = useState(false);
+  const [proposalBusyId, setProposalBusyId] = useState<string | null>(null);
+  const [agentDataMessage, setAgentDataMessage] = useState<string | null>(null);
+  const [agentDataError, setAgentDataError] = useState<DisplayError | null>(
+    null,
+  );
 
   const refresh = useCallback(async () => {
-    const targetLanguage = loadConfig().targetLanguage;
-    const all = await getAllMastery(targetLanguage);
+    const all = await getAllMastery(targetScope);
     setItems(all);
     setCorrections(
       await getLatestCorrections(
         all.map((it) => it.key),
-        targetLanguage,
+        targetScope,
       ),
     );
-  }, []);
+  }, [targetScope]);
+
+  const refreshAgentData = useCallback(async () => {
+    const [proposals, notes] = await Promise.all([
+      listPendingMemoryProposalsForTargetLanguage(targetScope),
+      listRecentLearningDataAnnotations(targetScope, ANNOTATION_PAGE_SIZE),
+    ]);
+    setPendingProposals(proposals);
+    setObservations(notes);
+    setHasMoreObservations(notes.length === ANNOTATION_PAGE_SIZE);
+  }, [targetScope]);
 
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    const reload = () => {
+      setAgentDataError(null);
+      void refreshAgentData().catch((error) => {
+        setAgentDataError(describeError(error, t));
+      });
+    };
+    reload();
+    return onAppEvent("learning-data-changed", () => {
+      reload();
+    });
+  }, [refreshAgentData, t]);
 
   const filtered = useMemo(
     () =>
@@ -732,11 +790,202 @@ export function MasteryView({
       setApplyBusy(false);
     }
   }
+
+  async function applyAgentProposal(id: string) {
+    if (proposalBusyId) return;
+    setProposalBusyId(id);
+    setAgentDataMessage(null);
+    setAgentDataError(null);
+    try {
+      const result = await applyMemoryProposal(id);
+      setAgentDataMessage(
+        t("mastery.agentData.proposalApplied", {
+          n: String(result.applied),
+        }),
+      );
+      await Promise.all([refresh(), refreshAgentData()]);
+    } catch (e) {
+      setAgentDataError(describeError(e, t));
+    } finally {
+      setProposalBusyId(null);
+    }
+  }
+
+  async function dismissAgentProposal(id: string) {
+    if (proposalBusyId) return;
+    setProposalBusyId(id);
+    setAgentDataMessage(null);
+    setAgentDataError(null);
+    try {
+      await dismissMemoryProposal(id);
+      await refreshAgentData();
+    } catch (e) {
+      setAgentDataError(describeError(e, t));
+    } finally {
+      setProposalBusyId(null);
+    }
+  }
+
+  async function loadMoreObservations() {
+    if (observationsBusy || !hasMoreObservations) return;
+    setObservationsBusy(true);
+    setAgentDataError(null);
+    try {
+      const next = await listRecentLearningDataAnnotations(
+        targetScope,
+        ANNOTATION_PAGE_SIZE,
+        observations.length,
+      );
+      setObservations((current) => [...current, ...next]);
+      setHasMoreObservations(next.length === ANNOTATION_PAGE_SIZE);
+    } catch (e) {
+      setAgentDataError(describeError(e, t));
+    } finally {
+      setObservationsBusy(false);
+    }
+  }
   return (
     <div className="flex h-full max-w-5xl flex-col overflow-y-auto px-6 pt-14 pb-6">
       <h2 className="mt-0 mb-3 text-ui-title font-semibold tracking-tight">
         {t("sidebar.data")}
       </h2>
+
+      {(pendingProposals.length > 0 ||
+        observations.length > 0 ||
+        agentDataMessage ||
+        agentDataError) && (
+        <section className="mb-3 rounded-lg border bg-card p-3">
+          <div className="text-ui-body font-semibold text-foreground">
+            {t("mastery.agentData.title")}
+          </div>
+          <p className="m-0 mt-0.5 text-ui-caption leading-relaxed text-ui-muted">
+            {t("mastery.agentData.description")}
+          </p>
+
+          {pendingProposals.length > 0 && (
+            <div className="mt-3 border-t pt-3">
+              <div className="mb-2 text-ui-body font-medium text-foreground">
+                {t("mastery.agentData.pendingTitle", {
+                  n: String(pendingProposals.length),
+                })}
+              </div>
+              <div className="grid max-h-80 gap-2 overflow-y-auto pr-1">
+                {pendingProposals.map((proposal) => (
+                  <div
+                    key={proposal.id}
+                    className="rounded-md border bg-background px-3 py-2"
+                  >
+                    <div className="text-ui-body font-medium text-foreground">
+                      {proposal.summary}
+                    </div>
+                    <div className="mt-1 grid gap-1">
+                      {memoryProposalOperations(proposal).map((op, index) => (
+                        <div
+                          key={`${op.action}:${op.key}:${index}`}
+                          className="text-ui-caption leading-snug text-ui-muted"
+                        >
+                          {operationLabel(op, t)}
+                        </div>
+                      ))}
+                    </div>
+                    <div className="mt-2 flex gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="h-7"
+                        disabled={proposalBusyId !== null}
+                        onClick={() => void applyAgentProposal(proposal.id)}
+                      >
+                        {proposalBusyId === proposal.id ? (
+                          <Spinner />
+                        ) : (
+                          <CheckCircle2Icon size={14} />
+                        )}
+                        {t("mastery.agentData.confirm")}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-7"
+                        disabled={proposalBusyId !== null}
+                        onClick={() => void dismissAgentProposal(proposal.id)}
+                      >
+                        {t("mastery.agentData.dismiss")}
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {observations.length > 0 && (
+            <details className="mt-3 border-t pt-3">
+              <summary className="cursor-pointer text-ui-body font-medium text-foreground">
+                {t("mastery.agentData.observationsTitle", {
+                  n: String(observations.length),
+                })}
+              </summary>
+              <div className="mt-2 grid max-h-96 gap-2 overflow-y-auto pr-1">
+                {observations.map((observation) => (
+                  <div
+                    key={observation.id}
+                    className="rounded-md border bg-background px-3 py-2"
+                  >
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                      <div className="text-ui-body font-medium text-foreground">
+                        {observation.title}
+                      </div>
+                      <div className="text-ui-caption text-ui-muted">
+                        {dateTimeLabel(observation.turnCreatedAt, locale)}
+                      </div>
+                    </div>
+                    <div className="mt-0.5 truncate text-ui-caption text-ui-muted">
+                      {observation.conversationTitle}
+                    </div>
+                    <Markdown className="mt-2 text-ui-body leading-relaxed">
+                      {observation.bodyMd}
+                    </Markdown>
+                  </div>
+                ))}
+                {hasMoreObservations && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="justify-self-center"
+                    disabled={observationsBusy}
+                    onClick={() => void loadMoreObservations()}
+                  >
+                    {observationsBusy && <Spinner />}
+                    {t("mastery.agentData.loadMore")}
+                  </Button>
+                )}
+              </div>
+            </details>
+          )}
+
+          {agentDataMessage && (
+            <p className="m-0 mt-2 text-ui-caption text-success">
+              {agentDataMessage}
+            </p>
+          )}
+          {agentDataError && (
+            <AiErrorNotice
+              error={agentDataError}
+              onRetry={() => {
+                setAgentDataError(null);
+                void refreshAgentData().catch((error) => {
+                  setAgentDataError(describeError(error, t));
+                });
+              }}
+              compact
+              className="mt-2"
+            />
+          )}
+        </section>
+      )}
 
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex min-w-64 flex-1 items-center gap-2 rounded-md border bg-card px-2.5">

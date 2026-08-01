@@ -272,8 +272,9 @@ export function dispatchObservers(
   const active = getObservers().filter(
     (o) => isAgentEnabled(o.id) && !excluded.has(o.id),
   );
-  // If no enabled observer owns the correction panel, clear the "analyzing" pending state immediately.
-  // Other observers may still run and add annotations, but they should not leave ChatView waiting for Tutor output.
+  // If no enabled observer owns inline correction, clear the "analyzing" pending state immediately.
+  // Other observers may still run and add Learning Data annotations, but they
+  // should not leave ChatView waiting for Tutor output.
   if (
     !opts.preserveTurnAnalysis &&
     !active.some((o) => o.providesTurnAnalysis)
@@ -297,7 +298,7 @@ export function dispatchObservers(
   }
 }
 
-// Retry path for a missing correction: rerun only the observer that owns the correction panel.
+// Retry path for a missing correction: rerun only the observer that owns inline correction.
 // This avoids duplicating custom observer notes or memory proposals for an already-persisted turn.
 export function dispatchTurnAnalysisObservers(ctx: PracticeContext): void {
   const active = getObservers().filter(

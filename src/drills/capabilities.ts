@@ -105,7 +105,7 @@ Write \`name\`/\`description\`/\`intro\` in English by default and add the user'
     key: "observer",
     frontmatterKeys: ["observer"],
     bodySections: ["Observer"],
-    doc: `\`# Observer\` (capability \`observer\`) — an optional extra agent that runs in parallel after each learner answer and posts a short note to the coach panel (e.g. a fluency score, a politeness check). Configure with:
+    doc: `\`# Observer\` (capability \`observer\`) — an optional extra agent that runs in parallel after each learner answer and posts a short note to Learning Data (e.g. a fluency score, a politeness check). Configure with:
 \`\`\`yaml
 observer:
   scopes: [weak_all, profile]   # learning data it may read

@@ -11,11 +11,9 @@ export type AppActionId =
   | "settings"
   | "focus-sidebar"
   | "focus-chat"
-  | "focus-coach"
-  | "toggle-coach-panel"
   | "shortcuts"
   | "voice-input"
-  | "refresh-hints"
+  | "toggle-reply-ideas"
   | "copy-latest-reply"
   | "toggle-latest-explanation"
   | "toggle-latest-reading-guide"
@@ -68,12 +66,10 @@ export const APP_ACTIONS: AppAction[] = [
   { id: "settings", defaultBinding: { key: ",", meta: true } },
   { id: "focus-sidebar", defaultBinding: { key: "1", meta: true } },
   { id: "focus-chat", defaultBinding: { key: "2", meta: true } },
-  { id: "focus-coach", defaultBinding: { key: "3", meta: true } },
-  { id: "toggle-coach-panel", configurable: true },
   { id: "shortcuts", defaultBinding: { key: "/", meta: true } },
   { id: "voice-input", defaultBinding: { key: "v", meta: true, shift: true } },
   {
-    id: "refresh-hints",
+    id: "toggle-reply-ideas",
     defaultBinding: { key: "h", meta: true, shift: true },
   },
   { id: "copy-latest-reply", configurable: true },

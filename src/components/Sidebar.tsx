@@ -44,7 +44,6 @@ import {
 
 export type MainView =
   | "chat"
-  | "conversation-replay"
   | "profile"
   | "mastery"
   | "learning"
@@ -283,14 +282,26 @@ export function Sidebar({
               <button
                 type="button"
                 className="codex-sidebar-action"
-                data-active={view === "conversation-replay"}
-                onClick={() => onOpenView("conversation-replay")}
-                title={t("sidebar.conversationReplayTooltip")}
+                data-active={view === "listening"}
+                onClick={() => onOpenView("listening")}
+                title={t("sidebar.listeningTooltip")}
               >
                 <span className="codex-sidebar-leading-icon">
                   <HeadphonesIcon className="size-4" />
                 </span>
-                <span>{t("sidebar.conversationReplay")}</span>
+                <span>{t("sidebar.listening")}</span>
+              </button>
+              <button
+                type="button"
+                className="codex-sidebar-action"
+                data-active={view === "dictation-review"}
+                onClick={() => onOpenView("dictation-review")}
+                title={t("sidebar.dictationReviewTooltip")}
+              >
+                <span className="codex-sidebar-leading-icon">
+                  <PencilIcon className="size-4" />
+                </span>
+                <span>{t("sidebar.dictationReview")}</span>
               </button>
             </div>
 

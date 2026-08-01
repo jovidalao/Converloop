@@ -7,7 +7,6 @@ import {
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
-  GraduationCapIcon,
   Maximize2Icon,
   Minimize2Icon,
   PanelLeftIcon,
@@ -19,6 +18,7 @@ import {
 import {
   type CSSProperties,
   type MouseEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   useCallback,
   useEffect,
@@ -28,9 +28,7 @@ import {
 import { AboutView } from "./components/AboutView";
 import { AgentLibraryView } from "./components/AgentLibraryView";
 import { ChatView } from "./components/ChatView";
-import { CoachPanel } from "./components/CoachPanel";
 import { CommandPalette } from "./components/CommandPalette";
-import { ConversationReplayView } from "./components/ConversationReplayView";
 import { CustomLearningView } from "./components/CustomLearningView";
 import { DictationReviewView } from "./components/DictationReviewView";
 import { KeyboardShortcutsDialog } from "./components/KeyboardShortcutsDialog";
@@ -41,6 +39,7 @@ import { lessonDisplay } from "./components/lesson-display";
 import { MasteryView } from "./components/MasteryView";
 import { OnboardingWizard } from "./components/OnboardingWizard";
 import { ProfileView } from "./components/ProfileView";
+import { ReplyIdeasPanel } from "./components/ReplyIdeasPanel";
 import { SettingsView } from "./components/SettingsView";
 import { type MainView, Sidebar } from "./components/Sidebar";
 import { Button } from "./components/ui/button";
@@ -71,7 +70,6 @@ import {
   type LearningAgentMeta,
   listLearningAgents,
 } from "./db/learning-agents";
-import type { ChatTurn } from "./db/turns";
 import { drillSummary, ensureBuiltInDrills, listDrills } from "./drills/store";
 import type { DrillParams, DrillSummary } from "./drills/types";
 import { useTranslation } from "./i18n";
@@ -80,13 +78,14 @@ import {
   matchesActionShortcut,
   useKeybindings,
 } from "./lib/app-actions";
-import {
-  COACH_PANEL_MAX_WIDTH,
-  COACH_PANEL_MIN_WIDTH,
-  resolveCoachPanelLayout,
-} from "./lib/coach-layout";
 import type { MasteryLessonTarget } from "./lib/mastery-lesson";
 import { isWindows } from "./lib/platform";
+import {
+  REPLY_IDEAS_PANEL_MAX_WIDTH,
+  REPLY_IDEAS_PANEL_MIN_WIDTH,
+  replyIdeasPanelMaxWidth,
+  resolveReplyIdeasPanelLayout,
+} from "./lib/reply-ideas-layout";
 import { withViewTransition } from "./lib/view-transition";
 import { flushMaintainerSoon } from "./profile/maintainer-runner";
 import { enforceLearningOnlyMemory } from "./profile/privacy-migration";
@@ -94,8 +93,8 @@ import { reloadCustomRuntimeAgents } from "./runtime";
 
 const SIDEBAR_MIN = 200;
 const SIDEBAR_MAX = 420;
-const COACH_MIN = COACH_PANEL_MIN_WIDTH;
-const COACH_MAX = COACH_PANEL_MAX_WIDTH;
+const REPLY_IDEAS_MIN = REPLY_IDEAS_PANEL_MIN_WIDTH;
+const REPLY_IDEAS_MAX = REPLY_IDEAS_PANEL_MAX_WIDTH;
 
 // Small-window mode: the compact OS window size, plus the relaxed min size it
 // needs (the configured 720×520 min would otherwise clamp the shrink). Restored
@@ -113,6 +112,11 @@ type AppLocation = {
 };
 
 type DraftKind = "chat" | "drill" | "learning_agent";
+
+type ReplyIdeasAnchor = {
+  conversationId: string;
+  hint: string;
+};
 
 // app_state flag: set after the first-run wizard finishes (or is skipped, or
 // the app starts with existing data). Travels with backups like other markers.
@@ -199,15 +203,18 @@ function App() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [view, setView] = useState<MainView>("chat");
   const [collapsed, setCollapsed] = useState(false);
-  const [coachOpen, setCoachOpen] = useState(
-    () => localStorage.getItem("coachOpen") !== "false",
-  );
+  // Reply ideas are deliberately session-scoped and closed at launch. The old
+  // Coach panel persisted an always-open preference; reusing that preference
+  // would make this contextual detail surface appear without its composer hint.
+  const [replyIdeasOpen, setReplyIdeasOpen] = useState(false);
+  const [replyIdeasAnchor, setReplyIdeasAnchor] =
+    useState<ReplyIdeasAnchor | null>(null);
   const [smallWindow, setSmallWindow] = useState(
     () => localStorage.getItem("smallWindow") === "true",
   );
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
   const prevWindowSizeRef = useRef<PhysicalSize | null>(null);
-  const [coachTurns, setCoachTurns] = useState<ChatTurn[]>([]);
+  const replyIdeasCollapsedSidebarRef = useRef(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
@@ -217,16 +224,16 @@ function App() {
   } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [resizingSidebar, setResizingSidebar] = useState(false);
-  const [resizingCoach, setResizingCoach] = useState(false);
+  const [resizingReplyIdeas, setResizingReplyIdeas] = useState(false);
   const [backStack, setBackStack] = useState<AppLocation[]>([]);
   const [forwardStack, setForwardStack] = useState<AppLocation[]>([]);
   const [sidebarWidth, setSidebarWidth] = useState(() => {
     const saved = Number(localStorage.getItem("sidebarWidth"));
     return saved >= SIDEBAR_MIN && saved <= SIDEBAR_MAX ? saved : 248;
   });
-  const [coachWidth, setCoachWidth] = useState(() => {
-    const saved = Number(localStorage.getItem("coachWidth"));
-    return saved >= COACH_MIN && saved <= COACH_MAX ? saved : 360;
+  const [replyIdeasWidth, setReplyIdeasWidth] = useState(() => {
+    const saved = Number(localStorage.getItem("replyIdeasWidth"));
+    return saved >= REPLY_IDEAS_MIN && saved <= REPLY_IDEAS_MAX ? saved : 400;
   });
 
   useEffect(() => {
@@ -234,12 +241,8 @@ function App() {
   }, [sidebarWidth]);
 
   useEffect(() => {
-    localStorage.setItem("coachWidth", String(coachWidth));
-  }, [coachWidth]);
-
-  useEffect(() => {
-    localStorage.setItem("coachOpen", String(coachOpen));
-  }, [coachOpen]);
+    localStorage.setItem("replyIdeasWidth", String(replyIdeasWidth));
+  }, [replyIdeasWidth]);
 
   useEffect(() => {
     let frame = 0;
@@ -273,37 +276,59 @@ function App() {
     (chatIsDraft && draftKind === "learning_agent"
       ? "learning_agent"
       : "practice");
-  // The coach panel only appears in regular practice conversations (lessons
-  // give feedback inline, without structured correction). It's hidden entirely
-  // in small-window mode.
-  const coachEligible = view === "chat" && currentChatKind === "practice";
-  const coachLayout = resolveCoachPanelLayout({
+  // Detailed reply ideas belong to the compact hint that opened them. They are
+  // available only in ordinary practice chats and never appear in small-window
+  // mode, where the compact hint itself is intentionally hidden.
+  const replyIdeasEligible =
+    view === "chat" &&
+    currentChatKind === "practice" &&
+    replyIdeasAnchor?.conversationId === activeId &&
+    !!replyIdeasAnchor.hint.trim();
+  const replyIdeasLayout = resolveReplyIdeasPanelLayout({
     viewportWidth,
     sidebarCollapsed: collapsed,
     sidebarWidth,
-    coachOpen,
-    coachWidth,
-    coachEligible,
+    panelOpen: replyIdeasOpen,
+    panelWidth: replyIdeasWidth,
+    panelEligible: replyIdeasEligible,
     smallWindow,
   });
-  const coachVisible = coachLayout.visible;
-  const sidebarCollapsedForLayout = coachLayout.sidebarCollapsed;
-  const coachWidthForLayout = coachLayout.coachWidth;
-  const coachToggleShortcut = actionShortcutLabel("toggle-coach-panel");
+  const replyIdeasVisible = replyIdeasLayout.visible;
+  const sidebarCollapsedForLayout = replyIdeasLayout.sidebarCollapsed;
+  const replyIdeasWidthForLayout = replyIdeasLayout.panelWidth;
+  const replyIdeasMaxForLayout =
+    replyIdeasPanelMaxWidth({
+      viewportWidth,
+      sidebarCollapsed: sidebarCollapsedForLayout,
+      sidebarWidth,
+    }) ?? REPLY_IDEAS_MIN;
 
   useEffect(() => {
-    if (!coachLayout.visible) return;
-    if (coachLayout.sidebarCollapsed && !collapsed) setCollapsed(true);
-    if (coachLayout.coachWidth !== coachWidth) {
-      setCoachWidth(coachLayout.coachWidth);
+    if (!replyIdeasLayout.visible) return;
+    if (replyIdeasLayout.sidebarCollapsed && !collapsed) {
+      replyIdeasCollapsedSidebarRef.current = true;
+      setCollapsed(true);
+    }
+    if (replyIdeasLayout.panelWidth !== replyIdeasWidth) {
+      setReplyIdeasWidth(replyIdeasLayout.panelWidth);
     }
   }, [
-    coachLayout.visible,
-    coachLayout.sidebarCollapsed,
-    coachLayout.coachWidth,
+    replyIdeasLayout.visible,
+    replyIdeasLayout.sidebarCollapsed,
+    replyIdeasLayout.panelWidth,
     collapsed,
-    coachWidth,
+    replyIdeasWidth,
   ]);
+
+  useEffect(() => {
+    if (replyIdeasEligible && !smallWindow) return;
+    setReplyIdeasOpen(false);
+    setReplyIdeasAnchor(null);
+    if (replyIdeasCollapsedSidebarRef.current) {
+      replyIdeasCollapsedSidebarRef.current = false;
+      setCollapsed(false);
+    }
+  }, [replyIdeasEligible, smallWindow]);
 
   // Small-window mode shrinks the real OS window to a compact chat panel and
   // restores the previous size on exit. The configured min size (720×520) must
@@ -366,11 +391,16 @@ function App() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  // When switching conversations, clear the previous conversation's leftover
-  // per-turn feedback; the new conversation's ChatView re-reports it.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: activeId is only a trigger; the effect doesn't read it
+  // Reply ideas are tied to one conversation watermark and one visible hint.
+  // Never carry an open detail panel into another conversation.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: activeId is only a reset trigger
   useEffect(() => {
-    setCoachTurns([]);
+    setReplyIdeasOpen(false);
+    setReplyIdeasAnchor(null);
+    if (replyIdeasCollapsedSidebarRef.current) {
+      replyIdeasCollapsedSidebarRef.current = false;
+      setCollapsed(false);
+    }
   }, [activeId]);
 
   useEffect(() => {
@@ -397,14 +427,27 @@ function App() {
     setCollapsed((c) => !c);
   }, []);
 
-  const toggleCoach = useCallback(() => {
-    setCoachOpen((c) => !c);
-  }, []);
-
-  const openFullCoach = useCallback(() => {
-    setSmallWindow(false);
-    setCoachOpen(true);
-  }, []);
+  const setReplyIdeasPanel = useCallback(
+    (open: boolean, anchorHint?: string) => {
+      const anchor = anchorHint?.trim();
+      if (open && anchor && activeId) {
+        setReplyIdeasAnchor({ conversationId: activeId, hint: anchor });
+        setReplyIdeasOpen(true);
+        return;
+      }
+      setReplyIdeasOpen(false);
+      if (replyIdeasCollapsedSidebarRef.current) {
+        replyIdeasCollapsedSidebarRef.current = false;
+        setCollapsed(false);
+      }
+      requestAnimationFrame(() => {
+        document
+          .querySelector<HTMLTextAreaElement>(".codex-main textarea")
+          ?.focus();
+      });
+    },
+    [activeId],
+  );
 
   const toggleSmallWindow = useCallback(() => {
     setSmallWindow((c) => !c);
@@ -523,7 +566,7 @@ function App() {
   );
 
   const focusPanel = useCallback(
-    (panel: "sidebar" | "chat" | "coach") => {
+    (panel: "sidebar" | "chat") => {
       if (panel === "sidebar") {
         setCollapsed(false);
         requestAnimationFrame(() => {
@@ -531,42 +574,18 @@ function App() {
         });
         return;
       }
-      if (panel === "chat") {
-        if (activeId) navigateTo({ view: "chat", activeId });
-        requestAnimationFrame(() => {
-          const input = document.querySelector<HTMLTextAreaElement>(
-            ".codex-main textarea",
-          );
-          input?.focus();
-        });
-        return;
-      }
-      setCoachOpen(true);
+      if (activeId) navigateTo({ view: "chat", activeId });
       requestAnimationFrame(() => {
-        document.querySelector<HTMLElement>(".codex-coach")?.focus();
+        const input = document.querySelector<HTMLTextAreaElement>(
+          ".codex-main textarea",
+        );
+        input?.focus();
       });
     },
     [activeId, navigateTo],
   );
 
-  // Coach panel's turn index → scroll the chat to that turn. The turn cards are
-  // tagged with data-turn-id; both panels are mounted together when the coach is
-  // visible, so a DOM lookup is enough (no ref plumbing through ChatView).
-  const jumpToTurn = useCallback((turnId: string) => {
-    const el = document.querySelector<HTMLElement>(
-      `[data-turn-id="${turnId}"]`,
-    );
-    if (!el) return;
-    el.scrollIntoView({ behavior: "smooth", block: "center" });
-    el.dataset.turnJumpHighlight = "true";
-    window.setTimeout(() => {
-      if (el.dataset.turnJumpHighlight === "true") {
-        delete el.dataset.turnJumpHighlight;
-      }
-    }, 1200);
-  }, []);
-
-  // ⌘, settings · ⌘B sidebar · ⌘N new chat · ⌘1/2/3 focus the three panes · ⌘/ shortcuts.
+  // ⌘, settings · ⌘B sidebar · ⌘N new chat · ⌘1/2 focus the two persistent panes · ⌘/ shortcuts.
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       const inField =
@@ -612,23 +631,6 @@ function App() {
         focusPanel("chat");
         return;
       }
-      if (matchesActionShortcut(e, "focus-coach")) {
-        e.preventDefault();
-        focusPanel("coach");
-        return;
-      }
-      if (matchesActionShortcut(e, "toggle-coach-panel")) {
-        e.preventDefault();
-        const chatKind =
-          conversations.find((c) => c.id === activeId)?.kind ??
-          (activeId === draftId && draftKind === "learning_agent"
-            ? "learning_agent"
-            : "practice");
-        if (view === "chat" && chatKind === "practice" && !smallWindow) {
-          toggleCoach();
-        }
-        return;
-      }
       if (matchesActionShortcut(e, "toggle-sidebar") && !inField) {
         e.preventDefault();
         toggleSidebar();
@@ -640,16 +642,10 @@ function App() {
     activeId,
     navigateTo,
     toggleSidebar,
-    toggleCoach,
     openDraftConversation,
     focusPanel,
     goBack,
     goForward,
-    conversations,
-    draftId,
-    draftKind,
-    smallWindow,
-    view,
   ]);
 
   const refresh = useCallback(
@@ -845,16 +841,18 @@ function App() {
     void getCurrentWindow().startDragging();
   }
 
-  function startCoachResize(e: ReactPointerEvent) {
+  function startReplyIdeasResize(e: ReactPointerEvent) {
     e.preventDefault();
     const startX = e.clientX;
-    const startWidth = coachWidthForLayout;
+    const startWidth = replyIdeasWidthForLayout;
     let frame = 0;
     let nextWidth = startWidth;
 
     function flushResize() {
       frame = 0;
-      setCoachWidth(Math.min(COACH_MAX, Math.max(COACH_MIN, nextWidth)));
+      setReplyIdeasWidth(
+        Math.min(replyIdeasMaxForLayout, Math.max(REPLY_IDEAS_MIN, nextWidth)),
+      );
     }
 
     function onMove(ev: PointerEvent) {
@@ -866,22 +864,48 @@ function App() {
       if (frame) {
         cancelAnimationFrame(frame);
         frame = 0;
-        setCoachWidth(Math.min(COACH_MAX, Math.max(COACH_MIN, nextWidth)));
+        setReplyIdeasWidth(
+          Math.min(
+            replyIdeasMaxForLayout,
+            Math.max(REPLY_IDEAS_MIN, nextWidth),
+          ),
+        );
       }
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", finishResize);
       window.removeEventListener("pointercancel", finishResize);
       document.body.style.cursor = "";
       document.body.style.userSelect = "";
-      setResizingCoach(false);
+      setResizingReplyIdeas(false);
     }
 
-    setResizingCoach(true);
+    setResizingReplyIdeas(true);
     document.body.style.cursor = "col-resize";
     document.body.style.userSelect = "none";
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", finishResize);
     window.addEventListener("pointercancel", finishResize);
+  }
+
+  function resizeReplyIdeasWithKeyboard(
+    event: ReactKeyboardEvent<HTMLDivElement>,
+  ) {
+    const step = event.shiftKey ? 32 : 16;
+    let nextWidth: number | null = null;
+    if (event.key === "ArrowLeft") {
+      nextWidth = replyIdeasWidthForLayout + step;
+    } else if (event.key === "ArrowRight") {
+      nextWidth = replyIdeasWidthForLayout - step;
+    } else if (event.key === "Home") {
+      nextWidth = REPLY_IDEAS_MIN;
+    } else if (event.key === "End") {
+      nextWidth = replyIdeasMaxForLayout;
+    }
+    if (nextWidth === null) return;
+    event.preventDefault();
+    setReplyIdeasWidth(
+      Math.min(replyIdeasMaxForLayout, Math.max(REPLY_IDEAS_MIN, nextWidth)),
+    );
   }
 
   if (startupError)
@@ -919,7 +943,6 @@ function App() {
 
   const settingsMode = isSettingsView(view);
   const TOPBAR_TITLES: Partial<Record<MainView, string>> = {
-    "conversation-replay": t("viewTitles.conversationReplay"),
     profile: t("viewTitles.profile"),
     mastery: t("viewTitles.mastery"),
     learning: t("viewTitles.learning"),
@@ -968,18 +991,14 @@ function App() {
         onRefresh={refreshLearningAgents}
         onRefreshDrills={refreshDrills}
       />
-    ) : view === "conversation-replay" ? (
-      <ConversationReplayView
-        conversations={conversations}
-        onOpenProviderSettings={(kind) =>
-          navigateTo({ view: `settings-${kind}`, activeId })
-        }
-      />
     ) : view === "listening" ? (
       <ListeningView
         conversations={conversations}
         onOpenProviderSettings={(kind) =>
           navigateTo({ view: `settings-${kind}`, activeId })
+        }
+        onOpenDictation={() =>
+          navigateTo({ view: "dictation-review", activeId })
         }
       />
     ) : view === "dictation-review" ? (
@@ -988,6 +1007,7 @@ function App() {
         onOpenProviderSettings={(kind) =>
           navigateTo({ view: `settings-${kind}`, activeId })
         }
+        onOpenListening={() => navigateTo({ view: "listening", activeId })}
       />
     ) : view === "about" ? (
       <AboutView onOpenOnboarding={() => setOnboardingOpen(true)} />
@@ -1011,14 +1031,14 @@ function App() {
     <div
       className="codex-shell"
       data-sidebar-collapsed={sidebarCollapsedForLayout}
-      data-coach-open={coachVisible}
+      data-reply-ideas-open={replyIdeasVisible}
       data-compact={smallWindow}
       data-sidebar-resizing={resizingSidebar}
-      data-coach-resizing={resizingCoach}
+      data-reply-ideas-resizing={resizingReplyIdeas}
       style={
         {
           "--sidebar-width": `${sidebarWidth}px`,
-          "--coach-width": `${coachWidthForLayout}px`,
+          "--reply-ideas-width": `${replyIdeasWidthForLayout}px`,
         } as CSSProperties
       }
     >
@@ -1186,59 +1206,6 @@ function App() {
             )}
             {/* View-toggle cluster: pinned to the far-right edge. */}
             <div className="codex-topbar-group">
-              {!smallWindow && coachEligible && (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="codex-chrome-button"
-                      onClick={toggleCoach}
-                      data-active={coachVisible}
-                      aria-pressed={coachVisible}
-                      aria-label={
-                        coachVisible ? t("app.hideCoach") : t("app.showCoach")
-                      }
-                    >
-                      <GraduationCapIcon />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent
-                    side="bottom"
-                    align="end"
-                    className="flex items-center gap-2"
-                  >
-                    <span>
-                      {coachVisible ? t("app.hideCoach") : t("app.showCoach")}
-                    </span>
-                    {coachToggleShortcut && (
-                      <kbd className="rounded border border-border/60 bg-muted px-1.5 py-0.5 font-sans text-ui-caption text-ui-muted">
-                        {coachToggleShortcut}
-                      </kbd>
-                    )}
-                  </TooltipContent>
-                </Tooltip>
-              )}
-              {smallWindow && coachEligible && (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="codex-chrome-button"
-                      onClick={openFullCoach}
-                      aria-label={t("app.openFullCoach")}
-                    >
-                      <GraduationCapIcon />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent side="bottom" align="end">
-                    <span>{t("app.openFullCoach")}</span>
-                  </TooltipContent>
-                </Tooltip>
-              )}
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
@@ -1325,7 +1292,8 @@ function App() {
             onCreateMasteryLessonDraft={materializeMasteryLessonDraft}
             onCreateLearningAgentDraft={materializeLearningAgentDraft}
             onActivity={() => void refresh()}
-            onTurnsChange={setCoachTurns}
+            replyIdeasOpen={replyIdeasVisible}
+            onReplyIdeasOpenChange={setReplyIdeasPanel}
             onNavigateConversation={openEditedConversation}
             onOpenCommandSettings={() =>
               navigateTo({ view: "settings-commands", activeId })
@@ -1343,18 +1311,30 @@ function App() {
         )}
       </main>
 
-      {coachVisible && (
-        <aside className="codex-coach" tabIndex={-1}>
+      {replyIdeasVisible && replyIdeasAnchor?.conversationId === activeId && (
+        <aside
+          className="reply-ideas-panel"
+          tabIndex={-1}
+          aria-label={t("replyIdeas.title")}
+        >
+          {/* biome-ignore lint/a11y/useSemanticElements: this is an adjustable splitter, not a static thematic break; focus and value semantics are intentional */}
           <div
-            className="codex-coach-resizer"
-            onPointerDown={startCoachResize}
+            className="reply-ideas-resizer"
+            onPointerDown={startReplyIdeasResize}
+            onKeyDown={resizeReplyIdeasWithKeyboard}
+            role="separator"
+            aria-label={t("sidebar.resizeTooltip")}
+            aria-orientation="vertical"
+            aria-valuemin={REPLY_IDEAS_MIN}
+            aria-valuemax={Math.round(replyIdeasMaxForLayout)}
+            aria-valuenow={Math.round(replyIdeasWidthForLayout)}
+            tabIndex={0}
             title={t("sidebar.resizeTooltip")}
           />
-          <CoachPanel
-            turns={coachTurns}
+          <ReplyIdeasPanel
             conversationId={activeId}
-            onOpenView={(v) => navigateTo({ view: v, activeId })}
-            onJumpToTurn={jumpToTurn}
+            anchorHint={replyIdeasAnchor.hint}
+            onClose={() => setReplyIdeasPanel(false)}
           />
         </aside>
       )}

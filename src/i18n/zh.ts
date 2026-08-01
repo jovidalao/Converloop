@@ -178,59 +178,19 @@ export const zh: Messages = {
     builtIn: "内置专项课",
     custom: "自定义专项课",
   },
-  coach: {
-    title: "学习教练",
-    waitingInput: "等待输入",
-    subtitle: "随每一句更新的当下重点",
-    type: {
-      vocab: "词汇",
-      grammar: "语法",
-      collocation: "搭配",
-      error_pattern: "错误模式",
-      expression_gap: "表达盲区",
-    },
-    // coach.signal.* is also used by the Mastery view's evidence list.
-    signal: {
-      error: "记为出错",
-      correct: "用对了",
-      introduced: "新引入",
-      gap: "表达盲区",
-    },
-    focus: {
-      empty: "开始对话后,这里会在每一句之后给你当下最该注意的一点。",
-      clean: "上一句没有要纠正的,继续聊下去吧。",
-      gapKicker: "你想表达",
-      template: "模板:{template}",
-      expand: "展开详解",
-      fixKicker: "刚才这句",
-      viewSentence: "查看这句",
-      recurringKicker: "反复出现 ×{n}",
-      recurringHint: "下次留意这一点。",
-      praiseKicker: "做得好",
-    },
-    recall: {
-      kicker: "下次试着用上",
-    },
-    lesson: {
-      explain: "讲讲这个点",
-      loading: "正在讲解…",
-      regenerate: "重新讲一遍",
-    },
-    applied: "已应用 {n} 条。",
-    confirmWrite: "确认写入",
-    dismiss: "忽略",
-    proposal: {
-      create: "加入学习数据：{label}",
-      update: "更新：{label}",
-      delete: "删除：{label}",
-      merge: "合并 {label} → {target}",
-    },
-    pendingMemoryTitle: "待确认记忆",
-    viewAllData: "查看全部学习数据",
-    // coach.hints.regenerate is used by the chat input's hint overlay.
-    hints: {
-      regenerate: "换一条",
-    },
+  replyIdeas: {
+    open: "回复思路",
+    title: "回复思路",
+    subtitle: "看看这段对话可以从哪些方向自然接下去",
+    basedOnHint: "展开这条回复提示",
+    loading: "正在整理回复思路…",
+    primaryDirection: "沿着提示展开",
+    alternativeDirection: "换个方向",
+    example: "回复示例",
+    usefulLanguage: "常用句式 / 词组",
+    unavailable: "这一轮暂无可展开的回复思路。",
+    contextChanged:
+      "整理回复思路时对话内容已更新。请重新打开，查看最新一轮的思路。",
   },
   logs: {
     title: "日志",
@@ -336,13 +296,11 @@ export const zh: Messages = {
     reviewDrillTooltip: "主动检索训练:定向出题,逼你亲口用出到期复习的弱项",
     customLearning: "训练中心",
     customLearningTooltip: "开始训练模式或浏览专项课",
-    conversationReplay: "对话复练",
-    conversationReplayTooltip: "用自己的历史对话复听，或听一句写一句",
-    listening: "听力回放",
+    listening: "复听",
     listeningTooltip: "把过往对话里的句子按顺序循环播放,磨耳朵练听力",
-    dictationReview: "回听复习",
+    dictationReview: "听写",
     dictationReviewTooltip:
-      "回放你聊过的真实句子,逐句重听巩固 —— 利用缓存,离线可用",
+      "回放你聊过的真实句子,听一句写一句 —— 利用缓存,离线可用",
     group: {
       pinned: "置顶",
       today: "今天",
@@ -376,10 +334,6 @@ export const zh: Messages = {
     deleteLessonDescription: "已有会话不会被删除。",
     deleteConversationTitle: "删除对话「{title}」?",
     deleteConversationDescription: "此操作不可撤销。",
-  },
-  conversationReplay: {
-    listening: "复听",
-    dictation: "听写",
   },
   quickfire: {
     startTitle: "情景演练",
@@ -529,7 +483,9 @@ export const zh: Messages = {
     },
   },
   listening: {
-    title: "对话复练 · 复听",
+    title: "复听",
+    goDictation: "去听写",
+    goDictationTooltip: "用这些句子做听写练习",
     settingsLabel: "播放设置",
     selectConversations: "选择对话",
     selectAll: "全选",
@@ -565,7 +521,9 @@ export const zh: Messages = {
     shortcutHint: "空格 播放 / 暂停 · ← → 上一句 / 下一句",
   },
   dictationReview: {
-    title: "回听复习",
+    title: "听写",
+    goListening: "去复听",
+    goListeningTooltip: "用这些句子做听力回放",
     modeAudio: "听写",
     modeMeaning: "看译文",
     typeAi: "AI 回复",
@@ -662,9 +620,6 @@ export const zh: Messages = {
     dictation: "听写",
     reviewDrill: "弱项闪练",
     search: "搜索",
-    showCoach: "显示教练面板",
-    hideCoach: "隐藏教练面板",
-    openFullCoach: "打开完整视图和教练面板",
     deriveFailed: "对话衍生失败：{error}",
     customLearningFallback: "训练中心",
     smallWindow: "小窗模式",
@@ -683,11 +638,9 @@ export const zh: Messages = {
     settings: "打开设置",
     "focus-sidebar": "聚焦侧栏",
     "focus-chat": "聚焦对话输入",
-    "focus-coach": "聚焦教练面板",
-    "toggle-coach-panel": "显示 / 隐藏教练面板",
     shortcuts: "显示快捷键",
     "voice-input": "开始 / 停止语音输入",
-    "refresh-hints": "刷新回复推荐",
+    "toggle-reply-ideas": "打开 / 关闭回复思路",
     "copy-latest-reply": "复制最新 AI 回复",
     "toggle-latest-explanation": "打开 / 关闭最新 AI 回复讲解",
     "toggle-latest-reading-guide": "打开 / 关闭最新 AI 回复注音",
@@ -711,13 +664,12 @@ export const zh: Messages = {
   },
   viewTitles: {
     today: "今日训练",
-    conversationReplay: "对话复练",
     profile: "学习者档案",
     mastery: "学习数据",
     learning: "创建专项课",
     customLearning: "训练中心",
-    listening: "对话复练 · 复听",
-    dictationReview: "回听复习",
+    listening: "复听",
+    dictationReview: "听写",
     design: "设计说明",
     agents: "能力库",
     logs: "日志",
@@ -793,7 +745,7 @@ export const zh: Messages = {
       dailyGoal: "每日目标",
       autoBilingual: "AI 回复自动开启双语阅读(逐句对照)",
       actionLabels: "对话功能按钮显示文字说明",
-      inputHintsAuto: "每轮自动提供回复提示(随回复一起生成,基本无额外调用)",
+      inputHintsAuto: "每轮 AI 回复后显示回复提示",
       glass: "开启 macOS 玻璃效果",
     },
     backup: {
@@ -957,7 +909,7 @@ export const zh: Messages = {
         "仅支持 25 种欧洲语言——不含中文、日文、韩文。中文可用 Qwen3-ASR 或云端 STT；日语/韩语请先用 Soniox 或 OpenAI 兼容 STT。",
       parakeetModelLabel: "模型(~640 MB,只需下载一次)",
       parakeetModelHint:
-        "从 sherpa-onnx 官方发布下载到应用数据目录。重启后保留;不进备份。",
+        "从 sherpa-onnx 官方发布下载到应用数据目录,同时下载两个本地引擎共用的 ~2 MB 语音检测模型。重启后保留;不进备份。",
       parakeetDownload: "下载模型",
       parakeetRedownload: "重新下载",
       parakeetDownloading: "下载中…({index}/{count})",
@@ -1176,6 +1128,28 @@ export const zh: Messages = {
     lessonTitle: "专项学习 · {label}",
     markKnownTitle: "将「{label}」标记为已掌握？",
     markKnownDesc: "这会重置当前错误计数；证据时间线仍会保留。",
+    agentData: {
+      title: "Agent 观察与提议",
+      description:
+        "后台观察者会把可读笔记保存在这里；学习数据变更仍需你确认后才由代码执行。",
+      pendingTitle: "待确认的变更（{n}）",
+      observationsTitle: "近期观察（{n}）",
+      confirm: "确认变更",
+      dismiss: "忽略",
+      loadMore: "加载更早的观察",
+      proposalApplied: "已应用 {n} 条学习数据变更。",
+    },
+    signal: {
+      error: "记为出错",
+      correct: "用对了",
+      introduced: "新引入",
+      gap: "表达盲区",
+    },
+    explanation: {
+      explain: "讲讲这个点",
+      loading: "正在讲解…",
+      regenerate: "重新讲一遍",
+    },
     history: {
       toggle: "证据时间线",
       empty: "这个条目还没有记录任何观察。",
@@ -1340,7 +1314,7 @@ export const zh: Messages = {
     descPlaceholder: "一句话说明它做什么",
     type: "类型",
     observerTitle: "观察者 Agent",
-    observerDesc: "每轮在后台观察你的输入，在教练面板留下一条笔记。",
+    observerDesc: "每轮在后台观察你的输入，在学习数据中留下一条笔记。",
     actionTitle: "对话推导 Agent",
     actionDesc: "点击按钮后生成一段新对话。",
     readableData: "可读数据",
@@ -1367,10 +1341,10 @@ export const zh: Messages = {
     outputModeLabel: "输出方式",
     outputModePanel: "在下方展开面板",
     outputModeReplace: "就地替换这条回复",
-    outputModeCoach: "写入教练面板",
+    outputModeCoach: "把笔记存入学习数据",
     outputModeMemory: "建议修改学习数据",
     outputPreviewReplyTransformer:
-      "输出 → 取决于上面选择的方式（面板／替换／教练面板／需确认的学习数据建议）。",
+      "输出 → 取决于上面选择的方式（面板／替换／学习数据笔记／待确认的变更提议）。",
     customImpactObserver:
       "影响:练习时在后台运行。若开启写回,也只能生成需要你之后确认的复习提议。",
     customImpactAction: "影响:新增一个手动按钮,基于当前上下文开一段衍生对话。",
@@ -1422,12 +1396,12 @@ export const zh: Messages = {
     importedPackage: "包已导入：{skills} 个技能，{lessons} 个专项课。",
     importedPackageSkipped: "另有 {n} 个完全相同的条目已安装过,已跳过。",
     outputPreviewObserver:
-      "输出 → 教练面板中的一条笔记（memory_proposals 需你确认后才写入）",
+      "输出 → 学习数据中的一条笔记（memory_proposals 需你确认后才写入）",
     outputPreviewAction: "输出 → 新对话情境，自动开启一段新对话",
     entryMeta: {
       auto_turn: {
         label: "每轮自动",
-        intro: "每次你发言时，这些能力会在后台自动运行，结果出现在教练面板。",
+        intro: "每次你发言时，这些能力会在后台自动运行，结果出现在学习数据。",
       },
       selection: {
         label: "划词选中",
@@ -1451,7 +1425,7 @@ export const zh: Messages = {
       },
     },
     entryIo: {
-      auto_turn: "你的句子 → 教练面板的纠错 / 笔记",
+      auto_turn: "你的句子 → 行内纠错 / 学习数据笔记",
       selection: "选中文本 + 上下文 → 母语分析",
       reply_action: "当前回复 → 讲解 / 双语阅读",
       message_action: "你的消息 → 转换视图 / 笔记 / 提议",
@@ -1474,7 +1448,7 @@ export const zh: Messages = {
       },
       drillObserver: {
         title: "训练观察者",
-        desc: "在训练中每次作答后，运行该训练模式自带的观察者指令——在教练面板补充笔记。",
+        desc: "在训练中每次作答后，运行该训练模式自带的观察者指令——在学习数据中补充笔记。",
       },
       explain: {
         title: "回复讲解",
@@ -1711,7 +1685,7 @@ export const zh: Messages = {
       },
       observer: {
         title: "新建自定义 Observer",
-        body: "让它在旁观察每一轮，把结果放进教练面板。任何学习数据变更都会先给你确认，再由确定性代码执行。",
+        body: "让它在旁观察每一轮，把结果放进学习数据。任何学习数据变更都会先给你确认，再由确定性代码执行。",
       },
       lesson: {
         title: "设计课程",
@@ -1722,7 +1696,7 @@ export const zh: Messages = {
     checklistRules: {
       r0: "先明确入口：每轮自动、划词选中、回复按钮、推导新对话，还是课程。",
       r1: "再定义读取范围：档案、薄弱项、表达盲区、今日对话、复习候选，还是已掌握项。",
-      r2: "输出必须可验证：教练面板注释、结构化提案、课程回复，还是新对话情境。",
+      r2: "输出必须可验证：学习数据注释、结构化提案、课程回复，还是新对话情境。",
       r3: "不要让 Agent 直接修改计数、key、provider 或关键设置；这些只由代码和用户确认的操作处理。",
       r4: "对同类学习问题复用稳定的 mastery_key，否则复习和统计会碎片化。",
     },

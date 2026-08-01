@@ -85,10 +85,62 @@ export async function loadConversationForCurrentLanguage(
 // Written by turn-runner's runTurn (in-band [[HINT]] trailer) and read/written by
 // topics-and-hints' generateInputHintsForConversation — shared here so both agree on the key/shape.
 export const INPUT_HINTS_CACHE_PREFIX = "inputHints:";
+export const INPUT_HINTS_CACHE_VERSION = 2;
 
 export interface CachedInputHints {
+  version: typeof INPUT_HINTS_CACHE_VERSION;
+  generationId: string;
   throughTurnId: string | null;
+  contextFingerprint: string;
   hints: string[];
+}
+
+export function inputHintContextFingerprint(input: {
+  throughTurnId: string | null;
+  latestReply: string;
+  targetLanguage: string;
+  nativeLanguage: string;
+  level: string;
+}): string {
+  const value = JSON.stringify(input);
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < value.length; i += 1) {
+    hash ^= value.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return `v${INPUT_HINTS_CACHE_VERSION}:${(hash >>> 0).toString(16)}`;
+}
+
+/**
+ * Full context used only while the standalone input-hint model call is in
+ * flight. The persisted cache deliberately keeps using the lightweight source
+ * fingerprint above, so reading an already-valid in-band hint never needs to
+ * load profile or mastery data.
+ */
+export interface InputHintGenerationContextFingerprintInput {
+  sourceFingerprint: string;
+  targetLanguage: string;
+  nativeLanguage: string;
+  level: string;
+  recentHistory: string;
+  profileSlice: string;
+  pastMistakes: string;
+  modelSelection: {
+    providerType: string;
+    model: string;
+  };
+}
+
+export function inputHintGenerationContextFingerprint(
+  input: InputHintGenerationContextFingerprintInput,
+): string {
+  const value = JSON.stringify(input);
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < value.length; i += 1) {
+    hash ^= value.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return `standalone-v1:${(hash >>> 0).toString(16)}`;
 }
 
 // Resolve the drill behind a conversation's modifiers. Prompt prose (task/opening/setup guidance)

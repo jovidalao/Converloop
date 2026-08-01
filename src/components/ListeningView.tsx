@@ -1,4 +1,5 @@
 import {
+  ArrowRightIcon,
   EyeIcon,
   EyeOffIcon,
   HeadphonesIcon,
@@ -599,13 +600,13 @@ function SettingsPopover({
 export function ListeningView({
   conversations,
   onOpenProviderSettings,
-  embedded = false,
+  onOpenDictation,
 }: {
   conversations: ConversationMeta[];
   /** Open the settings section for a provider summary item (here: TTS). */
   onOpenProviderSettings?: (kind: ProviderKind) => void;
-  /** Conversation replay supplies the shared mode switch and title. */
-  embedded?: boolean;
+  /** Cross-navigate to the dictation view (sibling replay mode). */
+  onOpenDictation?: () => void;
 }) {
   const { t } = useTranslation();
   const languageConfig = loadConfig();
@@ -839,13 +840,22 @@ export function ListeningView({
         <div className="mb-5 flex shrink-0 flex-col gap-4">
           <ProviderStatus onOpen={onOpenProviderSettings} kinds={["tts"]} />
           <div className="flex items-center justify-between gap-3">
-            {!embedded && (
-              <h2 className="m-0 flex items-center gap-2.5 text-ui-title font-semibold">
-                <HeadphonesIcon className="size-6 shrink-0 text-primary" />
-                {t("listening.title")}
-              </h2>
-            )}
+            <h2 className="m-0 flex items-center gap-2.5 text-ui-title font-semibold">
+              <HeadphonesIcon className="size-6 shrink-0 text-primary" />
+              {t("listening.title")}
+            </h2>
             <div className="flex items-center gap-2">
+              {onOpenDictation && (
+                <button
+                  type="button"
+                  onClick={onOpenDictation}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-ui-caption font-medium text-ui-muted transition-colors hover:bg-accent hover:text-foreground"
+                  title={t("listening.goDictationTooltip")}
+                >
+                  {t("listening.goDictation")}
+                  <ArrowRightIcon className="size-3.5" />
+                </button>
+              )}
               <ConversationPickerPopover
                 conversations={scopedConversations}
                 selectedIds={selectedIds}

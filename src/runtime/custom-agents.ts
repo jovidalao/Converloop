@@ -78,7 +78,7 @@ async function runCustomObserver(
       role: "system",
       content: `You are a custom observer agent in a language-learning app.
 
-Your job is to inspect the learner's current message and produce a short visible note for the Coach Panel.
+Your job is to inspect the learner's current message and produce a short visible note for Learning Data.
 Follow the user's custom agent instructions exactly, but stay inside the output schema.
 
 Rules:
@@ -231,8 +231,10 @@ function stripFences(text: string): string {
   return fenced ? fenced[1].trim() : t;
 }
 
-// Reply transformer: runs on a specific AI reply (button / auto-run). panel/replace return Markdown for the chat to render;
-// coach writes a turn annotation; memory proposes learning-data writes (reusing the observer schema + writeback path).
+// Reply transformer: runs on a specific AI reply (button / auto-run).
+// panel/replace return Markdown for the chat to render; the legacy persisted
+// outputMode="coach" writes a Learning Data annotation, while memory proposes
+// learning-data writes (reusing the observer schema + writeback path).
 async function runCustomReplyTransformer(
   agent: LearningAgentMeta,
   input: ReplyTransformerInput,
@@ -339,7 +341,7 @@ export function replyTransformerFromAgent(
   const onUserMessage = agent.transformerStage === "user_message";
   const writes =
     agent.outputMode === "coach"
-      ? "Writes a Coach-panel note on this turn"
+      ? "Writes a Learning Data note on this turn"
       : agent.outputMode === "memory"
         ? "Proposes learning-data writes (requires your confirmation)"
         : onUserMessage

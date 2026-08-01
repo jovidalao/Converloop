@@ -195,61 +195,19 @@ export const en = {
     builtIn: "Built-in lesson",
     custom: "Custom lesson",
   },
-  coach: {
-    title: "Learning coach",
-    waitingInput: "Waiting for input",
-    subtitle: "Your focus, updated each turn",
-    type: {
-      vocab: "Vocabulary",
-      grammar: "Grammar",
-      collocation: "Collocation",
-      error_pattern: "Error pattern",
-      expression_gap: "Expression gap",
-    },
-    // coach.signal.* is also used by the Mastery view's evidence list.
-    signal: {
-      error: "Marked wrong",
-      correct: "Used correctly",
-      introduced: "Newly introduced",
-      gap: "Expression gap",
-    },
-    focus: {
-      empty:
-        "Start chatting — this shows the one thing most worth your attention after each sentence.",
-      clean:
-        "Nothing to fix in your last sentence. Keep the conversation going.",
-      gapKicker: "You wanted to say",
-      template: "Template: {template}",
-      expand: "Show details",
-      fixKicker: "Your last sentence",
-      viewSentence: "View this sentence",
-      recurringKicker: "Recurring ×{n}",
-      recurringHint: "Watch for this next time.",
-      praiseKicker: "Nicely done",
-    },
-    recall: {
-      kicker: "Try to use this next",
-    },
-    lesson: {
-      explain: "Explain this point",
-      loading: "Explaining…",
-      regenerate: "Explain again",
-    },
-    applied: "Applied {n} items.",
-    confirmWrite: "Confirm write",
-    dismiss: "Dismiss",
-    proposal: {
-      create: "Add to learning data: {label}",
-      update: "Update: {label}",
-      delete: "Remove: {label}",
-      merge: "Merge {label} → {target}",
-    },
-    pendingMemoryTitle: "Pending memory",
-    viewAllData: "View all learning data",
-    // coach.hints.regenerate is used by the chat input's hint overlay.
-    hints: {
-      regenerate: "Try another",
-    },
+  replyIdeas: {
+    open: "Reply ideas",
+    title: "Reply ideas",
+    subtitle: "Explore different ways to continue the conversation",
+    basedOnHint: "Expanding your reply hint",
+    loading: "Preparing reply ideas…",
+    primaryDirection: "Build on the hint",
+    alternativeDirection: "Another direction",
+    example: "Example reply",
+    usefulLanguage: "Useful patterns & phrases",
+    unavailable: "Reply ideas aren't available for this turn.",
+    contextChanged:
+      "The conversation changed while reply ideas were being prepared. Open them again for the latest turn.",
   },
   logs: {
     title: "Logs",
@@ -362,13 +320,10 @@ export const en = {
       "Active retrieval: micro-tasks that make you produce your due-for-review items",
     customLearning: "Practice Center",
     customLearningTooltip: "Start a training mode or browse focused lessons",
-    conversationReplay: "Conversation replay",
-    conversationReplayTooltip:
-      "Revisit your own conversations by listening or typing what you hear",
-    listening: "Listening replay",
+    listening: "Replay",
     listeningTooltip:
       "Play the lines from your past conversations in order, on repeat — for ear training",
-    dictationReview: "Replay review",
+    dictationReview: "Dictation",
     dictationReviewTooltip:
       "Replay the real sentences you've chatted and type them back — served from cache, offline",
     group: {
@@ -404,10 +359,6 @@ export const en = {
     deleteLessonDescription: "Existing conversations won't be deleted.",
     deleteConversationTitle: 'Delete conversation "{title}"?',
     deleteConversationDescription: "This action cannot be undone.",
-  },
-  conversationReplay: {
-    listening: "Listen",
-    dictation: "Dictation",
   },
   quickfire: {
     startTitle: "Scenario drills",
@@ -566,7 +517,9 @@ export const en = {
     },
   },
   listening: {
-    title: "Conversation replay · Listen",
+    title: "Replay",
+    goDictation: "Dictation",
+    goDictationTooltip: "Practice dictation with these same sentences",
     settingsLabel: "Playback settings",
     selectConversations: "Conversations",
     selectAll: "All",
@@ -603,7 +556,9 @@ export const en = {
     shortcutHint: "Space play/pause · ← → previous/next",
   },
   dictationReview: {
-    title: "Replay review",
+    title: "Dictation",
+    goListening: "Replay",
+    goListeningTooltip: "Listen back to these same sentences",
     modeAudio: "By ear",
     modeMeaning: "By meaning",
     typeAi: "AI replies",
@@ -705,9 +660,6 @@ export const en = {
     dictation: "Dictation",
     reviewDrill: "Weak-spot drill",
     search: "Search",
-    showCoach: "Show coach panel",
-    hideCoach: "Hide coach panel",
-    openFullCoach: "Open full view with coach",
     deriveFailed: "Failed to derive conversation: {error}",
     customLearningFallback: "Practice Center",
     smallWindow: "Small window",
@@ -726,11 +678,9 @@ export const en = {
     settings: "Open settings",
     "focus-sidebar": "Focus sidebar",
     "focus-chat": "Focus chat input",
-    "focus-coach": "Focus coach panel",
-    "toggle-coach-panel": "Show / hide coach panel",
     shortcuts: "Show shortcuts",
     "voice-input": "Start / stop voice input",
-    "refresh-hints": "Refresh reply hint",
+    "toggle-reply-ideas": "Open / close reply ideas",
     "copy-latest-reply": "Copy latest AI reply",
     "toggle-latest-explanation": "Open / close latest AI reply explanation",
     "toggle-latest-reading-guide": "Open / close latest AI reply reading guide",
@@ -754,13 +704,12 @@ export const en = {
   },
   viewTitles: {
     today: "Today's training",
-    conversationReplay: "Conversation replay",
     profile: "Learner profile",
     mastery: "Learning data",
     learning: "Create lesson",
     customLearning: "Practice Center",
-    listening: "Conversation replay · Listen",
-    dictationReview: "Replay review",
+    listening: "Replay",
+    dictationReview: "Dictation",
     design: "Design notes",
     agents: "Capabilities",
     logs: "Logs",
@@ -840,8 +789,7 @@ export const en = {
       autoBilingual:
         "Auto-open bilingual reading for AI replies (sentence by sentence)",
       actionLabels: "Show text labels on chat action buttons",
-      inputHintsAuto:
-        "Auto reply hints each turn (generated along with the reply, usually no extra call)",
+      inputHintsAuto: "Show a reply hint after each AI reply",
       glass: "Enable macOS glass effect",
     },
     backup: {
@@ -1013,7 +961,7 @@ export const en = {
         "Supports 25 European languages only — no Chinese, Japanese, or Korean. For Chinese, use Qwen3-ASR or a cloud STT provider; for Japanese/Korean, use Soniox or OpenAI-compatible STT.",
       parakeetModelLabel: "Model (~640 MB, downloaded once)",
       parakeetModelHint:
-        "Downloaded from the official sherpa-onnx release to your app data folder. Kept across restarts; not included in backups.",
+        "Downloaded from the official sherpa-onnx release to your app data folder, along with a ~2 MB speech-detection model shared by both on-device engines. Kept across restarts; not included in backups.",
       parakeetDownload: "Download model",
       parakeetRedownload: "Re-download",
       parakeetDownloading: "Downloading… ({index}/{count})",
@@ -1243,6 +1191,28 @@ export const en = {
     markKnownTitle: 'Mark "{label}" as mastered?',
     markKnownDesc:
       "This resets its active error counters. The evidence timeline stays available.",
+    agentData: {
+      title: "Agent observations and proposals",
+      description:
+        "Background observers save readable notes here. Any proposed learning-data change still requires your confirmation before code applies it.",
+      pendingTitle: "Changes waiting for review ({n})",
+      observationsTitle: "Recent observations ({n})",
+      confirm: "Confirm change",
+      dismiss: "Dismiss",
+      loadMore: "Load older observations",
+      proposalApplied: "Applied {n} learning-data change(s).",
+    },
+    signal: {
+      error: "Marked wrong",
+      correct: "Used correctly",
+      introduced: "Newly introduced",
+      gap: "Expression gap",
+    },
+    explanation: {
+      explain: "Explain this point",
+      loading: "Explaining…",
+      regenerate: "Explain again",
+    },
     history: {
       toggle: "Evidence timeline",
       empty: "No recorded observations for this item yet.",
@@ -1413,7 +1383,7 @@ export const en = {
     type: "Type",
     observerTitle: "Observer Agent",
     observerDesc:
-      "Observes your input in the background each turn, leaving a note in the coach panel.",
+      "Observes your input in the background each turn, leaving a note in Learning Data.",
     actionTitle: "Conversation Derive Agent",
     actionDesc: "Generates a new conversation after you tap the button.",
     readableData: "Readable data",
@@ -1444,10 +1414,10 @@ export const en = {
     outputModeLabel: "Output",
     outputModePanel: "Panel below",
     outputModeReplace: "Replace the reply in place",
-    outputModeCoach: "Note in the Coach panel",
+    outputModeCoach: "Save a note to Learning Data",
     outputModeMemory: "Suggest a learning-data change",
     outputPreviewReplyTransformer:
-      "Output → depends on the mode you pick above (panel / replace / Coach note / memory proposal).",
+      "Output → depends on the mode you pick above (panel / replace / Learning Data note / review proposal).",
     customImpactObserver:
       "Impact: runs in the background during practice. If write-back is enabled, it can only create review proposals that you confirm later.",
     customImpactAction:
@@ -1507,14 +1477,14 @@ export const en = {
     importedPackageSkipped:
       "{n} identical item(s) were already installed and were skipped.",
     outputPreviewObserver:
-      "Output → a note in the coach panel (memory_proposals require your confirmation before writing)",
+      "Output → a note in Learning Data (memory_proposals require your confirmation before writing)",
     outputPreviewAction:
       "Output → a new conversation context, automatically starts a new conversation",
     entryMeta: {
       auto_turn: {
         label: "Every turn (auto)",
         intro:
-          "These capabilities run automatically in the background every time you speak; results appear in the coach panel.",
+          "These capabilities run automatically in the background every time you speak; results appear in Learning Data.",
       },
       selection: {
         label: "On text selection",
@@ -1541,7 +1511,7 @@ export const en = {
       },
     },
     entryIo: {
-      auto_turn: "Your sentence → corrections / notes in the coach panel",
+      auto_turn: "Your sentence → inline corrections / Learning Data notes",
       selection: "Selected text + context → native-language analysis",
       reply_action: "Current reply → explanation / bilingual reading",
       message_action: "Your message → a transformed view / note / proposal",
@@ -1564,7 +1534,7 @@ export const en = {
       },
       drillObserver: {
         title: "Drill observer",
-        desc: "Runs a drill template's own observer instructions after each answer in that drill — extra notes in the coach panel.",
+        desc: "Runs a drill template's own observer instructions after each answer in that drill — extra notes in Learning Data.",
       },
       explain: {
         title: "Reply Explanation",
@@ -1814,7 +1784,7 @@ export const en = {
       },
       observer: {
         title: "Create a custom Observer",
-        body: "Let it observe each turn from the sidelines and put results in the coach panel. Any learning-data change is shown for your confirmation before deterministic code applies it.",
+        body: "Let it observe each turn from the sidelines and put results in Learning Data. Any learning-data change is shown for your confirmation before deterministic code applies it.",
       },
       lesson: {
         title: "Design a lesson",
@@ -1825,7 +1795,7 @@ export const en = {
     checklistRules: {
       r0: "First clarify the entry point: every turn automatically, text selection, reply button, derive new conversation, or lesson.",
       r1: "Then define the read scope: profile, weak items, expression gaps, today's conversation, review candidates, or mastered items.",
-      r2: "Output must be verifiable: coach panel annotation, structured proposal, lesson reply, or new conversation context.",
+      r2: "Output must be verifiable: Learning Data annotation, structured proposal, lesson reply, or new conversation context.",
       r3: "Don't let agents directly change counts, keys, providers, or key settings; those are handled only by code and user-confirmed actions.",
       r4: "Reuse stable mastery_keys for the same class of learning problem, otherwise review and statistics get fragmented.",
     },

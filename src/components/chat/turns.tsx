@@ -31,7 +31,6 @@ import {
   actionShortcutLabel,
   useKeybindings,
 } from "../../lib/app-actions";
-import { onAppEvent } from "../../lib/app-events";
 import { type DisplayError, describeError } from "../../lib/error-display";
 import { languageToBcp47 } from "../../lib/language";
 import {
@@ -812,15 +811,6 @@ export const UserTurn = memo(function UserTurn({
   // "more natural" rewrite renders inside the bubble rather than dropping below,
   // so it is independent and not part of this coordination.
   const [activePanelId, setActivePanelId] = useState<ActivePanelId>(null);
-  // The coach focus card can ask this turn to open a specific detail panel
-  // (gap / grammar) via panel-command; it targets us by `${turn.id}:` prefix.
-  useEffect(
-    () =>
-      onAppEvent("panel-command", ({ panelId }) => {
-        if (panelId.startsWith(`${turn.id}:`)) setActivePanelId(panelId);
-      }),
-    [turn.id],
-  );
   // Dictation transcribes a fixed target sentence: there is no "more natural" rendering of the learner's attempt.
   const idiomatic =
     variant === "dictation" ? null : idiomaticText(turn.analysis);
@@ -1095,8 +1085,8 @@ export function DerivedContextBanner({
 }
 
 // One turn = user input + partner reply + (collapsed by default) activity row.
-// The activity row consolidates progressive disclosure for the turn: the center stays light,
-// details expand on demand. When the coach panel is open, details go to the right panel; only the conversation is rendered here.
+// The activity row consolidates progressive disclosure for the turn: the center
+// stays light and message-specific details expand in place on demand.
 type TurnCardProps = {
   turnId: string;
   live: boolean;

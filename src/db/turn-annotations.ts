@@ -1,7 +1,19 @@
 import { desc, eq } from "drizzle-orm";
 import { emitAppEvent } from "../lib/app-events";
 import { db } from "./client";
-import { type TurnAnnotation, turn, turnAnnotation } from "./schema";
+import { ensureLegacyConversationLanguageScope } from "./mastery-scope";
+import {
+  conversation,
+  type TurnAnnotation,
+  turn,
+  turnAnnotation,
+} from "./schema";
+
+export interface LearningDataAnnotation extends TurnAnnotation {
+  conversationId: string;
+  conversationTitle: string;
+  turnCreatedAt: number;
+}
 
 function payloadJson(payload: unknown): string | null {
   if (payload == null) return null;
@@ -25,12 +37,11 @@ export async function createTurnAnnotation(input: {
     payloadJson: payloadJson(input.payload),
     createdAt: Date.now(),
   });
-  emitAppEvent("coach-data-changed", { turnId: input.turnId });
+  emitAppEvent("learning-data-changed", { turnId: input.turnId });
   return id;
 }
 
-// Conversation-scoped observations: join turn to gather every annotation across
-// the conversation, for the Coach Panel's whole-conversation review.
+// Conversation-scoped compatibility query used by older callers and imports.
 export async function listTurnAnnotationsForConversation(
   conversationId: string,
 ): Promise<TurnAnnotation[]> {
@@ -41,4 +52,36 @@ export async function listTurnAnnotationsForConversation(
     .where(eq(turn.conversationId, conversationId))
     .orderBy(desc(turnAnnotation.createdAt));
   return rows.map((r) => r.annotation);
+}
+
+// Learning Data is the single review surface for observer output. Include just
+// enough source metadata to make each note auditable without reopening the old
+// conversation-side Coach panel.
+export async function listRecentLearningDataAnnotations(
+  targetLanguage: string,
+  limit = 50,
+  offset = 0,
+): Promise<LearningDataAnnotation[]> {
+  const scope = await ensureLegacyConversationLanguageScope(targetLanguage);
+  const rows = await db
+    .select({
+      id: turnAnnotation.id,
+      turnId: turnAnnotation.turnId,
+      agentId: turnAnnotation.agentId,
+      title: turnAnnotation.title,
+      bodyMd: turnAnnotation.bodyMd,
+      payloadJson: turnAnnotation.payloadJson,
+      createdAt: turnAnnotation.createdAt,
+      conversationId: conversation.id,
+      conversationTitle: conversation.title,
+      turnCreatedAt: turn.createdAt,
+    })
+    .from(turnAnnotation)
+    .innerJoin(turn, eq(turnAnnotation.turnId, turn.id))
+    .innerJoin(conversation, eq(turn.conversationId, conversation.id))
+    .where(eq(conversation.targetLanguage, scope))
+    .orderBy(desc(turnAnnotation.createdAt))
+    .limit(Math.max(1, Math.min(200, Math.floor(limit))))
+    .offset(Math.max(0, Math.floor(offset)));
+  return rows;
 }

@@ -84,9 +84,9 @@ export function isListeningKey(key: string): boolean {
   return normalizeKey(key).startsWith(LISTENING_KEY_PREFIX);
 }
 
-// Keys from the isolated listening dimension and legacy dictation aggregate. Turn analyses
-// carry them, but they are not production "memory" — display surfaces (e.g. the coach panel's conversation-memory
-// section) skip them, matching the SQL-side excludeListeningKeys.
+// Keys from the isolated listening dimension and legacy dictation aggregate.
+// Turn analyses carry them, but they are not production "memory" — Learning
+// Data's mastery list skips them, matching the SQL-side excludeListeningKeys.
 export function isIsolatedDrillKey(key: string): boolean {
   const k = normalizeKey(key);
   return k.startsWith(LISTENING_KEY_PREFIX) || k.startsWith("dictation:");
