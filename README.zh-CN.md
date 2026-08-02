@@ -195,6 +195,21 @@ pnpm install
 pnpm dev
 ```
 
+`pnpm dev` 会同时启动 Vite 前端和 Electron 主进程 / preload，并在前端改动时
+热更新、在原生代码改动时自动重启。开发期间保持这个命令运行，结束时按
+`Ctrl+C`。请在实际运行应用的操作系统上安装依赖；语音和凭据相关的原生包按
+平台区分，不能在 macOS 与 Windows 之间直接复用 `node_modules`。
+
+### 配置模型 provider
+
+1. 用 `pnpm dev` 启动 Converloop。
+2. 打开**设置**，选择模型 provider 和模型。
+3. 在应用内填写凭据，或完成可用的 OAuth 登录流程。
+
+凭据会保存在操作系统的安全凭据库中。不要把 provider key 写进 `.env`、
+`VITE_*`、shell 历史或源码：Vite 会把 `VITE_*` 值嵌入前端资源。仓库中的
+`.env.example` 只有说明，不包含任何凭据。
+
 <details>
 <summary><strong>开发命令</strong></summary>
 
@@ -206,8 +221,39 @@ pnpm dev
 | `pnpm check` | 运行 Biome 和 TypeScript 检查 |
 | `pnpm format` | 应用格式化修复 |
 | `pnpm dist` | 用 electron-builder 构建桌面安装包 |
+| `pnpm verify:package` | 检查打包结果是否包含原生模块 |
 
 </details>
+
+### 本地打包
+
+```bash
+pnpm dist
+```
+
+产物写入 `release/`。命令会按当前操作系统打包，并在结束前检查 Electron
+归档以及原生凭据 / 语音模块。没有签名凭据时，本地 macOS 包不会签名；官方
+发布构建会在 CI 中完成签名和公证。
+
+### 备份或迁移学习数据
+
+使用应用内的**导出**和**导入**在安装之间迁移学习数据。备份包含对话、学习
+证据、学习档案和明确支持的非密设置；API key 与 OAuth token 永远不会进入
+备份。跨平台交换格式见
+[`docs/converloop-portable-backup-v1.schema.json`](docs/converloop-portable-backup-v1.schema.json)。
+
+## 仓库结构
+
+| 路径 | 用途 |
+|---|---|
+| `src/` | React 前端、学习 Agent、数据库查询和界面 |
+| `electron/` | Electron 主进程、preload bridge、IPC handler 和原生模块 |
+| `scripts/` | 开发启动器、Electron 打包和产物校验 |
+| `docs/design.md` | 公开的产品边界和长期架构原则 |
+| `docs/converloop-portable-backup-v1.schema.json` | 公开的学习数据交换 schema |
+
+本地凭据、编辑器启动配置、生成的构建产物和内部排期材料均已加入忽略规则，
+不应提交到仓库。
 
 ## Converloop 如何构建
 
@@ -220,7 +266,7 @@ Converloop 使用 Electron、React 19、TypeScript、Vite、SQLite（Node 内置
 | 文档 | 内容 |
 |---|---|
 | [docs/design.md](docs/design.md) | 当前产品形态、核心设计原则和后续开发指导 |
-| [AGENTS.md](AGENTS.md) | 本仓库 AI coding agent 工作规则 |
+| [docs/converloop-portable-backup-v1.schema.json](docs/converloop-portable-backup-v1.schema.json) | 学习数据交换 schema |
 
 这让 `mastery_key` 能跨句稳定，也让学习状态变化可追溯、可测试。当前产品形态与长期设计原则见 [docs/design.md](docs/design.md)，实现细节以代码和测试为准。
 
@@ -234,6 +280,9 @@ pnpm test
 ```
 
 外部贡献依据[贡献者许可协议](CLA.md)接受。
+
+提交 Pull Request 前也请确认 diff 中没有凭据、本机绝对路径、签名证书、生成的
+`release/` 产物或内部排期材料。
 
 ## 许可证
 

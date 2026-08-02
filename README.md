@@ -208,6 +208,24 @@ pnpm install
 pnpm dev
 ```
 
+`pnpm dev` starts the Vite renderer and the Electron main/preload processes
+together, with hot reload for renderer changes and automatic restarts for native
+code changes. Keep this command running while developing and press `Ctrl+C` to
+stop it. Install dependencies on the operating system where you will run the app;
+native speech and credential packages are platform-specific and `node_modules`
+should not be copied between macOS and Windows.
+
+### Configure a provider
+
+1. Start Converloop with `pnpm dev`.
+2. Open **Settings** and select a model provider and model.
+3. Enter the credential or complete the available OAuth sign-in flow in the app.
+
+Credentials are stored in the operating system's secure credential vault. Do not
+put provider keys in `.env`, `VITE_*`, shell history, or source files: Vite embeds
+`VITE_*` values into renderer assets. The checked-in `.env.example` intentionally
+contains guidance only and no credentials.
+
 <details>
 <summary><strong>Development commands</strong></summary>
 
@@ -219,8 +237,41 @@ pnpm dev
 | `pnpm check` | Run Biome and TypeScript checks |
 | `pnpm format` | Apply formatting fixes |
 | `pnpm dist` | Build desktop packages with electron-builder |
+| `pnpm verify:package` | Verify that a packaged app contains its native modules |
 
 </details>
+
+### Package locally
+
+```bash
+pnpm dist
+```
+
+Artifacts are written to `release/`. The command packages the current platform,
+then checks the Electron archive and native credential/speech modules before it
+finishes. Local macOS packages are unsigned unless signing credentials are
+provided; official release builds sign and notarize in CI.
+
+### Back up or move learning data
+
+Use the in-app **Export** and **Import** actions to move learning data between
+installs. Backups contain conversations, learning evidence, the learning profile,
+and explicitly supported non-secret settings; API keys and OAuth tokens never enter
+the backup. The portable exchange shape is documented in
+[`docs/converloop-portable-backup-v1.schema.json`](docs/converloop-portable-backup-v1.schema.json).
+
+## Repository map
+
+| Path | Purpose |
+|---|---|
+| `src/` | React renderer, learning agents, database queries, and UI |
+| `electron/` | Electron main process, preload bridge, IPC handlers, and native modules |
+| `scripts/` | Development runner, Electron bundling, and package verification |
+| `docs/design.md` | Public product boundaries and long-term architecture principles |
+| `docs/converloop-portable-backup-v1.schema.json` | Public portable-backup JSON schema |
+
+Local credentials, editor launch settings, generated builds, and private planning
+notes are intentionally ignored and should never be committed.
 
 ## How Converloop is built
 
@@ -233,7 +284,7 @@ Its architectural rule is simple:
 | Document | Contents |
 |---|---|
 | [docs/design.md](docs/design.md) | Current product shape, core design principles, and development guidance |
-| [AGENTS.md](AGENTS.md) | Working rules for AI coding agents in this repository |
+| [docs/converloop-portable-backup-v1.schema.json](docs/converloop-portable-backup-v1.schema.json) | Portable learning-data exchange schema |
 
 This keeps `mastery_key` stable across sentences and makes learning-state changes traceable and testable. See [docs/design.md](docs/design.md) for the product shape and long-term design principles. Implementation details live in code and tests.
 
@@ -247,6 +298,10 @@ pnpm test
 ```
 
 External contributions are accepted under the [Contributor License Agreement](CLA.md).
+
+Before opening a pull request, also check that no credentials, local absolute paths,
+signing certificates, generated `release/` output, or private planning notes are
+included in the diff.
 
 ## License
 

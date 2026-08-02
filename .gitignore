@@ -46,6 +46,10 @@ craft-agents-oss-main/
 .superpowers/
 .worktrees/
 
+# Internal review and planning notes; keep these out of public commits.
+/docs/architecture-review-*.md
+/docs/improvement-plan-*.md
+
 # Internal AI-agent guidance, not published
 /AGENTS.md
 /CLAUDE.md
