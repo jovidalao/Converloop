@@ -51,6 +51,11 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
+      - name: Verify Electron bundles before packaging
+        shell: bash
+        run: |
+          test -s dist-electron/main.cjs
+          test -s dist-electron/preload.cjs
       - name: Package macOS application directory
         if: runner.os == 'macOS'
         env:

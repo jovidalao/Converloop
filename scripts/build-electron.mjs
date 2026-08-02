@@ -4,6 +4,8 @@
 // Node-side code. Both outputs are CommonJS: Electron's preload must be CJS, and
 // keeping main.js CJS lets it `require` the native addons directly.
 import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
 const { version } = JSON.parse(readFileSync("package.json", "utf8"));
@@ -42,7 +44,15 @@ export const entries = [
   },
 ];
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Compare filesystem paths instead of hand-building a file URL. On Windows
+// `process.argv[1]` uses a drive letter and backslashes while `import.meta.url`
+// is a URL, so the old string comparison silently skipped the build step there.
+const invokedDirectly =
+  process.argv[1] !== undefined &&
+  path.resolve(process.argv[1]) ===
+    path.resolve(fileURLToPath(import.meta.url));
+
+if (invokedDirectly) {
   await Promise.all(
     entries.map((entry) =>
       build({ ...sharedOptions, ...entry, minify: true, sourcemap: false }),
