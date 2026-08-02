@@ -13,8 +13,8 @@ import { getAppPortalContainer } from "@/lib/portal-container";
 
 /**
  * A promise-based confirmation dialog. Replaces the native window.confirm() —
- * which in Tauri's macOS WKWebView doesn't show a dialog and just returns false,
- * making delete-style actions feel like "nothing happened" on click. Usage:
+ * which is inconsistent across embedded desktop renderers and blocks the UI
+ * thread. Usage:
  *
  *   const confirm = useConfirm();
  *   if (await confirm({ title: 'Delete conversation "X"?', description: "This can't be undone." })) { ... }

@@ -1,8 +1,7 @@
 // Lightweight platform detection for window-chrome / styling decisions.
-// The webview UA is reliable across our targets: WebView2 (Windows) contains
-// "Windows", WKWebView (macOS) contains "Macintosh". Synchronous (no plugin) so
-// it can run before first paint to avoid chrome flicker. Guarded for non-browser
-// (test / SSR) contexts where navigator is undefined.
+// Electron's Chromium UA carries the host OS on every target. This stays
+// synchronous so it can run before first paint and avoid chrome flicker, with a
+// guard for test/SSR contexts where navigator is undefined.
 function ua(): string {
   return typeof navigator === "undefined" ? "" : navigator.userAgent;
 }

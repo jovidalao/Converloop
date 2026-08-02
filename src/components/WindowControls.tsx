@@ -1,11 +1,11 @@
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useState } from "react";
 import { useTranslation } from "@/i18n";
+import { getCurrentWindow } from "../native/window";
 
 // Caption controls for the frameless Windows window: minimize / maximize-restore
 // / close, flush to the top-right corner of the topbar. macOS uses native traffic
 // lights (top-left) instead, so the caller renders this only on Windows. Buttons
-// are <button>s inside the drag region, so the global `[data-tauri-drag-region]
+// are <button>s inside the drag region, so the global `[data-drag-region]
 // button { app-region: no-drag }` rule keeps them clickable and startTopbarDrag
 // already bails on button targets.
 

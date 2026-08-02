@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => {
   const tableRows = new Map<unknown, Record<string, unknown>[]>();
   let profile: string | null = null;
   let failInsertFor: unknown = null;
+  let desktopRuntime = false;
 
   const db = {
     select: vi.fn(() => ({
@@ -45,6 +46,11 @@ const mocks = vi.hoisted(() => {
     writeProfile: vi.fn(async (value: string) => {
       profile = value;
     }),
+    invoke: vi.fn(async () => undefined),
+    isDesktopRuntime: vi.fn(() => desktopRuntime),
+    setDesktopRuntime(value: boolean) {
+      desktopRuntime = value;
+    },
     setProfile(value: string | null) {
       profile = value;
     },
@@ -62,7 +68,10 @@ vi.mock("../profile/profile", () => ({
   readProfileRaw: mocks.readProfileRaw,
   writeProfile: mocks.writeProfile,
 }));
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("../native", () => ({
+  invoke: mocks.invoke,
+  isDesktopRuntime: mocks.isDesktopRuntime,
+}));
 
 import {
   buildBackupBundle,
@@ -105,6 +114,9 @@ beforeEach(() => {
   mocks.db.insert.mockClear();
   mocks.readProfileRaw.mockClear();
   mocks.writeProfile.mockClear();
+  mocks.invoke.mockClear();
+  mocks.isDesktopRuntime.mockClear();
+  mocks.setDesktopRuntime(false);
   mocks.setProfile(null);
   mocks.resetFailure();
   vi.stubGlobal("localStorage", memoryStorage());
@@ -219,6 +231,24 @@ describe("portable backup validation", () => {
 });
 
 describe("portable restore", () => {
+  it("delegates desktop table replacement to one native transaction", async () => {
+    mocks.setDesktopRuntime(true);
+    const { bundle } = parseBackupBundle(JSON.stringify(iosFixture));
+
+    await importBackupBundle(bundle);
+
+    expect(mocks.invoke).toHaveBeenCalledTimes(1);
+    expect(mocks.invoke).toHaveBeenCalledWith("restore_backup_tables", {
+      plan: expect.arrayContaining([
+        expect.objectContaining({ name: "conversation" }),
+        expect.objectContaining({ name: "turn" }),
+        expect.objectContaining({ name: "mastery_item" }),
+        expect.objectContaining({ name: "mastery_event" }),
+      ]),
+    });
+    expect(mocks.db.delete).not.toHaveBeenCalled();
+  });
+
   it("replaces shared learning data while preserving device settings and desktop-only projects", async () => {
     const originalConfig = {
       providerType: "openai",

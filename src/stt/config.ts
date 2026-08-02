@@ -10,7 +10,8 @@ import { languageToBcp47 } from "../lib/language";
 //    local whisper servers…), batch record-then-upload.
 //  - parakeet: NVIDIA Parakeet TDT 0.6B V3, runs fully on-device via sherpa-onnx
 //    (no key, no network after download). Batch only — no streaming. 25 European
-//    languages, NO Chinese/Japanese/Korean. See stt/local.ts + src-tauri/stt_local.rs.
+//    languages, NO Chinese/Japanese/Korean. See stt/local.ts and the Electron
+//    local STT module.
 //  - qwen3: Qwen3-ASR 0.6B int8, same on-device sherpa-onnx path as parakeet.
 //    Batch only. Good local pick for Chinese/Cantonese; Japanese/Korean coverage is
 //    not claimed until verified with downloaded model tests.

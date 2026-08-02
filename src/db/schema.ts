@@ -19,7 +19,8 @@ export const TURN_ORIGIN_VALUES = [
 
 export type TurnOrigin = (typeof TURN_ORIGIN_VALUES)[number];
 
-// Mirrors src-tauri's migration (create_mastery_item). Both sides kept in sync manually.
+// Mirrors the native migration history in electron/modules/migrations.ts. The
+// schema sync test keeps both sides aligned.
 export const masteryItem = sqliteTable(
   "mastery_item",
   {
@@ -84,7 +85,7 @@ export const masteryEvent = sqliteTable("mastery_event", {
 
 export type MasteryEvent = typeof masteryEvent.$inferSelect;
 
-// Conversation (left-side conversation list). Mirrors src-tauri migration v3 (create_conversation).
+// Conversation (left-side conversation list). Mirrors native migration v3.
 export const conversation = sqliteTable("conversation", {
   id: text("id").primaryKey(),
   // Normalized target-language scope captured when the conversation is

@@ -1,4 +1,4 @@
-// Rough token estimation (pure logic, unit-testable; no DB/Tauri/tokenizer).
+// Rough token estimation (pure logic, unit-testable; no DB/native APIs/tokenizer).
 // Purpose: determine whether "the full prompt for the next turn" is approaching the context limit, triggering auto-compression (see summary-runner).
 // Deliberately no real tokenizer: in BYOK mode the model is unknown, tokenizers are inaccurate for non-target models, and they add unnecessary bundle size.
 // Estimation errors are fine — the 70% high-water mark already leaves 30% headroom; deviations are absorbed by that buffer.

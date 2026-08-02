@@ -184,17 +184,15 @@ Windows 是一等目标，构建会在 CI 中检查。目前还不发布打包�
 
 ### 前置依赖
 
-- Node.js 22
+- Node.js 24
 - 通过 Corepack 使用 pnpm 11
-- Rust stable
-- 当前系统所需的 [Tauri v2 前置依赖](https://v2.tauri.app/start/prerequisites/)
 
 ```bash
 git clone https://github.com/jovidalao/Converloop.git
 cd Converloop
 corepack enable
 pnpm install
-pnpm tauri dev
+pnpm dev
 ```
 
 <details>
@@ -202,20 +200,18 @@ pnpm tauri dev
 
 | 命令 | 用途 |
 |---|---|
-| `pnpm tauri dev` | 启动桌面端与 Vite HMR |
-| `pnpm build` | TypeScript 检查并构建前端 |
+| `pnpm dev` | 启动桌面端与 Vite HMR |
+| `pnpm build` | TypeScript 检查并构建前端与 Electron 产物 |
 | `pnpm test` | 运行 Vitest |
 | `pnpm check` | 运行 Biome 和 TypeScript 检查 |
 | `pnpm format` | 应用格式化修复 |
-| `pnpm tauri build` | 构建桌面安装包 |
-
-不要随手运行 `cargo update`：`Cargo.lock` 刻意把 `bitflags` 固定在 `2.9.1`，因为较新版本目前会在这个技术栈中触发 `dispatch2` 宏递归编译失败。
+| `pnpm dist` | 用 electron-builder 构建桌面安装包 |
 
 </details>
 
 ## Converloop 如何构建
 
-Converloop 使用 Tauri v2、Rust、React 19、TypeScript、Vite、SQLite + Drizzle、Zod、Vitest 和 Biome。
+Converloop 使用 Electron、React 19、TypeScript、Vite、SQLite（Node 内置 `node:sqlite`）+ Drizzle、Zod、Vitest 和 Biome。
 
 它的架构铁律很简单：
 

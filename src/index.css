@@ -705,17 +705,17 @@
   }
 }
 
-/* Tauri window-drag region (recommended attrs); interactive children opt out. */
-*[data-tauri-drag-region] {
+/* Native window-drag region; interactive children opt out. */
+*[data-drag-region] {
   app-region: drag;
   -webkit-app-region: drag;
 }
-[data-tauri-drag-region] button,
-[data-tauri-drag-region] input,
-[data-tauri-drag-region] textarea,
-[data-tauri-drag-region] select,
-[data-tauri-drag-region] a,
-[data-tauri-drag-region] [data-no-window-drag] {
+[data-drag-region] button,
+[data-drag-region] input,
+[data-drag-region] textarea,
+[data-drag-region] select,
+[data-drag-region] a,
+[data-drag-region] [data-no-window-drag] {
   app-region: no-drag;
   -webkit-app-region: no-drag;
 }

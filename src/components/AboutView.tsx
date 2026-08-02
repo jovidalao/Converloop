@@ -1,4 +1,3 @@
-import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   BookOpenTextIcon,
   DownloadIcon,
@@ -11,6 +10,7 @@ import { version } from "../../package.json";
 import { useTranslation } from "../i18n";
 import { DESIGN_DOC_URL, GITHUB_URL, WEBSITE_URL } from "../lib/links";
 import { checkForUpdate } from "../lib/update-check";
+import { openUrl } from "../native/shell";
 
 type UpdateStatus =
   | { kind: "idle" }

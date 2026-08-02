@@ -201,7 +201,7 @@ Persona、participant、关系记忆和已移除的 message 结构只作为旧�
 
 凭据使用操作系统安全存储：macOS Keychain、Windows Credential Manager、Linux Secret Service。旧版 `secrets.json` 只作为一次性迁移输入：成功写入系统凭据库后才删除，之后不再回退写入文件。
 
-WebView 只能提交新凭据、删除凭据或查询某个 account 是否存在，不能读回已保存的 API key、access token 或 refresh token。模型、OAuth、云端 STT/TTS 和实时 WebSocket 请求只携带类型化 credential reference；Rust 在原生网络边界内读取凭据、刷新 OAuth、注入固定认证头，并按进程缓存存在与缺失状态。缓存随进程退出消失，set/delete 立即更新。启动不扫描 provider，不从 `VITE_*` 或前端 bundle 注入默认密钥；界面只在当前 provider 真正需要或用户展开对应设置时查询状态。自动化测试使用 mock vault，不访问用户凭据库。
+WebView 只能提交新凭据、删除凭据或查询某个 account 是否存在，不能读回已保存的 API key、access token 或 refresh token。模型、OAuth、云端 STT/TTS 和实时 WebSocket 请求只携带类型化 credential reference；Electron 主进程在原生网络边界内读取凭据、刷新 OAuth、注入固定认证头，并按进程缓存存在与缺失状态。缓存随进程退出消失，set/delete 立即更新。启动不扫描 provider，不从 `VITE_*` 或前端 bundle 注入默认密钥；界面只在当前 provider 真正需要或用户展开对应设置时查询状态。自动化测试使用 mock vault，不访问用户凭据库。
 
 发布构建必须使用稳定代码签名，让操作系统可以把授权绑定到同一应用身份。无稳定签名的本地开发构建可能在重编译后被 Keychain 视为新程序；这属于开发环境身份变化，不能通过降低生产凭据访问控制来规避。
 
@@ -216,7 +216,7 @@ WebView 只能提交新凭据、删除凭据或查询某个 account 是否存在
 - hover 不能是唯一入口；键盘和可见按钮必须提供等价路径。
 - 导入备份、材料和训练包支持文件选择与拖放，拖放前先展示类型、范围和替换影响。
 - 新功能覆盖空态、加载态、失败恢复、窄窗口、键盘焦点和 reduced motion。
-- UI 语言只暴露完整翻译的语言；provider/Rust 错误通过稳定错误码映射到界面语言，不直接硬编码某一种语言。
+- UI 语言只暴露完整翻译的语言；provider/主进程错误通过稳定错误码映射到界面语言，不直接硬编码某一种语言。
 
 ## 开发判断标准
 

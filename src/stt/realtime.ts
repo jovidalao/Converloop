@@ -1,6 +1,6 @@
-import { Channel, invoke } from "@tauri-apps/api/core";
 import { loadConfig } from "../config";
 import { recordAiServiceFailure } from "../lib/ai-service-log";
+import { Channel, invoke } from "../native";
 import {
   hasSttApiKey,
   languageHintsFor,
@@ -9,8 +9,9 @@ import {
   SONIOX_STT_KEY_ACCOUNT,
 } from "./config";
 
-// The WebView captures PCM, while Rust owns the Soniox WebSocket and injects
-// the Keychain credential. Stored secrets never cross the native IPC boundary.
+// The renderer captures PCM, while the Electron main process owns the Soniox
+// WebSocket and injects the Keychain credential. Stored secrets never cross the
+// native IPC boundary.
 const FINALIZE_TIMEOUT_MS = 10_000;
 
 interface SonioxToken {
@@ -80,14 +81,17 @@ export async function startSonioxStream(handlers: {
   let finishReject: ((error: Error) => void) | null = null;
   let finalizeTimer: ReturnType<typeof setTimeout> | null = null;
   let sendChain: Promise<void> = Promise.resolve();
-  const events = new Channel<string>();
+  // stt_realtime_start returns after the socket opens, while events continue for
+  // the whole recording session. Keep this channel beyond that invocation and
+  // close it explicitly in teardown.
+  const events = new Channel<string>().keepAlive();
 
   const teardown = () => {
     if (settled) return;
     settled = true;
     if (finalizeTimer) clearTimeout(finalizeTimer);
     capture.port.onmessage = null;
-    events.onmessage = () => {};
+    events.close();
     releaseMic();
     closeCtx();
     if (sessionId && !serverFinished) {
@@ -155,6 +159,7 @@ export async function startSonioxStream(handlers: {
       onEvent: events,
     });
   } catch (error) {
+    events.close();
     releaseMic();
     closeCtx();
     throw error instanceof Error ? error : new Error(String(error));

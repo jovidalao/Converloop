@@ -1,4 +1,3 @@
-import { invoke } from "@tauri-apps/api/core";
 import { z } from "zod";
 import { loadConfig } from "../config";
 import { db } from "../db/client";
@@ -16,6 +15,7 @@ import {
   turn,
   turnAnnotation,
 } from "../db/schema";
+import { invoke, isDesktopRuntime } from "../native";
 import { readProfileRaw, writeProfile } from "../profile/profile";
 import { learningOnlyProfile } from "../profile/sanity";
 import {
@@ -1710,7 +1710,7 @@ async function readTableSnapshot(
 }
 
 async function applyTablePlan(plan: TableRestorePlan[]): Promise<void> {
-  if ((globalThis as typeof globalThis & { isTauri?: boolean }).isTauri) {
+  if (isDesktopRuntime()) {
     await invoke("restore_backup_tables", { plan });
     return;
   }
@@ -1774,11 +1774,10 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-// The SQL plugin exposes pooled statements but no transaction handle pinned to
-// one SQLite connection. A JavaScript BEGIN/COMMIT sequence could therefore
-// cross connections. We instead do a complete, non-mutating preflight, retain
-// an in-memory snapshot of every affected table, and restore that snapshot if
-// any database/profile/settings write fails.
+// The desktop bridge replaces all selected tables in one main-process SQLite
+// transaction. Browser-only tests use the Drizzle fallback above; both paths
+// still retain a preflight snapshot so profile/settings failures can restore the
+// previous state as a second transaction.
 export async function importBackupBundle(bundle: BackupBundle): Promise<void> {
   const plan = prepareRestorePlan(bundle);
   const [snapshot, previousProfile] = await Promise.all([

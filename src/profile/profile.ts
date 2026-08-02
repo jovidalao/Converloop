@@ -1,6 +1,6 @@
-import { invoke } from "@tauri-apps/api/core";
 import type { AppConfig } from "../config";
 import { normalizeMasteryLanguageScope } from "../db/mastery-scope";
+import { invoke } from "../native";
 import { applyPreservedUserSections, learningOnlyProfile } from "./sanity";
 
 // Atomic read/write on the Rust side.

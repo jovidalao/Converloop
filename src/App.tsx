@@ -1,10 +1,4 @@
 import {
-  getCurrentWindow,
-  LogicalSize,
-  PhysicalPosition,
-  type PhysicalSize,
-} from "@tauri-apps/api/window";
-import {
   ChevronLeftIcon,
   ChevronRightIcon,
   Maximize2Icon,
@@ -17,7 +11,6 @@ import {
 } from "lucide-react";
 import {
   type CSSProperties,
-  type MouseEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   useCallback,
@@ -87,6 +80,13 @@ import {
   resolveReplyIdeasPanelLayout,
 } from "./lib/reply-ideas-layout";
 import { withViewTransition } from "./lib/view-transition";
+import { isDesktopRuntime } from "./native";
+import {
+  getCurrentWindow,
+  LogicalSize,
+  PhysicalPosition,
+  type PhysicalSize,
+} from "./native/window";
 import { flushMaintainerSoon } from "./profile/maintainer-runner";
 import { enforceLearningOnlyMemory } from "./profile/privacy-migration";
 import { reloadCustomRuntimeAgents } from "./runtime";
@@ -166,7 +166,7 @@ async function runStartupStep<T>(
   }
 }
 
-// Drizzle and the Tauri SQL plugin wrap the real failure (failed migration, missing
+// Drizzle and the SQLite bridge wrap the real failure (failed migration, missing
 // column, locked file…) in `cause`; show the whole chain so a pasted report is actionable.
 function formatStartupError(error: unknown): string {
   const parts: string[] = [];
@@ -335,7 +335,7 @@ function App() {
   // be relaxed before the shrink, or setSize would be clamped to it.
   useEffect(() => {
     localStorage.setItem("smallWindow", String(smallWindow));
-    if (!("__TAURI_INTERNALS__" in window)) return;
+    if (!isDesktopRuntime()) return;
     const win = getCurrentWindow();
     let cancelled = false;
     void (async () => {
@@ -828,19 +828,6 @@ function App() {
     }
   }
 
-  function startTopbarDrag(e: MouseEvent<HTMLElement>) {
-    if (e.button !== 0) return;
-    if (e.detail > 1) return;
-    const target = e.target;
-    if (
-      target instanceof HTMLElement &&
-      target.closest("button,input,textarea,select,a,[data-no-window-drag]")
-    )
-      return;
-    if (!("__TAURI_INTERNALS__" in window)) return;
-    void getCurrentWindow().startDragging();
-  }
-
   function startReplyIdeasResize(e: ReactPointerEvent) {
     e.preventDefault();
     const startX = e.clientX;
@@ -1042,12 +1029,8 @@ function App() {
         } as CSSProperties
       }
     >
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: custom Tauri chrome drag region */}
-      <header
-        className="codex-topbar"
-        data-tauri-drag-region
-        onMouseDown={startTopbarDrag}
-      >
+      {/* Dragging is handled natively by the app-region CSS on this attribute. */}
+      <header className="codex-topbar" data-drag-region>
         {!smallWindow && (
           <div className="codex-topbar-left">
             <TooltipProvider delayDuration={300}>

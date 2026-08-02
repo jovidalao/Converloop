@@ -1,5 +1,5 @@
-import { invoke } from "@tauri-apps/api/core";
 import { recordAiServiceFailure } from "../lib/ai-service-log";
+import { invoke } from "../native";
 import {
   hasSttApiKey,
   loadSttConfig,

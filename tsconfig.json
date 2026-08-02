@@ -1,8 +1,11 @@
 {
   "compilerOptions": {
-    "target": "ES2020",
+    /* The renderer only ever runs in this Electron build's Chromium, so the
+       language level is set by what that engine supports, not by browser
+       support matrices. The code already relies on ES2022 (Array.prototype.at). */
+    "target": "ES2022",
     "useDefineForClassFields": true,
-    "lib": ["ES2020", "DOM", "DOM.Iterable"],
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "module": "ESNext",
     "skipLibCheck": true,
 

@@ -1,5 +1,5 @@
-import { Channel, invoke } from "@tauri-apps/api/core";
 import { recordAiServiceFailure } from "../lib/ai-service-log";
+import { Channel, invoke } from "../native";
 
 // Local STT (parakeet = NVIDIA Parakeet TDT 0.6B V3, qwen3 = Qwen3-ASR 0.6B int8).
 // The model runs in Rust via sherpa-onnx; the frontend only:

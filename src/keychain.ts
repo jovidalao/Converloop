@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "./native";
 
 // OS secure credential vault wrapper (Rust side src/secrets.rs). The WebView
 // can ask whether an account exists and can replace/delete a user-entered

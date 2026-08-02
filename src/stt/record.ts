@@ -1,7 +1,7 @@
-// Microphone capture via MediaRecorder. WKWebView (macOS 12+) and WebView2 both
-// support getUserMedia once the app has OS microphone permission (macOS:
-// NSMicrophoneUsageDescription in src-tauri/Info.plist). Container preference:
-// mp4/aac on WebKit, webm/opus on Chromium — whisper-style endpoints accept both.
+// Microphone capture via MediaRecorder in Electron's Chromium renderer.
+// electron/main.ts restricts media permission to this renderer, and package.json
+// supplies macOS NSMicrophoneUsageDescription. Whisper-style endpoints accept
+// the preferred webm/opus container.
 const MIME_CANDIDATES = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm"];
 
 export interface FinishedRecording {

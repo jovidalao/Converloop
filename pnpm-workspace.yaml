@@ -1,2 +1,6 @@
 allowBuilds:
+  # Windows installer helper pulled in by electron-builder. Its install script
+  # only matters when building a Windows target, which electron-builder handles
+  # on demand, so it stays unbuilt here.
+  electron-winstaller: false
   esbuild: true

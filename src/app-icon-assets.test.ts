@@ -8,78 +8,28 @@ const SOURCE_SHA256 =
 
 const EXPECTED_PNG_SIZES = {
   "assets/brand/app-icon-source.png": 1024,
+  "assets/icon.png": 1024,
   "public/icon.png": 1024,
   "public/favicon-32x32.png": 32,
-  "src-tauri/icons/32x32.png": 32,
-  "src-tauri/icons/128x128.png": 128,
-  "src-tauri/icons/128x128@2x.png": 256,
-  "src-tauri/icons/icon.png": 512,
-  "src-tauri/icons/Square30x30Logo.png": 30,
-  "src-tauri/icons/Square44x44Logo.png": 44,
-  "src-tauri/icons/Square71x71Logo.png": 71,
-  "src-tauri/icons/Square89x89Logo.png": 89,
-  "src-tauri/icons/Square107x107Logo.png": 107,
-  "src-tauri/icons/Square142x142Logo.png": 142,
-  "src-tauri/icons/Square150x150Logo.png": 150,
-  "src-tauri/icons/Square284x284Logo.png": 284,
-  "src-tauri/icons/Square310x310Logo.png": 310,
-  "src-tauri/icons/StoreLogo.png": 50,
 } as const;
 
 const EXPECTED_ROUNDED_ICON_PATHS = [
+  "assets/icon.png",
   "public/icon.png",
   "public/favicon-32x32.png",
-  "src-tauri/icons/32x32.png",
-  "src-tauri/icons/128x128.png",
-  "src-tauri/icons/128x128@2x.png",
-  "src-tauri/icons/icon.png",
-  "src-tauri/icons/Square30x30Logo.png",
-  "src-tauri/icons/Square44x44Logo.png",
-  "src-tauri/icons/Square71x71Logo.png",
-  "src-tauri/icons/Square89x89Logo.png",
-  "src-tauri/icons/Square107x107Logo.png",
-  "src-tauri/icons/Square142x142Logo.png",
-  "src-tauri/icons/Square150x150Logo.png",
-  "src-tauri/icons/Square284x284Logo.png",
-  "src-tauri/icons/Square310x310Logo.png",
-  "src-tauri/icons/StoreLogo.png",
 ] as const;
 
 const EXPECTED_GENERATED_HASHES = {
+  "assets/icon.png":
+    "2d3a110cca7353be7c8a864b0464553b96b156e2887d0e38f3e29c12b84d6721",
+  "assets/icon.icns":
+    "2785e2795772a95395b6850bd5cbe9856154d1025e42931af1a8f8ab53956cb3",
+  "assets/icon.ico":
+    "787c4f10d421a099a3cd074919fd5abf5b59166bfab6b5c4366771456a222d99",
   "public/icon.png":
     "2d3a110cca7353be7c8a864b0464553b96b156e2887d0e38f3e29c12b84d6721",
   "public/favicon-32x32.png":
     "c41f9358de4e615bc8fcdf15dd6df96ac91ac07123c53bdbbb0aeec3044f93ef",
-  "src-tauri/icons/32x32.png":
-    "c41f9358de4e615bc8fcdf15dd6df96ac91ac07123c53bdbbb0aeec3044f93ef",
-  "src-tauri/icons/128x128.png":
-    "de1d9a6a8f61a53297d556742465da7245096da21560ae1da004e5f31f4ac7e3",
-  "src-tauri/icons/128x128@2x.png":
-    "8e674d6e164cb743248681ef98b5b9c0c9d91e31d876bf1be407a20fa9e5a6ae",
-  "src-tauri/icons/icon.png":
-    "1f7f926e756d34cf79a0b2637b6c011e96562c5ba939b7c1fc44390f77ac6912",
-  "src-tauri/icons/icon.ico":
-    "787c4f10d421a099a3cd074919fd5abf5b59166bfab6b5c4366771456a222d99",
-  "src-tauri/icons/Square30x30Logo.png":
-    "15131f9ce372d3eefd23839abe377cb9f13c6dd6825dfa97e5363d08d3b96551",
-  "src-tauri/icons/Square44x44Logo.png":
-    "e205dabc72a2ccbf9c17a1bb704de475e8282dd53db53bd054d61d86b5209395",
-  "src-tauri/icons/Square71x71Logo.png":
-    "9916408f5b7568d5390b03389891ca60065b3ec02c01270ff26574218a93cd00",
-  "src-tauri/icons/Square89x89Logo.png":
-    "3c37466abdd57397e084177b3af695ca1a1ab02f8d83e1d1152beb8be81934dd",
-  "src-tauri/icons/Square107x107Logo.png":
-    "91e9e91c2777ea30e919993bfff98cd5e969987c0197deb9b5f229a96626fc27",
-  "src-tauri/icons/Square142x142Logo.png":
-    "29ca539f2dfc4f4c76b22d7b865b0dda62f1ac200859301f1330111179286a6d",
-  "src-tauri/icons/Square150x150Logo.png":
-    "c78896f8622f043b2dedad00e0222567510e70eaaf9d6ee7cea5b7003382bf8f",
-  "src-tauri/icons/Square284x284Logo.png":
-    "a848604ec01e9ed571f0071480c272970b5a6746c7f0ea8858272b9e33de98eb",
-  "src-tauri/icons/Square310x310Logo.png":
-    "a5c701eda74abf75376a0c4dfd537c9d5850c21a78f3476fec56630ac72430ab",
-  "src-tauri/icons/StoreLogo.png":
-    "ba03e1b59c7deca002c4ef1b7c7ef8dcff0e4bfbafc47d3cac73a64edf9798d8",
 } as const;
 
 function repositoryFile(path: string): URL {
@@ -240,7 +190,7 @@ function readRgbaPngBounds(path: string): PngBounds {
   };
 }
 
-describe("Tauri app icon assets", () => {
+describe("Electron app icon assets", () => {
   it.each(
     EXPECTED_ROUNDED_ICON_PATHS,
   )("%s uses the coordinated rounded rectangle and optical margins", (path) => {
@@ -305,13 +255,13 @@ describe("Tauri app icon assets", () => {
   });
 
   it("contains the required Windows ICO representations", () => {
-    expect(readIcoSizes("src-tauri/icons/icon.ico")).toEqual(
+    expect(readIcoSizes("assets/icon.ico")).toEqual(
       expect.arrayContaining([16, 24, 32, 48, 64, 256]),
     );
   });
 
   it("contains the standard macOS ICNS representations", () => {
-    expect(readIcnsTypes("src-tauri/icons/icon.icns")).toEqual(
+    expect(readIcnsTypes("assets/icon.icns")).toEqual(
       expect.arrayContaining(["ic07", "ic08", "ic09", "ic10"]),
     );
   });
@@ -333,12 +283,22 @@ describe("Tauri app icon assets", () => {
     expect(existsSync(repositoryFile("public/icon.svg"))).toBe(false);
   });
 
-  it("rebuilds the native development binary when icon inputs change", () => {
-    const buildScript = readFileSync(
-      repositoryFile("src-tauri/build.rs"),
-      "utf8",
-    );
+  it("binds the Electron packages to the migrated native icon resources", () => {
+    const manifest = JSON.parse(
+      readFileSync(repositoryFile("package.json"), "utf8"),
+    ) as {
+      main?: string;
+      build?: {
+        directories?: { buildResources?: string };
+        mac?: { icon?: string };
+        win?: { icon?: string };
+      };
+    };
 
-    expect(buildScript).toContain("cargo:rerun-if-changed=icons");
+    expect(manifest.main).toBe("dist-electron/main.cjs");
+    expect(manifest.build?.directories?.buildResources).toBe("assets");
+    expect(manifest.build?.mac?.icon).toBe("icon.icns");
+    expect(manifest.build?.win?.icon).toBe("icon.ico");
+    expect(existsSync(repositoryFile("src-tauri"))).toBe(false);
   });
 });

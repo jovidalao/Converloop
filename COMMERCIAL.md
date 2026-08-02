@@ -38,7 +38,7 @@ private repositories and are never committed here.
 
 ### In this public repository (AGPL)
 
-- The desktop app shell (Tauri + React/TypeScript).
+- The desktop app shell (Electron + React/TypeScript).
 - The agent engine: conversation, tutor, profile maintainer, summarize.
 - The drill/training system and capability registry.
 - Mastery tracking, spaced repetition, and local learning stats.

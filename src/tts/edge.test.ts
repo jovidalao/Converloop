@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { TtsConfig } from "./config";
 
-// Shared mocks: Tauri invoke (Rust synthesis command), cache (no IndexedDB), config (no localStorage read).
+// Shared mocks: native synthesis invocation, cache (no IndexedDB), and config
+// (no localStorage read).
 const mocks = vi.hoisted(() => ({
   invoke: vi.fn(),
   loadTtsConfig: vi.fn(),
@@ -11,7 +12,7 @@ const mocks = vi.hoisted(() => ({
   setCachedSpeech: vi.fn(async () => {}),
 }));
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
+vi.mock("../native", () => ({ invoke: mocks.invoke }));
 
 vi.mock("./cache", () => ({
   buildTtsCacheKey: mocks.buildTtsCacheKey,

@@ -1,5 +1,5 @@
-import { invoke } from "@tauri-apps/api/core";
 import { recordAiServiceFailure } from "../lib/ai-service-log";
+import { invoke } from "../native";
 import { base64ToArrayBuffer } from "./audio";
 
 // Free Microsoft Edge "Read Aloud" TTS. The full WebSocket flow runs on the Rust

@@ -1,4 +1,4 @@
-// Evidence-driven proficiency snapshot (pure logic, unit-testable; no DB/Tauri).
+// Evidence-driven proficiency snapshot (pure logic, unit-testable; no DB/native APIs).
 // config.level is user-supplied and set once; this derives a dynamic reading from recent real performance to fine-tune
 // the conversation agent's difficulty and reply length (see conversation agent). Still "code does the accounting, LLM does not touch it":
 // thresholds/bands live in code, are adjustable and testable, and the LLM only receives a single natural-language hint.

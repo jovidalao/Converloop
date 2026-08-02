@@ -1,10 +1,9 @@
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   CheckCircle2Icon,
   GraduationCapIcon,
   RotateCcwIcon,
 } from "lucide-react";
-import { type MouseEvent, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { type Locale, UI_LOCALES, useTranslation } from "@/i18n";
 import {
   type AppConfig,
@@ -92,13 +91,6 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [customModel, setCustomModel] = useState(false);
-
-  function startWindowDrag(e: MouseEvent<HTMLElement>) {
-    if (e.button !== 0) return;
-    if (e.detail > 1) return;
-    if (!("__TAURI_INTERNALS__" in window)) return;
-    void getCurrentWindow().startDragging();
-  }
 
   function update<K extends "nativeLanguage" | "targetLanguage" | "level">(
     key: K,
@@ -280,12 +272,9 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
       className="fixed inset-0 z-[200] overflow-y-auto bg-background"
       data-app-portal-root
     >
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: onboarding keeps a frameless-window drag strip while the main chrome is covered. */}
-      <div
-        className="fixed inset-x-0 top-0 h-10"
-        data-tauri-drag-region
-        onMouseDown={startWindowDrag}
-      />
+      {/* Onboarding keeps a window-drag strip while the main chrome is covered;
+          dragging comes from the app-region CSS on this attribute. */}
+      <div className="fixed inset-x-0 top-0 h-10" data-drag-region />
       <div className="flex min-h-full justify-center px-8 py-14">
         <div className="my-auto flex w-full max-w-2xl flex-col gap-6">
           <div className="flex flex-col items-center gap-2 text-center">

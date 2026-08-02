@@ -6,7 +6,7 @@ import type { ChatTurn } from "../db/turns";
 // compact, typed activity list for the in-stream TurnCard summary (and, from
 // Phase 6, the Coach inspector). Memory uses deriveSignals — the same function
 // the code uses for accounting — so the in-stream count never drifts from what
-// Coach shows or what gets written. Pure (no DB / Tauri): unit-testable.
+// Coach shows or what gets written. Pure (no DB/native APIs): unit-testable.
 
 export type TurnActivityKind = "tutor" | "memory";
 export type TurnActivityStatus = "pending" | "ok" | "info" | "error";

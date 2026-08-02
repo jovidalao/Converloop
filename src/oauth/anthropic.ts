@@ -5,8 +5,8 @@
 // Rust performs token exchange/refresh and stores the result directly in the
 // OS vault; this module never receives access or refresh tokens.
 
-import { invoke } from "@tauri-apps/api/core";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { invoke } from "../native";
+import { openUrl } from "../native/shell";
 import { generatePkce, randomState } from "./pkce";
 
 const CLIENT_ID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e";

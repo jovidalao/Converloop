@@ -1,4 +1,3 @@
-import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   ChevronDownIcon,
   DownloadIcon,
@@ -34,6 +33,7 @@ import {
   updateLearningAgent,
 } from "../db/learning-agents";
 import { DESIGN_DOC_URL } from "../lib/links";
+import { openUrl } from "../native/shell";
 import {
   type AgentCatalogEntry,
   type AgentEntry,

@@ -197,17 +197,15 @@ Windows is a first-class target and its build is checked in CI. Packaged Windows
 
 ### Prerequisites
 
-- Node.js 22
+- Node.js 24
 - pnpm 11 through Corepack
-- Rust stable
-- The [Tauri v2 prerequisites](https://v2.tauri.app/start/prerequisites/) for your operating system
 
 ```bash
 git clone https://github.com/jovidalao/Converloop.git
 cd Converloop
 corepack enable
 pnpm install
-pnpm tauri dev
+pnpm dev
 ```
 
 <details>
@@ -215,20 +213,18 @@ pnpm tauri dev
 
 | Command | Purpose |
 |---|---|
-| `pnpm tauri dev` | Start the desktop app with Vite HMR |
-| `pnpm build` | Type-check and build the frontend |
+| `pnpm dev` | Start the desktop app with Vite HMR |
+| `pnpm build` | Type-check and build the renderer and Electron bundles |
 | `pnpm test` | Run Vitest |
 | `pnpm check` | Run Biome and TypeScript checks |
 | `pnpm format` | Apply formatting fixes |
-| `pnpm tauri build` | Build desktop packages |
-
-Do not casually run `cargo update`: `Cargo.lock` intentionally pins `bitflags` to `2.9.1` because newer versions currently trigger a `dispatch2` macro-recursion build failure in this stack.
+| `pnpm dist` | Build desktop packages with electron-builder |
 
 </details>
 
 ## How Converloop is built
 
-Converloop uses Tauri v2, Rust, React 19, TypeScript, Vite, SQLite with Drizzle, Zod, Vitest, and Biome.
+Converloop uses Electron, React 19, TypeScript, Vite, SQLite (Node's built-in `node:sqlite`) with Drizzle, Zod, Vitest, and Biome.
 
 Its architectural rule is simple:
 

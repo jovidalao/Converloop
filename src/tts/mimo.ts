@@ -1,6 +1,6 @@
-import { invoke } from "@tauri-apps/api/core";
 import { staticT } from "../i18n";
 import { recordAiServiceFailure } from "../lib/ai-service-log";
+import { invoke } from "../native";
 import { base64ToArrayBuffer } from "./audio";
 import { MIMO_TTS_KEY_ACCOUNT } from "./config";
 

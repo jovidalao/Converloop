@@ -1,4 +1,3 @@
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   createContext,
   type ReactNode,
@@ -7,6 +6,7 @@ import {
   useState,
 } from "react";
 import { isWindows } from "../lib/platform";
+import { getCurrentWindow } from "../native/window";
 
 export type Theme = "light" | "dark" | "system";
 export type Accent = "gray" | "blue" | "purple" | "claude" | "vercel";

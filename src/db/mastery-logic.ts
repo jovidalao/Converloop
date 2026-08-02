@@ -7,7 +7,8 @@ export type {
   SignalKind,
 } from "./mastery-values";
 
-// Pure logic: no DB, no Tauri, unit-testable. LLM provides discrete signals; this code computes counts/status.
+// Pure logic: no DB or native APIs, unit-testable. LLM provides discrete signals;
+// this code computes counts/status.
 // "gap" = user could not produce in the target language (native language/mixed), distinct from "error" (produced but incorrectly).
 
 export interface Signal {

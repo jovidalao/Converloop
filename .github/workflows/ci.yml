@@ -23,16 +23,15 @@ jobs:
           version: 11
       - uses: actions/setup-node@v6
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
       - run: pnpm test
 
-  # Compile the Rust backend on both shipping desktop targets so a macOS-only
-  # change can't silently break the Windows build (or vice versa). Builds the
-  # frontend first because tauri's generate_context! embeds ../dist at compile
-  # time and merges the platform-specific tauri.<os>.conf.json.
+  # Build on both shipping desktop targets so a macOS-only change can't silently
+  # break the Windows build (or vice versa). This type-checks both TypeScript
+  # projects and bundles the renderer plus the Electron main/preload entries.
   build:
     name: Build (${{ matrix.os }})
     needs: check
@@ -48,15 +47,19 @@ jobs:
           version: 11
       - uses: actions/setup-node@v6
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - run: cargo build --manifest-path src-tauri/Cargo.toml --locked
+      - name: Package macOS application directory
+        if: runner.os == 'macOS'
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: pnpm exec electron-builder --mac dir --publish never
+      - name: Package Windows application directory
+        if: runner.os == 'Windows'
+        run: pnpm exec electron-builder --win dir --publish never
+      - run: pnpm verify:package
 
   package-macos:
     name: Package macOS (${{ matrix.arch }})
@@ -69,10 +72,10 @@ jobs:
         include:
           - arch: apple-silicon
             runner: macos-15
-            target: aarch64-apple-darwin
+            builder-arch: --arm64
           - arch: intel
             runner: macos-15-intel
-            target: x86_64-apple-darwin
+            builder-arch: --x64
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -80,15 +83,8 @@ jobs:
           version: 11
       - uses: actions/setup-node@v6
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-          key: macos-package-${{ matrix.target }}
       - run: pnpm install --frozen-lockfile
       - name: Select macOS signing mode
         id: signing
@@ -119,7 +115,7 @@ jobs:
 
           if [ "$present" -eq 0 ]; then
             echo "mode=adhoc" >> "$GITHUB_OUTPUT"
-            echo "macOS signing mode: ad-hoc" >> "$GITHUB_STEP_SUMMARY"
+            echo "macOS signing mode: unsigned" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
 
@@ -130,76 +126,28 @@ jobs:
 
           echo "mode=developer-id" >> "$GITHUB_OUTPUT"
           echo "macOS signing mode: Developer ID signing and notarization" >> "$GITHUB_STEP_SUMMARY"
-      - name: Import Developer ID certificate
-        if: steps.signing.outputs.mode == 'developer-id'
-        env:
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-        run: |
-          certificate_path="$RUNNER_TEMP/developer-id.p12"
-          keychain_path="$RUNNER_TEMP/build.keychain-db"
-          keychain_password="$(openssl rand -base64 32)"
-
-          if ! echo "$APPLE_CERTIFICATE" | base64 -D > "$certificate_path"; then
-            echo "APPLE_CERTIFICATE is not valid base64. Encode the exported .p12 with: base64 -i DeveloperIDApplication.p12" >&2
-            exit 1
-          fi
-
-          if [ ! -s "$certificate_path" ]; then
-            echo "APPLE_CERTIFICATE decoded to an empty file. Check the repository secret value." >&2
-            exit 1
-          fi
-
-          security create-keychain -p "$keychain_password" "$keychain_path"
-          security set-keychain-settings -lut 21600 "$keychain_path"
-          security unlock-keychain -p "$keychain_password" "$keychain_path"
-
-          if ! security import "$certificate_path" \
-            -P "$APPLE_CERTIFICATE_PASSWORD" \
-            -A \
-            -t cert \
-            -f pkcs12 \
-            -k "$keychain_path"; then
-            echo "Failed to import APPLE_CERTIFICATE. Check that it is a Developer ID Application .p12 export and that APPLE_CERTIFICATE_PASSWORD matches the .p12 export password." >&2
-            exit 1
-          fi
-
-          original_keychains="$(security list-keychains -d user | tr -d '"' | xargs)"
-          security list-keychains -d user -s "$keychain_path" $original_keychains
-          security default-keychain -s "$keychain_path"
-          security set-key-partition-list \
-            -S apple-tool:,apple:,codesign: \
-            -s \
-            -k "$keychain_password" \
-            "$keychain_path"
-
-          signing_identity="$(security find-identity -v -p codesigning "$keychain_path" | awk -F'"' '/Developer ID Application/ { print $2; exit }')"
-          if [ -z "$signing_identity" ]; then
-            security find-identity -v -p codesigning "$keychain_path"
-            echo "Developer ID Application identity not found in certificate." >&2
-            exit 1
-          fi
-
-          echo "APPLE_SIGNING_IDENTITY=$signing_identity" >> "$GITHUB_ENV"
-          echo "Imported signing identity: $signing_identity"
-      - name: Build ad-hoc macOS DMG
+      - run: pnpm build
+      # electron-builder reads the certificate straight from CSC_LINK (the base64
+      # .p12), so the runner needs no manual keychain import.
+      - name: Build unsigned macOS DMG
         if: steps.signing.outputs.mode == 'adhoc'
         env:
-          # Ad-hoc signing does not identify the developer, but avoids some
-          # Apple Silicon "damaged app" failures for unsigned downloads.
-          APPLE_SIGNING_IDENTITY: "-"
-        run: pnpm tauri build --target ${{ matrix.target }} --bundles dmg
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: pnpm exec electron-builder --mac dmg ${{ matrix.builder-arch }} -c.mac.notarize=false --publish never
       - name: Build signed and notarized macOS DMG
         if: steps.signing.outputs.mode == 'developer-id'
         env:
+          CSC_LINK: ${{ secrets.APPLE_CERTIFICATE }}
+          CSC_KEY_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: pnpm tauri build --target ${{ matrix.target }} --bundles dmg
+        run: pnpm exec electron-builder --mac dmg ${{ matrix.builder-arch }} -c.mac.notarize=true --publish never
+      - run: pnpm verify:package
       - uses: actions/upload-artifact@v7
         with:
           name: converloop-macos-${{ matrix.arch }}
-          path: src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
+          path: release/*.dmg
           if-no-files-found: error
           retention-days: 30
 

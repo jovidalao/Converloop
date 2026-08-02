@@ -1,7 +1,7 @@
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { memo } from "react";
 import ReactMarkdown, { type Components, type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { openUrl } from "../native/shell";
 
 // Links in LLM output must open in the system browser: a plain <a href> click
 // would navigate the webview itself away from the app. Non-http(s) schemes are

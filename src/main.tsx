@@ -7,6 +7,7 @@ import { ThemeProvider } from "./components/theme-provider";
 import { LocaleProvider } from "./i18n";
 import { platformName } from "./lib/platform";
 import { startSettingsMirror } from "./lib/settings-mirror";
+import { isDesktopRuntime } from "./native";
 import "./index.css";
 
 // Drives platform-specific chrome via CSS (e.g. [data-platform="windows"]).
@@ -20,7 +21,7 @@ async function boot() {
   // done quickly (e.g. slow first migration), render now and let it finish in
   // the background. Mastery APIs still await its registered language-claim
   // barrier, so first paint never trades data ownership for speed.
-  if ("__TAURI_INTERNALS__" in window) {
+  if (isDesktopRuntime()) {
     const restore = startSettingsMirror().catch(() => {});
     await Promise.race([
       restore,
