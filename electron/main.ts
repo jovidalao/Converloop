@@ -1,6 +1,15 @@
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { app, BrowserWindow, net, protocol, session, shell } from "electron";
+import {
+  app,
+  BrowserWindow,
+  nativeImage,
+  net,
+  protocol,
+  session,
+  shell,
+} from "electron";
 import {
   installIpcBridge,
   registerCommands,
@@ -25,6 +34,27 @@ import { adoptLegacyConfigDir } from "./paths";
 // Vite injects this when the dev runner starts; its absence means a packaged app.
 const devServerUrl = process.env.VITE_DEV_SERVER_URL;
 const RENDERER_DIR = path.join(__dirname, "..", "dist");
+
+/**
+ * The electron-builder icon config controls the packaged executable, but a
+ * development BrowserWindow otherwise inherits Electron's default icon. Keep
+ * the window, taskbar, and Dock artwork on the same source as the renderer.
+ * `dist/icon.png` is inside app.asar in packaged builds; the other candidates
+ * cover a fresh `pnpm dev` before Vite has produced `dist/`.
+ */
+function loadAppIcon() {
+  const candidates = [
+    path.join(RENDERER_DIR, "icon.png"),
+    path.join(__dirname, "..", "assets", "icon.png"),
+    path.join(process.cwd(), "public", "icon.png"),
+    path.join(process.resourcesPath, "icon.png"),
+  ];
+  const iconPath = candidates.find((candidate) => existsSync(candidate));
+  if (!iconPath) return undefined;
+
+  const icon = nativeImage.createFromBuffer(readFileSync(iconPath));
+  return icon.isEmpty() ? undefined : icon;
+}
 
 // The renderer is served from a custom standard scheme rather than file://.
 // file:// pages get an opaque origin, which makes a `default-src 'self'` CSP
@@ -61,6 +91,12 @@ protocol.registerSchemesAsPrivileged([
 // Must happen before `ready`, while Electron's paths can still be redirected at
 // the directory used by earlier desktop releases.
 adoptLegacyConfigDir();
+if (process.platform === "win32") {
+  // Keep the development taskbar identity aligned with electron-builder's
+  // packaged appId, so Windows resolves the Converloop icon rather than the
+  // generic Electron executable icon.
+  app.setAppUserModelId("com.langagent.app");
+}
 
 function isTrustedRendererUrl(url: string): boolean {
   const root = (devServerUrl ?? APP_ORIGIN).replace(/\/+$/, "");
@@ -128,8 +164,10 @@ function serveRenderer(): void {
 function createWindow(): BrowserWindow {
   const isMac = process.platform === "darwin";
   const isWindows = process.platform === "win32";
+  const appIcon = loadAppIcon();
   const win = new BrowserWindow({
     title: "Converloop",
+    icon: appIcon,
     width: 1040,
     height: 720,
     minWidth: 720,
@@ -210,6 +248,10 @@ if (!app.requestSingleInstanceLock()) {
   void app.whenReady().then(() => {
     if (!devServerUrl) serveRenderer();
     configureRendererPermissions();
+    if (process.platform === "darwin" && app.dock) {
+      const appIcon = loadAppIcon();
+      if (appIcon) app.dock.setIcon(appIcon);
+    }
     createWindow();
 
     app.on("activate", () => {
