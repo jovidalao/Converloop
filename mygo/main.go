@@ -253,6 +253,15 @@ func main() {
 	mygo.App.WhenReady(func() {
 		w := mygo.NewWindow(mygo.WindowOptions{Title: "Converloop", URL: "/", Width: 1180, Height: 800, MinWidth: 720, MinHeight: 520, TitleBarStyle: mygo.TitleBarHiddenInset, Frameless: runtime.GOOS == "windows", Page: mygo.PageOptions{PreloadScript: preload}})
 		desktop.window = w
+		if runtime.GOOS != "darwin" {
+			data, err := fs.ReadFile(web, "icon.png")
+			if err == nil {
+				err = w.SetIcon(data)
+			}
+			if err != nil {
+				log.Printf("window icon: %v", err)
+			}
+		}
 		w.Page().OnWillNavigate(func(e *mygo.NavigateEvent) {
 			u, err := url.Parse(e.URL)
 			if err != nil || u.User != nil || !(u.Scheme == "mygo" && u.Host == "localhost" || u.Scheme == "http" && u.Host == "mygo.localhost") {

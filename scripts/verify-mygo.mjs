@@ -1,13 +1,15 @@
 // Verify the packaged service away from the source checkout. Never use the
 // developer's profile, CLI sessions, network services or keychain in CI.
+
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { cpSync, existsSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
+import { verifyWindowsIcon } from "./windows-icon.mjs";
 
 const mac = process.platform === "darwin";
 const root = path.resolve(
@@ -16,6 +18,19 @@ const root = path.resolve(
 );
 const exe = process.platform === "win32" ? ".exe" : "";
 assert.ok(existsSync(path.join(root, mac ? "MacOS" : "", `Converloop${exe}`)));
+if (exe) verifyWindowsIcon(path.join(root, "Converloop.exe"));
+if (mac) {
+  assert.deepEqual(
+    readFileSync(path.join(root, "Resources/icon.icns")),
+    readFileSync("assets/icon.icns"),
+  );
+  if (
+    readFileSync(path.join(root, "Info.plist"), "utf8").includes(
+      "CFBundleIconName",
+    )
+  )
+    assert.ok(existsSync(path.join(root, "Resources/Assets.car")));
+}
 const temp = mkdtempSync(path.join(os.tmpdir(), "converloop-verify-"));
 let worker;
 const server = createServer((req, res) => {

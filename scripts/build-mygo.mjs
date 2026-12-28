@@ -3,15 +3,19 @@ import {
   copyFileSync,
   cpSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   realpathSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { build } from "esbuild";
 import { build as vite } from "vite";
 import { sharedOptions } from "./build-electron.mjs";
+import { embedWindowsIcon } from "./windows-icon.mjs";
 
 const { version } = JSON.parse(readFileSync("package.json", "utf8"));
 const mac = process.platform === "darwin";
@@ -78,14 +82,45 @@ execFileSync(
   [
     "build",
     "-trimpath",
-    ...(win ? ["-ldflags=-H=windowsgui"] : []),
+    ...(win ? ["-ldflags=-s -w -H=windowsgui"] : []),
     "-o",
     path.join(bin, win ? "Converloop.exe" : "Converloop"),
     ".",
   ],
   { cwd: "mygo", stdio: "inherit" },
 );
+if (win) embedWindowsIcon(path.join(bin, "Converloop.exe"));
 if (mac) {
+  const staging = mkdtempSync(path.join(tmpdir(), "converloop-icon-"));
+  const catalog = path.join(resources, "Assets.car");
+  rmSync(catalog, { force: true });
+  let iconName = "";
+  try {
+    execFileSync("actool", [
+      "assets/brand/ConverloopIcon.icon",
+      "--compile",
+      staging,
+      "--platform",
+      "macosx",
+      "--minimum-deployment-target",
+      "13.0",
+      "--target-device",
+      "mac",
+      "--app-icon",
+      "ConverloopIcon",
+      "--output-partial-info-plist",
+      path.join(staging, "icons.plist"),
+    ]);
+    copyFileSync(path.join(staging, "Assets.car"), catalog);
+    iconName = "<key>CFBundleIconName</key><string>ConverloopIcon</string>";
+  } catch (error) {
+    console.warn(
+      "Icon Composer unavailable, using the static ICNS.",
+      error.message,
+    );
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
+  }
   copyFileSync("assets/icon.icns", path.join(resources, "icon.icns"));
   writeFileSync(
     path.join(base, "Info.plist"),
@@ -95,6 +130,7 @@ if (mac) {
 <key>CFBundleName</key><string>Converloop</string>
 <key>CFBundleExecutable</key><string>Converloop</string>
 <key>CFBundlePackageType</key><string>APPL</string>
+${iconName}
 <key>CFBundleIconFile</key><string>icon.icns</string>
 <key>CFBundleVersion</key><string>${version}</string>
 <key>CFBundleShortVersionString</key><string>${version}</string>

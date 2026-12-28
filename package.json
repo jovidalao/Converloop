@@ -109,6 +109,7 @@
     "electron": "^43.2.0",
     "electron-builder": "^26.15.3",
     "esbuild": "^0.25.0",
+    "resedit": "1.7.2",
     "typescript": "~5.8.3",
     "vite": "^7.0.4",
     "vitest": "^4.1.7",
