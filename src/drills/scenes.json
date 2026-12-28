@@ -1,0 +1,1352 @@
+[
+  {
+    "id": "coffee",
+    "category": "daily",
+    "emoji": "☕️",
+    "title": {
+      "en": "Coffee Shop Order",
+      "zh": "咖啡店点单"
+    },
+    "setting": {
+      "en": "A weekday morning at a chain coffee shop. You've reached the counter, and there are people waiting behind you.",
+      "zh": "工作日早上的连锁咖啡店，你排到了柜台前，后面还有人在等。"
+    },
+    "you": {
+      "en": "A customer in a hurry, ordering one drink to go",
+      "zh": "赶时间的顾客，想点一杯喝的带走"
+    },
+    "partner": {
+      "en": "The barista, speaking at normal speed, who will ask a follow-up or two",
+      "zh": "店员，语速正常，会顺口追问一两件事"
+    },
+    "goal": {
+      "en": "Place the order, catch the follow-ups and answer them, then confirm the price and pickup",
+      "zh": "点完单、听懂追问并回答，最后确认价格和取餐"
+    }
+  },
+  {
+    "id": "checkout",
+    "category": "daily",
+    "emoji": "🛒",
+    "title": {
+      "en": "A Snag at the Supermarket Till",
+      "zh": "超市结账时出了岔子"
+    },
+    "setting": {
+      "en": "Your trolley is already empty onto the belt, and one item scans at a price that does not match the shelf label.",
+      "zh": "购物车已经清空到传送带上，其中一件商品扫出来的价格和货架上写的对不上。"
+    },
+    "you": {
+      "en": "The customer at the front of the queue, trying not to hold everyone up",
+      "zh": "排在队伍最前面的顾客，不想让整队人等太久"
+    },
+    "partner": {
+      "en": "A cashier who is civil but has to follow procedure",
+      "zh": "收银员，态度还行但要按流程走"
+    },
+    "goal": {
+      "en": "Say which item is wrong and what the difference is, and get a clear resolution",
+      "zh": "说清哪一件不对、价格差在哪，得到一个明确的处理办法"
+    }
+  },
+  {
+    "id": "pharmacy",
+    "category": "daily",
+    "emoji": "💊",
+    "title": {
+      "en": "Describing Symptoms at a Pharmacy",
+      "zh": "在药店说清自己的症状"
+    },
+    "setting": {
+      "en": "You feel a bit off but do not want to see a doctor yet, so you walk into a pharmacy for something to tide you over.",
+      "zh": "你有点不舒服但还不想看医生，走进药店想买点能顶一顶的药。"
+    },
+    "you": {
+      "en": "A customer without the medical words, who can only describe how it feels",
+      "zh": "说不出专业词、只能描述感觉的顾客"
+    },
+    "partner": {
+      "en": "A pharmacist who asks how long it has lasted and whether you have any allergies",
+      "zh": "药剂师，会追问持续多久、有没有过敏"
+    },
+    "goal": {
+      "en": "Describe the symptoms clearly and find out how to take it, how much, and when to see a doctor instead",
+      "zh": "把症状描述清楚，问明白吃法、剂量和什么时候该去看医生"
+    }
+  },
+  {
+    "id": "parcel",
+    "category": "daily",
+    "emoji": "📦",
+    "title": {
+      "en": "Posting Something Fragile",
+      "zh": "寄一件怕摔的东西"
+    },
+    "setting": {
+      "en": "You are posting something breakable to a friend in another city, and there is a form to fill in at the counter.",
+      "zh": "你要把一件易碎的东西寄给外地的朋友，柜台上还得填单子。"
+    },
+    "you": {
+      "en": "A first-time sender at this counter, worried it will get broken on the way",
+      "zh": "第一次在这里寄件的人，担心路上摔坏"
+    },
+    "partner": {
+      "en": "A courier who asks quickly and quotes by weight and size",
+      "zh": "快递员，问得快、按重量和尺寸报价"
+    },
+    "goal": {
+      "en": "Say what is inside and how it should be packed, and get the price, the delivery time and the insurance options",
+      "zh": "说清里面是什么、要怎么包，问到价格、时效和保价"
+    }
+  },
+  {
+    "id": "haircut",
+    "category": "daily",
+    "emoji": "✂️",
+    "title": {
+      "en": "Explaining the Haircut You Want",
+      "zh": "把想要的发型说清楚"
+    },
+    "setting": {
+      "en": "You are in the chair, the scissors are ready, and you still have not said what you actually want.",
+      "zh": "你坐进椅子，镜子里的人已经准备动剪刀，可你还没说清要剪成什么样。"
+    },
+    "you": {
+      "en": "A customer who never wants it this short and always ends up this short",
+      "zh": "不想剪太短、但每次都被剪太短的顾客"
+    },
+    "partner": {
+      "en": "A hairdresser who is chatty, full of suggestions and quick with the scissors",
+      "zh": "理发师，热情、爱给建议、动作快"
+    },
+    "goal": {
+      "en": "Get the length and the shape across, stop and adjust halfway, and confirm you are happy at the end",
+      "zh": "讲清长度和层次，中途叫停并调整，最后确认满意"
+    }
+  },
+  {
+    "id": "refund",
+    "category": "daily",
+    "emoji": "🧾",
+    "title": {
+      "en": "Returning Something That Does Not Fit",
+      "zh": "退掉一件不合适的东西"
+    },
+    "setting": {
+      "en": "Something you bought three days ago is not right. You are back in the shop with it and the receipt, tags still on.",
+      "zh": "买了三天的东西不合适，你拿着它和小票回到店里，标签还在。"
+    },
+    "you": {
+      "en": "A customer who wants a refund but would accept an exchange",
+      "zh": "想退款、但也接受换货的顾客"
+    },
+    "partner": {
+      "en": "A shop assistant whose first answer is exchange only, no refunds",
+      "zh": "店员，先按“只能换不能退”的口径回应"
+    },
+    "goal": {
+      "en": "Give your reason, and put the request back on the table after the first no",
+      "zh": "说清理由，在被拒绝一次之后还能把要求提回去"
+    }
+  },
+  {
+    "id": "restaurant",
+    "category": "dining",
+    "emoji": "🍽️",
+    "title": {
+      "en": "A Menu You Cannot Read",
+      "zh": "看不懂的菜单"
+    },
+    "setting": {
+      "en": "A small local place where you have not heard of half the dishes on the menu.",
+      "zh": "一家本地人常来的小馆子，菜单上大半的菜你没听过。"
+    },
+    "you": {
+      "en": "A first-time diner who does not want to order badly",
+      "zh": "第一次来、不想踩雷的客人"
+    },
+    "partner": {
+      "en": "A server who knows the food and is happy to recommend",
+      "zh": "服务员，熟悉菜品，愿意推荐"
+    },
+    "goal": {
+      "en": "Get the difference between two dishes, state what you cannot eat, and order a whole table",
+      "zh": "问出两道菜的区别，说明忌口，点完一整桌"
+    }
+  },
+  {
+    "id": "booking",
+    "category": "dining",
+    "emoji": "📅",
+    "title": {
+      "en": "Changing a Reservation",
+      "zh": "改一个已经订好的位子"
+    },
+    "setting": {
+      "en": "Your Friday evening table is booked, but both the time and the head count have changed — and the place is full that night.",
+      "zh": "周五晚的位子已经订好，但人数和时间都要变，而那天晚上店里很满。"
+    },
+    "you": {
+      "en": "Someone whose plans changed and who does not want to lose the table",
+      "zh": "临时要改计划、不想失去位子的人"
+    },
+    "partner": {
+      "en": "A booking clerk with barely any tables left and only a few options to offer",
+      "zh": "订位的人，位置紧张，只能给有限的选择"
+    },
+    "goal": {
+      "en": "Identify the existing booking and negotiate a new time you can live with",
+      "zh": "说清原订单，谈出一个可接受的新时间"
+    }
+  },
+  {
+    "id": "wrongdish",
+    "category": "dining",
+    "emoji": "🍜",
+    "title": {
+      "en": "The Dish You Did Not Order",
+      "zh": "上错的那道菜"
+    },
+    "setting": {
+      "en": "The food arrives, but it is not what you ordered — and the rest of the table has already started.",
+      "zh": "菜端上来了，但不是你点的那道，同桌的人已经开始吃了。"
+    },
+    "you": {
+      "en": "A diner who does not want a scene but does not want to just eat it either",
+      "zh": "不想把场面弄僵、但也不想将就的客人"
+    },
+    "partner": {
+      "en": "A server whose first answer is that this is what the order says",
+      "zh": "服务员，先坚持说单子上就是这道"
+    },
+    "goal": {
+      "en": "Point it out politely, find out what happens next, and get the table back on track",
+      "zh": "礼貌地指出问题，问清怎么处理，把这一桌的节奏拉回来"
+    }
+  },
+  {
+    "id": "splitbill",
+    "category": "dining",
+    "emoji": "💳",
+    "title": {
+      "en": "Who Is Paying for This One",
+      "zh": "这顿谁来买单"
+    },
+    "setting": {
+      "en": "The meal is over, the bill is in the middle of the table, and nobody has reached for it.",
+      "zh": "饭吃完了，账单放在桌子中间，谁都没有先伸手。"
+    },
+    "you": {
+      "en": "You want to pay this time, and so does the other person",
+      "zh": "这次想请客、但对方也在抢的人"
+    },
+    "partner": {
+      "en": "A friend who insists on splitting — or on paying for you",
+      "zh": "朋友，坚持要 AA 或者坚持要请你"
+    },
+    "goal": {
+      "en": "Make your offer land, and back down gracefully if you have to",
+      "zh": "把请客的意思表达出来，并在必要时体面地让步"
+    }
+  },
+  {
+    "id": "delivery",
+    "category": "dining",
+    "emoji": "🛵",
+    "title": {
+      "en": "The Delivery Is Missing an Item",
+      "zh": "外卖少了一样东西"
+    },
+    "setting": {
+      "en": "You open the bag and the most expensive item is not in it — and the rest is already going cold.",
+      "zh": "袋子拆开，最贵的那份不在里面，餐已经凉了一半。"
+    },
+    "you": {
+      "en": "A hungry customer whose patience is thinning",
+      "zh": "饿着并且有点上火的顾客"
+    },
+    "partner": {
+      "en": "A support agent working from a script",
+      "zh": "客服，先按标准话术走流程"
+    },
+    "goal": {
+      "en": "Say what is missing and what you want, and get a concrete remedy with a time on it",
+      "zh": "说清少了什么、要什么结果，拿到具体的补偿和时间"
+    }
+  },
+  {
+    "id": "guest",
+    "category": "dining",
+    "emoji": "🏠",
+    "title": {
+      "en": "First Dinner at a Friend's Place",
+      "zh": "第一次去朋友家吃饭"
+    },
+    "setting": {
+      "en": "You ring the bell with a small gift in hand, and there are people inside you have not met.",
+      "zh": "你拎着一份小礼物按了门铃，屋里还有你不认识的人。"
+    },
+    "you": {
+      "en": "A guest hoping to come across as at ease",
+      "zh": "想表现得自然一点的客人"
+    },
+    "partner": {
+      "en": "A host who is warm and keeps pressing more food on you",
+      "zh": "主人，热情、一直劝你再吃点"
+    },
+    "goal": {
+      "en": "Compliment specifically, decline a second helping, and find the moment to leave",
+      "zh": "夸得具体、婉拒续盘、找到告辞的时机"
+    }
+  },
+  {
+    "id": "airport",
+    "category": "travel",
+    "emoji": "✈️",
+    "title": {
+      "en": "Airport Check-in",
+      "zh": "机场值机"
+    },
+    "setting": {
+      "en": "The check-in desk two hours before departure. You have one bag to check and one carry-on.",
+      "zh": "起飞前两小时的值机柜台，你有一个要托运的箱子和一个随身包。"
+    },
+    "you": {
+      "en": "A passenger flying this route for the first time, hoping for an aisle seat",
+      "zh": "第一次走这条航线的旅客，想坐靠过道"
+    },
+    "partner": {
+      "en": "The airline agent, practised at the routine and quick with questions",
+      "zh": "航空公司职员，流程熟练、问题接得快"
+    },
+    "goal": {
+      "en": "Get checked in, and confirm the gate, the boarding time, and whether the bag goes straight through",
+      "zh": "办完值机，并确认登机口、登机时间和行李能不能直挂"
+    }
+  },
+  {
+    "id": "hotel",
+    "category": "travel",
+    "emoji": "🏨",
+    "title": {
+      "en": "Hotel Check-in",
+      "zh": "酒店入住"
+    },
+    "setting": {
+      "en": "You arrive in the evening, luggage in hand, at the front desk. The booking was made online.",
+      "zh": "傍晚到店，你拖着行李站在前台，预订是在网上订的。"
+    },
+    "you": {
+      "en": "A guest who has just arrived and wants tomorrow's arrangements clear",
+      "zh": "刚到店的客人，想把明天的安排问清楚"
+    },
+    "partner": {
+      "en": "The receptionist, polite but going by the book",
+      "zh": "前台，礼貌但按规定办事"
+    },
+    "goal": {
+      "en": "Finish checking in, and find out about breakfast, Wi-Fi, checkout time, and whether a late checkout costs extra",
+      "zh": "办完入住，并问到早餐、Wi-Fi、退房时间和延迟退房要不要加钱"
+    }
+  },
+  {
+    "id": "directions",
+    "category": "travel",
+    "emoji": "🗺️",
+    "title": {
+      "en": "Asking the Way in a Strange Neighbourhood",
+      "zh": "在陌生街区问路"
+    },
+    "setting": {
+      "en": "Your phone is dead. The place you want is nearby, but none of the street names match what you remember.",
+      "zh": "手机没电了，你要去的地方就在附近，但路名一个都对不上。"
+    },
+    "you": {
+      "en": "Someone lost but not panicking",
+      "zh": "迷路但不着急的人"
+    },
+    "partner": {
+      "en": "A passer-by in a hurry who talks fast and uses local place names",
+      "zh": "赶时间的路人，说得快、带地名"
+    },
+    "goal": {
+      "en": "Get the direction, follow a string of instructions, and read them back to check",
+      "zh": "问清方向、听懂一串指路，并复述一遍确认"
+    }
+  },
+  {
+    "id": "taxi",
+    "category": "travel",
+    "emoji": "🚕",
+    "title": {
+      "en": "Sorting Out the Route Once You Are In",
+      "zh": "上车之后说清怎么走"
+    },
+    "setting": {
+      "en": "You are already in the car, the driver is taking a route you did not expect, and traffic is building.",
+      "zh": "你已经坐上车，司机走的路线和你想的不一样，路上开始堵。"
+    },
+    "you": {
+      "en": "A passenger short on time who does not want to seem difficult",
+      "zh": "赶时间、又不想显得挑剔的乘客"
+    },
+    "partner": {
+      "en": "A driver of few words who backs his own route",
+      "zh": "司机，话不多，坚持自己的走法"
+    },
+    "goal": {
+      "en": "State the destination and the deadline, propose a different route, and confirm how the fare works",
+      "zh": "说清目的地和时间要求，提出换路线，确认车费怎么算"
+    }
+  },
+  {
+    "id": "lostbag",
+    "category": "travel",
+    "emoji": "🧳",
+    "title": {
+      "en": "Your Bag Did Not Arrive",
+      "zh": "行李没跟着到"
+    },
+    "setting": {
+      "en": "The belt has stopped, everyone has gone, and your case never came out.",
+      "zh": "传送带停了，人都走光了，你的箱子没有出来。"
+    },
+    "you": {
+      "en": "A traveller who needs what is in that case tonight",
+      "zh": "当晚就要用到箱子里东西的旅客"
+    },
+    "partner": {
+      "en": "A ground agent who is sympathetic but bound by procedure",
+      "zh": "地勤，同情但只能按程序办"
+    },
+    "goal": {
+      "en": "Describe the case, leave your contact details, and find out about compensation and an overnight kit",
+      "zh": "描述箱子、留下联系方式、问到赔付和临时用品"
+    }
+  },
+  {
+    "id": "tickets",
+    "category": "travel",
+    "emoji": "🎫",
+    "title": {
+      "en": "A Ticket Problem at the Gate",
+      "zh": "景点门口的票务问题"
+    },
+    "setting": {
+      "en": "The e-ticket on your phone will not scan, and there is a queue behind you at the gate.",
+      "zh": "你手机里的电子票扫不出来，闸机后面排着队。"
+    },
+    "you": {
+      "en": "A visitor who has already paid",
+      "zh": "已经付过钱的游客"
+    },
+    "partner": {
+      "en": "A ticket clerk who needs proof before letting you through",
+      "zh": "售票员，需要证据才能放行"
+    },
+    "goal": {
+      "en": "Prove you paid, and clear up the discounts, the time slot and the re-entry rules",
+      "zh": "证明你买过票，问清优惠、场次和重新入场的规则"
+    }
+  },
+  {
+    "id": "interview",
+    "category": "work",
+    "emoji": "💼",
+    "title": {
+      "en": "Job Interview",
+      "zh": "求职面试"
+    },
+    "setting": {
+      "en": "A thirty-minute first-round interview. They have your résumé in front of them.",
+      "zh": "一场三十分钟的初面，对方手里拿着你的简历。"
+    },
+    "you": {
+      "en": "The candidate, wanting the work they've done to stick",
+      "zh": "候选人，想把自己做过的事讲得让人记住"
+    },
+    "partner": {
+      "en": "The interviewer, who follows up on whatever you answer",
+      "zh": "面试官，会顺着你的回答继续追问"
+    },
+    "goal": {
+      "en": "Get your experience, your strengths and your reasons across, and handle at least one follow-up",
+      "zh": "把经历、能力和求职动机讲清楚，并接住至少一次追问"
+    }
+  },
+  {
+    "id": "meeting",
+    "category": "work",
+    "emoji": "📊",
+    "title": {
+      "en": "Work Meeting",
+      "zh": "工作会议"
+    },
+    "setting": {
+      "en": "It's your part of the weekly meeting, and the work is running a little behind plan.",
+      "zh": "周会上轮到你这块，进度比原计划慢了一点。"
+    },
+    "you": {
+      "en": "The person responsible, who needs to explain where things stand and ask for support",
+      "zh": "负责这块的人，需要说明现状并要到支持"
+    },
+    "partner": {
+      "en": "A colleague or the chair, focused on timing and impact",
+      "zh": "同事或主持人，关心时间和影响"
+    },
+    "goal": {
+      "en": "Lay out progress and risks, say what you think, and settle who does what next",
+      "zh": "讲清进度和风险，表达自己的意见，并确认下一步谁做什么"
+    }
+  },
+  {
+    "id": "raise",
+    "category": "work",
+    "emoji": "📈",
+    "title": {
+      "en": "Asking for a Raise",
+      "zh": "开口谈加薪"
+    },
+    "setting": {
+      "en": "You booked half an hour with your manager. Your evidence is ready; your opening line is not.",
+      "zh": "你约了主管半小时，材料准备好了，但第一句话还没想好。"
+    },
+    "you": {
+      "en": "Someone who has delivered and knows what it was worth",
+      "zh": "做了实事、也知道自己值多少的人"
+    },
+    "partner": {
+      "en": "A manager who values you but opens with the budget being tight",
+      "zh": "主管，认可你但先说预算紧张"
+    },
+    "goal": {
+      "en": "Back the ask with facts, and keep a next step alive after the first push-back",
+      "zh": "用事实支撑请求，被推回后仍能谈出下一步"
+    }
+  },
+  {
+    "id": "resign",
+    "category": "work",
+    "emoji": "🚪",
+    "title": {
+      "en": "Handing In Your Notice",
+      "zh": "提出离职"
+    },
+    "setting": {
+      "en": "You have decided. Now you have to say it in a small meeting room, to someone who does not know yet.",
+      "zh": "你已经决定了，现在要在一间小会议室里说出来，对方还不知道。"
+    },
+    "you": {
+      "en": "Someone who is leaving and wants to leave well",
+      "zh": "已经决定要走、但想好聚好散的人"
+    },
+    "partner": {
+      "en": "A manager who is surprised, then tries to keep you, then asks why",
+      "zh": "主管，先意外，再挽留，再问原因"
+    },
+    "goal": {
+      "en": "State the decision plainly, cover the handover, and answer the counter-offer without wobbling",
+      "zh": "把决定说明白，交代交接安排，回应挽留而不改口"
+    }
+  },
+  {
+    "id": "pushback",
+    "category": "work",
+    "emoji": "🙅",
+    "title": {
+      "en": "Turning Down Work You Cannot Take",
+      "zh": "把接不下的活推回去"
+    },
+    "setting": {
+      "en": "Your plate is full, and a colleague walks over with something that will only take a minute.",
+      "zh": "手上的事已经排满，同事又拿着一件“很快就好”的任务走过来。"
+    },
+    "you": {
+      "en": "Someone who does not want to look unhelpful but genuinely cannot take it",
+      "zh": "不想显得不合作、但确实接不下的人"
+    },
+    "partner": {
+      "en": "A colleague who is in a rush and thinks it is a small thing",
+      "zh": "同事，急、并且觉得这件事很小"
+    },
+    "goal": {
+      "en": "Lay out your current priorities, offer an alternative, and be clear without damaging the relationship",
+      "zh": "说明现有优先级，给出替代方案，把话说清而不伤和气"
+    }
+  },
+  {
+    "id": "complaint",
+    "category": "work",
+    "emoji": "📞",
+    "title": {
+      "en": "Taking a Complaint Call",
+      "zh": "接住一通投诉电话"
+    },
+    "setting": {
+      "en": "The caller is angry from the first second, and the mistake really was on your side.",
+      "zh": "电话一接通对方就在生气，而问题确实出在你们这边。"
+    },
+    "you": {
+      "en": "The person who has to calm it down first and fix it second",
+      "zh": "要先安抚、再解决问题的人"
+    },
+    "partner": {
+      "en": "A client who is upset and keeps cutting in",
+      "zh": "客户，情绪激动、反复打断"
+    },
+    "goal": {
+      "en": "Acknowledge the problem, keep the temperature down, and give a workable next step with a time on it",
+      "zh": "承认问题、控制情绪、给出可执行的下一步和时间"
+    }
+  },
+  {
+    "id": "classquestion",
+    "category": "campus",
+    "emoji": "🙋",
+    "title": {
+      "en": "Asking the Question in Class",
+      "zh": "课上把没懂的问出来"
+    },
+    "setting": {
+      "en": "The lecture has moved on two slides, you lost it on the first one, and nobody in the room has raised a hand.",
+      "zh": "这一节已经讲过去两页了，你从第一页就没跟上，教室里没人举手。"
+    },
+    "you": {
+      "en": "A student afraid of sounding slow but tired of not following",
+      "zh": "怕问得太蠢、又不想继续听不懂的学生"
+    },
+    "partner": {
+      "en": "A lecturer who will explain but is watching the clock",
+      "zh": "老师，愿意解释但时间有限"
+    },
+    "goal": {
+      "en": "Pinpoint where you lost it, follow the answer, and check that you actually have it",
+      "zh": "准确说出卡在哪一步，听懂解释并确认自己真的懂了"
+    }
+  },
+  {
+    "id": "officehours",
+    "category": "campus",
+    "emoji": "📚",
+    "title": {
+      "en": "Chasing Up Feedback",
+      "zh": "找老师问一份反馈"
+    },
+    "setting": {
+      "en": "The mark is in, lower than you expected, and the comment is a single line.",
+      "zh": "分数下来了，比你预期低，评语只有短短一行。"
+    },
+    "you": {
+      "en": "A student who wants to understand the mark, not argue it",
+      "zh": "想弄明白扣分在哪、而不是来争分的学生"
+    },
+    "partner": {
+      "en": "A tutor who is direct and will ask you to justify yourself",
+      "zh": "导师，直接、会反问你的理由"
+    },
+    "goal": {
+      "en": "Get the specific reasons and something usable for next time",
+      "zh": "问清具体扣分点，拿到下次能用的建议"
+    }
+  },
+  {
+    "id": "groupwork",
+    "category": "campus",
+    "emoji": "👥",
+    "title": {
+      "en": "Dividing Up Group Work",
+      "zh": "小组作业里的分工"
+    },
+    "setting": {
+      "en": "Five days to the deadline, and one person still has not delivered their part.",
+      "zh": "离交稿还有五天，有个人一直没交自己那份。"
+    },
+    "you": {
+      "en": "Someone who wants neither a fight nor to write it all themselves",
+      "zh": "不想撕破脸、但也不想帮别人写完的人"
+    },
+    "partner": {
+      "en": "A group-mate with good reasons and vague promises",
+      "zh": "同组同学，理由充分、承诺模糊"
+    },
+    "goal": {
+      "en": "Spell out the impact, and turn a vague promise into a date and a scope",
+      "zh": "说清影响，把模糊承诺变成明确的日期和范围"
+    }
+  },
+  {
+    "id": "enrolment",
+    "category": "campus",
+    "emoji": "🎓",
+    "title": {
+      "en": "Sorting Out Your Course Choices",
+      "zh": "选课与转课咨询"
+    },
+    "setting": {
+      "en": "You want to swap a course, but enrolment has closed and the class is full.",
+      "zh": "你想换掉一门课，但选课系统已经关了，名额也满了。"
+    },
+    "you": {
+      "en": "A student with a timetable clash who has to make the swap",
+      "zh": "时间冲突、必须换课的学生"
+    },
+    "partner": {
+      "en": "A course officer with clear rules who needs a reason for an exception",
+      "zh": "教务，规则清楚、例外要理由"
+    },
+    "goal": {
+      "en": "Explain the clash and the ask, and map out every route that exists",
+      "zh": "说清冲突和诉求，问出所有可能的路径"
+    }
+  },
+  {
+    "id": "extension",
+    "category": "campus",
+    "emoji": "⏰",
+    "title": {
+      "en": "Asking for an Extension",
+      "zh": "申请延期交作业"
+    },
+    "setting": {
+      "en": "Two days to the deadline, you will not finish, and your reason is genuine but not bulletproof.",
+      "zh": "离截止还有两天，你写不完，理由真实但不算特别硬。"
+    },
+    "you": {
+      "en": "A student who does not want to invent an excuse",
+      "zh": "不想编理由的学生"
+    },
+    "partner": {
+      "en": "A convenor who is fair but wary of extensions",
+      "zh": "任课老师，公平但对延期很谨慎"
+    },
+    "goal": {
+      "en": "State the situation honestly, propose a specific new date, and show what is already done",
+      "zh": "如实说明情况，提出具体的新日期和已完成的部分"
+    }
+  },
+  {
+    "id": "visa",
+    "category": "campus",
+    "emoji": "🛂",
+    "title": {
+      "en": "A Student Visa Interview",
+      "zh": "留学签证面谈"
+    },
+    "setting": {
+      "en": "The person behind the window has a few minutes for you. The questions come one after another, with no small talk.",
+      "zh": "窗口后面的人只给你几分钟，问题一个接一个，没有寒暄。"
+    },
+    "you": {
+      "en": "An applicant with everything in order and a tendency to freeze",
+      "zh": "材料齐全但容易紧张的申请人"
+    },
+    "partner": {
+      "en": "A visa officer with a neutral tone who only wants facts",
+      "zh": "签证官，语气中立、只问事实"
+    },
+    "goal": {
+      "en": "Answer briefly and accurately on your study plan, your funding and your plans afterwards",
+      "zh": "简短准确地回答学习计划、资金来源和回国打算"
+    }
+  },
+  {
+    "id": "first-meeting",
+    "category": "social",
+    "emoji": "👋",
+    "title": {
+      "en": "Meeting Someone New",
+      "zh": "初次见面"
+    },
+    "setting": {
+      "en": "At a friend's party, you and the person beside you have just been introduced.",
+      "zh": "朋友的聚会上，你和旁边这个人刚被介绍认识。"
+    },
+    "you": {
+      "en": "A guest who arrived not long ago, hoping this doesn't get awkward",
+      "zh": "刚到场不久的客人，想把这段聊得不尴尬"
+    },
+    "partner": {
+      "en": "Someone you've just met — friendly, but not one to carry the conversation",
+      "zh": "新认识的人，友好但不会主动扛话题"
+    },
+    "goal": {
+      "en": "Open a topic, follow up on what they say, and wind it down naturally",
+      "zh": "开启一个话题、顺着对方的话追问，并自然地收尾"
+    }
+  },
+  {
+    "id": "declineinvite",
+    "category": "social",
+    "emoji": "🙇",
+    "title": {
+      "en": "Turning Down an Invitation",
+      "zh": "婉拒一次邀请"
+    },
+    "setting": {
+      "en": "They asked in earnest, and this time you genuinely do not want to go.",
+      "zh": "对方很认真地约了你，而你这一次真的不想去。"
+    },
+    "you": {
+      "en": "Someone who wants neither to lie nor to hurt",
+      "zh": "不想撒谎、也不想伤人的人"
+    },
+    "partner": {
+      "en": "A friend who will ask again and suggest another time",
+      "zh": "朋友，会再劝一次并给出替代时间"
+    },
+    "goal": {
+      "en": "Say no, give a reason that lands, and keep the friendship intact",
+      "zh": "说不去、给出让人接受的理由，并留住这段关系"
+    }
+  },
+  {
+    "id": "makeplans",
+    "category": "social",
+    "emoji": "📱",
+    "title": {
+      "en": "Turning Let's Grab Lunch into a Date",
+      "zh": "把“改天吃饭”约成一个日子"
+    },
+    "setting": {
+      "en": "We should grab lunch has come up three times now. This time you want an actual date.",
+      "zh": "“改天一起吃饭”已经说过三次了，这次你想真的把日子定下来。"
+    },
+    "you": {
+      "en": "The one doing the asking, trying not to seem pushy",
+      "zh": "主动约人、但怕显得太急的人"
+    },
+    "partner": {
+      "en": "A friend with a fluid schedule and vague answers",
+      "zh": "朋友，时间不定、答得含糊"
+    },
+    "goal": {
+      "en": "Propose a concrete time and place, absorb one reschedule, and lock it in",
+      "zh": "提出具体时间地点，处理一次改期，最后确认下来"
+    }
+  },
+  {
+    "id": "neighbour",
+    "category": "social",
+    "emoji": "🏘️",
+    "title": {
+      "en": "First Words with a Neighbour",
+      "zh": "和邻居的第一次搭话"
+    },
+    "setting": {
+      "en": "This is the third time you have shared a lift. Another nod is not going to do it.",
+      "zh": "你们在电梯里第三次遇到，这次总不能又只是点个头。"
+    },
+    "you": {
+      "en": "Someone who moved in recently and would like to know a neighbour",
+      "zh": "刚搬来不久、想认识一下的人"
+    },
+    "partner": {
+      "en": "A neighbour who is polite and a little reserved",
+      "zh": "邻居，客气、有点保留"
+    },
+    "goal": {
+      "en": "Open naturally, pick up one useful local fact, and leave the door open for next time",
+      "zh": "用一句自然的开场，问到一件本地实用信息，留下下次的余地"
+    }
+  },
+  {
+    "id": "reunion",
+    "category": "social",
+    "emoji": "🎉",
+    "title": {
+      "en": "Someone You Have Not Seen in Years",
+      "zh": "好几年没见的人"
+    },
+    "setting": {
+      "en": "The last time you met was years ago, and a lot has changed on both sides.",
+      "zh": "你们上一次见面还是好几年前，这几年双方都变了不少。"
+    },
+    "you": {
+      "en": "Someone who wants to catch up and dreads the silence",
+      "zh": "既想更新近况、又怕冷场的人"
+    },
+    "partner": {
+      "en": "An old friend, warm but a little out of practice",
+      "zh": "老朋友，热情但也有些生疏"
+    },
+    "goal": {
+      "en": "Turn several years into a version with a point, and hand the topic back",
+      "zh": "把这几年讲成一个有重点的版本，并把话题递回去"
+    }
+  },
+  {
+    "id": "thanks",
+    "category": "social",
+    "emoji": "🎁",
+    "title": {
+      "en": "After Someone Gives You a Gift",
+      "zh": "收到礼物之后"
+    },
+    "setting": {
+      "en": "What they brought is more expensive than you expected, and you have nothing to give back.",
+      "zh": "对方送来的东西比你预想的贵重，而你手上没有回礼。"
+    },
+    "you": {
+      "en": "Someone who wants to thank properly without feeling in debt",
+      "zh": "想谢得具体、又不想欠人情的人"
+    },
+    "partner": {
+      "en": "The giver, who keeps saying it was nothing",
+      "zh": "送礼的人，一直说“没什么”"
+    },
+    "goal": {
+      "en": "Say specifically why you like it, and accept the gesture without awkwardness",
+      "zh": "说出具体为什么喜欢，并把这份人情自然地接下来"
+    }
+  },
+  {
+    "id": "apology",
+    "category": "feelings",
+    "emoji": "🕊️",
+    "title": {
+      "en": "Apologising for Something Real",
+      "zh": "为一件事道歉"
+    },
+    "setting": {
+      "en": "You really did get something wrong. They have not raised it, and you know it is still sitting there.",
+      "zh": "你确实做错了一件事，对方还没提，但你知道它一直在那里。"
+    },
+    "you": {
+      "en": "Someone who wants to apologise and keeps sliding into explanations",
+      "zh": "想道歉、但一开口就想解释的人"
+    },
+    "partner": {
+      "en": "The person affected, who is not going to forgive on cue",
+      "zh": "被影响的人，不会马上原谅"
+    },
+    "goal": {
+      "en": "Own it before explaining, offer to make it right, and accept whatever comes back",
+      "zh": "先认下来再说原因，提出补救，并接受对方的反应"
+    }
+  },
+  {
+    "id": "comfort",
+    "category": "feelings",
+    "emoji": "🤗",
+    "title": {
+      "en": "Sitting With Someone Upset",
+      "zh": "安慰一个难过的人"
+    },
+    "setting": {
+      "en": "A friend has just had bad news, and on the other end of the line the sentences are not coming out whole.",
+      "zh": "朋友刚经历了一件不好的事，正在电话另一头说不出完整的句子。"
+    },
+    "you": {
+      "en": "Someone who wants to help and is afraid of saying the wrong thing",
+      "zh": "想帮忙、但怕说错话的人"
+    },
+    "partner": {
+      "en": "An upset friend who does not want advice right now",
+      "zh": "难过的朋友，此刻不需要建议"
+    },
+    "goal": {
+      "en": "Understand what they are actually saying, find the right words, and ask what would help",
+      "zh": "先听懂对方在说什么，说出得体的话，问出对方真正需要的帮助"
+    }
+  },
+  {
+    "id": "confess",
+    "category": "feelings",
+    "emoji": "💐",
+    "title": {
+      "en": "Saying You Like Someone",
+      "zh": "把喜欢说出口"
+    },
+    "setting": {
+      "en": "You have known each other a while. If it does not get said today, it may not get said for a long time.",
+      "zh": "你们认识一段时间了，今天这句话不说，可能又要拖很久。"
+    },
+    "you": {
+      "en": "Someone nervous who has nonetheless made up their mind",
+      "zh": "紧张、但已经想清楚的人"
+    },
+    "partner": {
+      "en": "The other person, whose reaction is real and may not be the one you want",
+      "zh": "对方，反应真实，不一定给出你想要的答案"
+    },
+    "goal": {
+      "en": "Make your feelings clear, leave them room, and take any answer with grace",
+      "zh": "把心意说清楚，不逼对方表态，并体面地接住任何回答"
+    }
+  },
+  {
+    "id": "speakup",
+    "category": "feelings",
+    "emoji": "😤",
+    "title": {
+      "en": "Naming What Bothered You",
+      "zh": "说出被冒犯的地方"
+    },
+    "setting": {
+      "en": "They made a joke at your expense in front of others, and at the time you just smiled.",
+      "zh": "对方在一群人面前开了一个让你不舒服的玩笑，当时你笑了笑没说话。"
+    },
+    "you": {
+      "en": "Someone who let it go at the time and has decided to raise it",
+      "zh": "事后越想越不舒服、决定说出来的人"
+    },
+    "partner": {
+      "en": "The other person, who thinks it was just a joke and may get defensive first",
+      "zh": "对方，觉得只是开玩笑、可能会先辩解"
+    },
+    "goal": {
+      "en": "Name the exact remark and why it landed badly, and say what you want going forward",
+      "zh": "具体说出哪句话、为什么不舒服，并提出以后怎么办"
+    }
+  },
+  {
+    "id": "boundary",
+    "category": "feelings",
+    "emoji": "🚧",
+    "title": {
+      "en": "Drawing a Line",
+      "zh": "划一条界线"
+    },
+    "setting": {
+      "en": "They keep taking your time. No single instance is a big deal; together it is a lot.",
+      "zh": "对方一次次占用你的时间，每次都不算大事，加起来已经很多。"
+    },
+    "you": {
+      "en": "Someone who has let it slide for a long time and is finally speaking",
+      "zh": "被越界很久、终于要开口的人"
+    },
+    "partner": {
+      "en": "The other person, who means no harm and has not noticed",
+      "zh": "越界的人，没有恶意、也没有意识到"
+    },
+    "goal": {
+      "en": "State the rule clearly, skip the old grievances, and hold it through one push-back",
+      "zh": "把规则说清楚，不翻旧账，坚持住一次反弹"
+    }
+  },
+  {
+    "id": "disagree",
+    "category": "feelings",
+    "emoji": "⚖️",
+    "title": {
+      "en": "A Disagreement That Stays Civil",
+      "zh": "一次谈得下去的意见不合"
+    },
+    "setting": {
+      "en": "You read the same situation in opposite ways, and the two of you have to decide together.",
+      "zh": "你们对同一件事的判断完全相反，而这件事必须一起做决定。"
+    },
+    "you": {
+      "en": "Someone confident they are right who is still willing to listen",
+      "zh": "确信自己有道理、但愿意听的人"
+    },
+    "partner": {
+      "en": "The other person, equally sure, with counter-examples ready",
+      "zh": "对方，同样确信、并且会举出反例"
+    },
+    "goal": {
+      "en": "Get the disagreement out in the open, find the real point of difference, and reach something you can act on",
+      "zh": "把分歧说清楚，找出真正的争点，谈到一个能往下走的结果"
+    }
+  },
+  {
+    "id": "doctor",
+    "category": "life",
+    "emoji": "🩺",
+    "title": {
+      "en": "Telling a Doctor What Is Wrong",
+      "zh": "跟医生说清哪里不舒服"
+    },
+    "setting": {
+      "en": "You have ten minutes, the doctor is asking while looking at the screen, and your symptoms are hard to put into words.",
+      "zh": "你只有十分钟，医生一边看屏幕一边问，而你的症状不太好描述。"
+    },
+    "you": {
+      "en": "A patient worried they will not explain it properly",
+      "zh": "担心自己说不清楚的病人"
+    },
+    "partner": {
+      "en": "A doctor who is efficient and uses medical terms",
+      "zh": "医生，问诊高效、术语多"
+    },
+    "goal": {
+      "en": "Give the symptoms in order, understand the diagnosis, and get clear on medication and follow-up",
+      "zh": "按时间顺序说清症状，听懂诊断，问明白用药和复诊"
+    }
+  },
+  {
+    "id": "dentist",
+    "category": "life",
+    "emoji": "🦷",
+    "title": {
+      "en": "Talking in the Dentist's Chair",
+      "zh": "牙医椅上的沟通"
+    },
+    "setting": {
+      "en": "The examination is done and the dentist offers two options, one twice the price of the other.",
+      "zh": "检查完了，牙医给出两套方案，价格差了一倍。"
+    },
+    "you": {
+      "en": "A patient who is nervous about pain and about the bill",
+      "zh": "怕疼、也在意价钱的病人"
+    },
+    "partner": {
+      "en": "A dentist who is professional, quick and leaning towards the pricier plan",
+      "zh": "牙医，专业、语速快、推荐更贵的方案"
+    },
+    "goal": {
+      "en": "Understand the difference between the plans, voice your concerns, and decide",
+      "zh": "问清两套方案的差别，说明自己的顾虑，做出决定"
+    }
+  },
+  {
+    "id": "viewing",
+    "category": "life",
+    "emoji": "🔑",
+    "title": {
+      "en": "The Questions to Ask at a Viewing",
+      "zh": "看房时该问的那些问题"
+    },
+    "setting": {
+      "en": "The place looks good. The agent has given you twenty minutes and there are others waiting to view.",
+      "zh": "房子看着不错，中介只给你二十分钟，后面还有人排队看。"
+    },
+    "you": {
+      "en": "A renter afraid of finding the problems after signing",
+      "zh": "怕签完才发现问题的租客"
+    },
+    "partner": {
+      "en": "An agent who is enthusiastic and skates over the awkward bits",
+      "zh": "中介，热情、避重就轻"
+    },
+    "goal": {
+      "en": "Get at the costs beyond the rent, the neighbourhood and the key clauses",
+      "zh": "问出租金以外的成本、周边环境和合同关键条款"
+    }
+  },
+  {
+    "id": "repair",
+    "category": "life",
+    "emoji": "🔧",
+    "title": {
+      "en": "Getting the Landlord to Fix It",
+      "zh": "让房东把东西修好"
+    },
+    "setting": {
+      "en": "You have reported the same fault twice, and each time you were told it would be arranged.",
+      "zh": "同一个问题你已经报过两次，对方每次都说会安排。"
+    },
+    "you": {
+      "en": "A tenant three weeks into putting up with it",
+      "zh": "已经忍了三周的租客"
+    },
+    "partner": {
+      "en": "A landlord who is pleasant and slow",
+      "zh": "房东，态度好、行动慢"
+    },
+    "goal": {
+      "en": "Make the impact clear, and come away with a date and a name",
+      "zh": "把问题的影响说清楚，要到一个日期和一个负责人"
+    }
+  },
+  {
+    "id": "bank",
+    "category": "life",
+    "emoji": "🏦",
+    "title": {
+      "en": "A Bank Errand That Is Hard to Explain",
+      "zh": "在银行办一件说不清的事"
+    },
+    "setting": {
+      "en": "What you need is not on the standard list, and the teller has asked twice what you actually want.",
+      "zh": "你要办的事不在标准业务列表里，柜员已经问了两遍你要做什么。"
+    },
+    "you": {
+      "en": "A customer missing a document who needs this done today",
+      "zh": "材料不齐、但今天必须办成的客户"
+    },
+    "partner": {
+      "en": "A teller who goes by the rules and needs documents",
+      "zh": "柜员，按规定办事、需要证明材料"
+    },
+    "goal": {
+      "en": "Rephrase until the need is clear, then find out what is missing and what happens next",
+      "zh": "换一种说法把需求讲明白，问出还差什么、下一步怎么走"
+    }
+  },
+  {
+    "id": "lost",
+    "category": "life",
+    "emoji": "🚨",
+    "title": {
+      "en": "Reporting Something Lost",
+      "zh": "东西丢了去挂失"
+    },
+    "setting": {
+      "en": "Your bag has been gone about an hour, your ID is in it, and you are still retracing where you last had it.",
+      "zh": "包不见了大概一个小时，里面有证件，你还在回想最后一次见到它是什么时候。"
+    },
+    "you": {
+      "en": "Someone rattled who still has to give a clear account",
+      "zh": "有点慌、但要把事情说清楚的人"
+    },
+    "partner": {
+      "en": "A staff member working through a form, item by item",
+      "zh": "工作人员，按表格逐项询问"
+    },
+    "goal": {
+      "en": "Give the account by time and place, list what was in it, and learn what happens next",
+      "zh": "按时间和地点讲清经过，列出丢失物品，问到后续流程"
+    }
+  },
+  {
+    "id": "recommend",
+    "category": "ideas",
+    "emoji": "🎬",
+    "title": {
+      "en": "Recommending Something You Love",
+      "zh": "推荐一部你喜欢的片子"
+    },
+    "setting": {
+      "en": "They ask what is worth watching. You have one in mind, and every attempt to describe it turns into a spoiler.",
+      "zh": "对方问你最近有什么好看的，你脑子里有一部，但一开口就变成剧透。"
+    },
+    "you": {
+      "en": "Someone who wants them to actually watch it",
+      "zh": "想让对方真的去看的人"
+    },
+    "partner": {
+      "en": "A friend with different taste who wants to know what is good about it",
+      "zh": "朋友，口味不同、会追问哪里好看"
+    },
+    "goal": {
+      "en": "Sell it without spoilers, answer the doubts, and land one concrete reason",
+      "zh": "不剧透地讲出吸引点，回应质疑，给出一个具体的理由"
+    }
+  },
+  {
+    "id": "news",
+    "category": "ideas",
+    "emoji": "📰",
+    "title": {
+      "en": "Talking About the Story Everyone Is Discussing",
+      "zh": "聊一条大家都在说的新闻"
+    },
+    "setting": {
+      "en": "Over lunch the conversation turns to a news story. You have a view and no wish to sour the table.",
+      "zh": "午饭桌上话题转到一条新闻，你有看法但不想把气氛弄僵。"
+    },
+    "you": {
+      "en": "Someone with an opinion who also wants to hear others",
+      "zh": "有观点、也想听别人怎么说的人"
+    },
+    "partner": {
+      "en": "The other person, whose take is not quite yours",
+      "zh": "对方，看法和你不完全一样"
+    },
+    "goal": {
+      "en": "State your view and your grounds, draw out theirs, and keep the conversation going",
+      "zh": "说清自己的看法和依据，问出对方的理由，让讨论继续下去"
+    }
+  },
+  {
+    "id": "defend",
+    "category": "ideas",
+    "emoji": "🧭",
+    "title": {
+      "en": "Explaining a Choice People Question",
+      "zh": "为自己的选择说明理由"
+    },
+    "setting": {
+      "en": "You made a decision others do not understand, and someone asks why you did not take the safer road.",
+      "zh": "你做了一个别人不太理解的决定，对方问“为什么不选更稳的那条”。"
+    },
+    "you": {
+      "en": "Someone not looking to be talked out of it, but willing to explain",
+      "zh": "不想被说服、但愿意解释的人"
+    },
+    "partner": {
+      "en": "Someone who cares about you and keeps questioning, kindly",
+      "zh": "关心你的人，出于好意反复质疑"
+    },
+    "goal": {
+      "en": "Lay out the trade-off and the reasoning, answer the worry, and keep it from becoming an argument",
+      "zh": "讲清取舍和依据，回应担心，不把对话变成争吵"
+    }
+  },
+  {
+    "id": "interviewed",
+    "category": "ideas",
+    "emoji": "🎙️",
+    "title": {
+      "en": "Being Asked to Talk About Yourself",
+      "zh": "被问到“说说你自己”"
+    },
+    "setting": {
+      "en": "You have three minutes to say what you do — and three minutes is longer than it sounds.",
+      "zh": "对方给你三分钟，介绍你在做的事，而三分钟其实很长。"
+    },
+    "you": {
+      "en": "Someone whose own story tends to wander",
+      "zh": "讲自己的事容易散的人"
+    },
+    "partner": {
+      "en": "A host who follows up on whatever detail you drop",
+      "zh": "主持人，会顺着你的话追问细节"
+    },
+    "goal": {
+      "en": "Tell it along one thread, and field two follow-ups",
+      "zh": "用一条线把自己在做的事讲完，并接住两次追问"
+    }
+  },
+  {
+    "id": "story",
+    "category": "ideas",
+    "emoji": "📖",
+    "title": {
+      "en": "Telling the Whole Story",
+      "zh": "把一件事讲完整"
+    },
+    "setting": {
+      "en": "You start on something that happened last week, and halfway through you can tell they have lost the thread.",
+      "zh": "你想讲上周发生的一件事，讲到一半发现对方已经跟不上了。"
+    },
+    "you": {
+      "en": "Someone who tends to leave out the setup",
+      "zh": "讲事情容易漏掉前因的人"
+    },
+    "partner": {
+      "en": "A listener who interrupts when it stops making sense",
+      "zh": "听的人，会在听不懂时打断提问"
+    },
+    "goal": {
+      "en": "Give the setup, the events and the outcome in order, and pick the thread back up after an interruption",
+      "zh": "按顺序交代背景、经过和结果，被打断后能接回去"
+    }
+  },
+  {
+    "id": "persuade",
+    "category": "ideas",
+    "emoji": "🔁",
+    "title": {
+      "en": "Changing Someone's Mind",
+      "zh": "说服对方改一个主意"
+    },
+    "setting": {
+      "en": "They have settled on a plan, you have a better one, and there is time for exactly one conversation.",
+      "zh": "对方已经定了方案，你手上有更好的选择，但时间只剩一次沟通。"
+    },
+    "you": {
+      "en": "Someone with the better option and none of the authority",
+      "zh": "有更好方案、但没有决定权的人"
+    },
+    "partner": {
+      "en": "The decision-maker, who dislikes churn and cares about risk",
+      "zh": "拿主意的人，怕麻烦、更在意风险"
+    },
+    "goal": {
+      "en": "Acknowledge what is right about their plan, name the decisive difference, and leave the choice with them",
+      "zh": "承认对方方案的合理处，指出关键差别，把选择权留给对方"
+    }
+  }
+]

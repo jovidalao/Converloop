@@ -614,7 +614,9 @@ function MasteryRow({
 
 export function MasteryView({
   onStartLesson,
+  onOpenConversation,
 }: {
+  onOpenConversation: (id: string) => void;
   onStartLesson: (target: MasteryLessonTarget) => void;
 }) {
   const { t, locale } = useTranslation();
@@ -941,9 +943,15 @@ export function MasteryView({
                         {dateTimeLabel(observation.turnCreatedAt, locale)}
                       </div>
                     </div>
-                    <div className="mt-0.5 truncate text-ui-caption text-ui-muted">
-                      {observation.conversationTitle}
-                    </div>
+                    <button
+                      type="button"
+                      className="mt-0.5 max-w-full truncate text-ui-caption text-ui-muted hover:text-foreground hover:underline"
+                      onClick={() =>
+                        onOpenConversation(observation.conversationId)
+                      }
+                    >
+                      {observation.conversationTitle || t("book.open")} ↗
+                    </button>
                     <Markdown className="mt-2 text-ui-body leading-relaxed">
                       {observation.bodyMd}
                     </Markdown>

@@ -50,6 +50,14 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: mygo/go.mod
+          cache-dependency-path: mygo/go.sum
+      - run: pnpm build:mygo
+      - run: pnpm verify:mygo
+      - run: go test ./...
+        working-directory: mygo
       - run: pnpm build
       - name: Verify Electron bundles before packaging
         shell: bash

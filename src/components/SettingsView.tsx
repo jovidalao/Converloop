@@ -5,8 +5,10 @@ import deepSeekLogo from "@lobehub/icons-static-svg/icons/deepseek-color.svg?raw
 import geminiLogo from "@lobehub/icons-static-svg/icons/gemini-color.svg?raw";
 import grokLogo from "@lobehub/icons-static-svg/icons/grok.svg?raw";
 import kimiLogo from "@lobehub/icons-static-svg/icons/kimi-color.svg?raw";
+import lmStudioLogo from "@lobehub/icons-static-svg/icons/lmstudio.svg?raw";
 import minimaxLogo from "@lobehub/icons-static-svg/icons/minimax-color.svg?raw";
 import mistralLogo from "@lobehub/icons-static-svg/icons/mistral-color.svg?raw";
+import ollamaLogo from "@lobehub/icons-static-svg/icons/ollama.svg?raw";
 import openAiLogo from "@lobehub/icons-static-svg/icons/openai.svg?raw";
 import openRouterLogo from "@lobehub/icons-static-svg/icons/openrouter.svg?raw";
 import qwenLogo from "@lobehub/icons-static-svg/icons/qwen-color.svg?raw";
@@ -39,6 +41,7 @@ import {
   useTranslation,
 } from "@/i18n";
 import {
+  exportBackupAs,
   exportBackupToDownloads,
   importBackupBundle,
   parseBackupBundle,
@@ -53,6 +56,7 @@ import {
   findModelOption,
   getProviderFor,
   inferContextLimit,
+  isLocalServer,
   isOAuthProvider,
   isOpenAIWireProvider,
   loadConfig,
@@ -78,6 +82,7 @@ import {
   updateProfilePreference,
 } from "../profile/preferences";
 import { readProfile, writeProfile } from "../profile/profile";
+import { cliInstalled, isCli } from "../providers/cli";
 import {
   type CustomPromptMacro,
   clearPromptMacroOverride,
@@ -121,6 +126,7 @@ import { synthesizeMimo } from "../tts/mimo";
 import { playSpeech } from "../tts/playback";
 import { clearTtsCache, getTtsCacheCount } from "../tts/speak";
 import { useConfirm } from "./confirm";
+import { LocalModels } from "./LocalModels";
 import { MicButton } from "./MicButton";
 import { PreferencesPanel } from "./PreferencesPanel";
 import { CREDENTIALS_CHANGED_EVENT } from "./ProviderStatus";
@@ -863,7 +869,10 @@ function BackupSection() {
       // Fold the latest localStorage values into app_state first so the bundle
       // carries the freshest settings snapshot.
       await snapshotSettingsToMirror().catch(() => {});
-      const { path } = await exportBackupToDownloads();
+      const path = window.converloop?.supportsSaveAs
+        ? await exportBackupAs()
+        : (await exportBackupToDownloads()).path;
+      if (!path) return;
       setStatus(t("settings.backup.exported", { path }));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -1174,6 +1183,10 @@ const PROVIDER_BRAND: Record<ProviderType, { svg: string; className: string }> =
     moonshot: { svg: kimiLogo, className: "text-foreground" },
     glm: { svg: chatglmLogo, className: "text-info" },
     minimax: { svg: minimaxLogo, className: "text-destructive" },
+    "codex-cli": { svg: openAiLogo, className: "text-foreground" },
+    "claude-cli": { svg: claudeLogo, className: "text-info" },
+    ollama: { svg: ollamaLogo, className: "text-foreground" },
+    lmstudio: { svg: lmStudioLogo, className: "text-foreground" },
     "claude-oauth": { svg: claudeLogo, className: "text-info" },
     "codex-oauth": { svg: openAiLogo, className: "text-foreground" },
   };
@@ -1951,15 +1964,23 @@ export function SettingsView({
     minimax: "eyJ…",
     "claude-oauth": "",
     "codex-oauth": "",
+    "claude-cli": "",
+    "codex-cli": "",
+    ollama: "",
+    lmstudio: "",
   };
 
   useEffect(() => {
     let alive = true;
     if (expandedLlm) {
       const provider = expandedLlm;
-      const status = isOAuthProvider(provider)
-        ? hasOAuthTokens(oauthAccount(provider))
-        : credentialExists(apiKeyAccount(provider));
+      const status = isCli(provider)
+        ? cliInstalled(provider)
+        : isLocalServer(provider)
+          ? Promise.resolve(true)
+          : isOAuthProvider(provider)
+            ? hasOAuthTokens(oauthAccount(provider))
+            : credentialExists(apiKeyAccount(provider));
       void status.then((exists) => {
         if (!alive) return;
         if (isOAuthProvider(provider)) {
@@ -2004,6 +2025,7 @@ export function SettingsView({
     type: ProviderType,
     patch: Partial<ProviderSettings>,
   ) {
+    setLlmStatus(null);
     const next: AppConfig = {
       ...cfg,
       providers: {
@@ -2115,12 +2137,19 @@ export function SettingsView({
   // model id, and the provider's JSON request shape without depending on a
   // long-lived streaming connection.
   async function testConnection(type: ProviderType) {
+    if (testingLlm) return;
+    const tested = loadConfig();
     setTestingLlm(type);
     setLlmStatus(null);
     try {
       const provider = await getProviderFor(type);
       if (!provider) {
-        setLlmStatus({ type, text: t("settings.llm.testNoCredential") });
+        setLlmStatus({
+          type,
+          text: t(
+            isCli(type) ? "setup.missing" : "settings.llm.testNoCredential",
+          ),
+        });
         return;
       }
       const gen = await withTimeout(
@@ -2131,9 +2160,10 @@ export function SettingsView({
           temperature: 0,
           maxTokens: 64,
         }),
-        LLM_TEST_TIMEOUT_MS,
+        isCli(type) ? 95000 : LLM_TEST_TIMEOUT_MS,
         "Generate test",
       );
+      if (loadConfig() !== tested) return;
       let text = t("settings.llm.testOk", {
         sample: gen.trim().slice(0, 40),
       });
@@ -2272,16 +2302,19 @@ export function SettingsView({
     const modelValue = isCustom
       ? CUSTOM_MODEL_VALUE
       : (selectedModel?.model ?? preset.model);
-    const statusText =
-      known === undefined
-        ? t("settings.llm.statusNotChecked")
-        : oauth
-          ? signedIn
-            ? t("settings.llm.statusSignedIn")
-            : t("settings.llm.statusSignedOut")
-          : hasKey
-            ? t("settings.llm.statusKeySaved")
-            : t("settings.llm.statusKeyUnset");
+    const statusText = isLocalServer(type)
+      ? t("setup.localServer")
+      : isCli(type) && known !== undefined
+        ? t(known ? "setup.installed" : "setup.unavailable")
+        : known === undefined
+          ? t("settings.llm.statusNotChecked")
+          : oauth
+            ? signedIn
+              ? t("settings.llm.statusSignedIn")
+              : t("settings.llm.statusSignedOut")
+            : hasKey
+              ? t("settings.llm.statusKeySaved")
+              : t("settings.llm.statusKeyUnset");
 
     return (
       <ProviderCard
@@ -2295,7 +2328,7 @@ export function SettingsView({
         onToggle={() => setExpandedLlm((prev) => (prev === type ? null : type))}
         onActivate={() => update("providerType", type)}
       >
-        {!oauth && (
+        {!oauth && !isCli(type) && (
           <Field label={t(`settings.baseUrl.${type}`)}>
             <Input
               value={entry.baseUrl}
@@ -2307,6 +2340,13 @@ export function SettingsView({
           </Field>
         )}
 
+        {isLocalServer(type) && (
+          <LocalModels
+            key={entry.baseUrl}
+            baseUrl={entry.baseUrl}
+            onPick={(id) => selectModel(type, id)}
+          />
+        )}
         <Field label={t("settings.llm.model")}>
           <Select
             value={modelValue}
@@ -2382,7 +2422,17 @@ export function SettingsView({
           </div>
         )}
 
-        {oauth ? (
+        {isCli(type) || isLocalServer(type) ? (
+          <p className="text-ui-caption text-ui-muted">
+            {t(
+              isCli(type)
+                ? hasKey
+                  ? "setup.cliPrivacy"
+                  : "setup.missing"
+                : "setup.localHint",
+            )}
+          </p>
+        ) : oauth ? (
           <div className="space-y-3">
             <ProviderActionStrip
               title={t("settings.llm.subscriptionLogin", {
@@ -2473,7 +2523,7 @@ export function SettingsView({
               size="sm"
               className="h-7 rounded-sm px-2.5 text-ui-caption"
               onClick={() => void testConnection(type)}
-              disabled={testingLlm === type}
+              disabled={testingLlm !== null}
             >
               <CheckIcon className="size-3.5" />
               {testingLlm === type

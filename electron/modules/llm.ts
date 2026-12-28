@@ -1,4 +1,5 @@
 import { net } from "electron";
+import { localEndpoint, modelIds } from "../../src/providers/local";
 import type { CommandArgs, CommandChannel } from "../ipc";
 import { resolveOAuthAccess } from "./oauth";
 import { readSecret } from "./secrets";
@@ -145,7 +146,8 @@ async function send(args: CommandArgs): Promise<Response> {
   const credential = await resolveCredential(
     args.credential as CredentialRequest | null,
   );
-  return net.fetch(url, {
+  return net.fetch(credential ? url : localEndpoint(url), {
+    redirect: "error",
     method: "POST",
     headers: buildHeaders(
       (args.headers ?? {}) as Record<string, string>,
@@ -156,6 +158,14 @@ async function send(args: CommandArgs): Promise<Response> {
 }
 
 export const llmCommands = {
+  local_models: async (args: CommandArgs) => {
+    const response = await net.fetch(
+      `${localEndpoint(String(args.baseUrl))}/models`,
+      { redirect: "error", signal: AbortSignal.timeout(5000) },
+    );
+    if (!response.ok) throw Error("Local model list unavailable");
+    return modelIds(await response.json());
+  },
   /** Non-streaming: the full body on success, `HTTP <code>: <body>` on failure. */
   llm_request: async (args: CommandArgs) => {
     const response = await send(args);

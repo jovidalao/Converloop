@@ -1,4 +1,4 @@
-import { ArrowRightIcon, GraduationCapIcon, SparklesIcon } from "lucide-react";
+import { ArrowRightIcon, GraduationCapIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { useTranslation } from "@/i18n";
@@ -6,16 +6,16 @@ import type { DisplayError } from "@/lib/error-display";
 import type { MasteryLessonTarget } from "@/lib/mastery-lesson";
 import { loadConfig } from "../config";
 import { getAllMastery } from "../db/mastery";
+import type { Scene } from "../drills/scenes";
 import { PracticeStats } from "./PracticeStats";
 import { type ProviderKind, ProviderStatus } from "./ProviderStatus";
+import { SceneShelf } from "./SceneShelf";
 import { TopicStartScreen } from "./TopicStartScreen";
 
-// New-chat start page (shown on an empty practice draft): a status line with the active LLM/TTS/STT providers at the
-// top (matching the other start pages), a Claude-style greeting hero (icon + a time-of-day greeting/encouragement
-// line), the practice-stats card, and a set of recommended conversation-topic chips generated in the background from
-// the learner's profile and recent topics. Picking a chip materializes the conversation and the AI opens the chat on
-// that topic; typing a first message in the composer below starts a normal turn instead.
 export function NewChatStartScreen({
+  recent,
+  onResume,
+  onScene,
   topics,
   refreshing,
   error,
@@ -26,6 +26,9 @@ export function NewChatStartScreen({
   onOpenProviderSettings,
 }: {
   /** null = nothing to show yet; [] = none (silently degrade to type-your-own). */
+  recent?: { id: string; title: string };
+  onResume?: (id: string) => void;
+  onScene: (scene: Scene) => void;
   topics: string[] | null;
   /** A fresh recommendation fetch is in flight — show the loading skeletons while there are no chips. */
   refreshing: boolean;
@@ -85,12 +88,9 @@ export function NewChatStartScreen({
   return (
     <TopicStartScreen
       header={
-        // Provider status sits at the very top, matching the other start pages (training center, listening),
-        // then the Claude-style greeting hero below it.
         <div className="flex flex-col gap-4">
-          <ProviderStatus onOpen={onOpenProviderSettings} />
-          <div className="flex items-center gap-2 text-ui-title font-semibold text-foreground">
-            <SparklesIcon className="size-5 shrink-0 text-primary" />
+          <div className="flex items-center gap-3 text-xl font-semibold tracking-tight text-foreground">
+            <img src="/icon.png" className="size-10 rounded-xl" alt="" />
             {greeting}
           </div>
           {focusTarget && (
@@ -120,16 +120,26 @@ export function NewChatStartScreen({
         </div>
       }
       recommendedLabel={t("newChat.recommendedTopics")}
-      refreshLabel={t("newChat.refresh")}
-      emptyLabel={t("newChat.noRecommendedTopics")}
-      topics={topics}
+      refreshLabel={t(topics?.length ? "newChat.refresh" : "book.suggest")}
+      topics={
+        topics?.length
+          ? topics
+          : [t("newChat.weekend"), t("newChat.food"), t("newChat.recent")]
+      }
       refreshing={refreshing}
       error={error}
       busy={busy}
       onPick={onPick}
       onRefresh={onRefresh}
     >
+      <SceneShelf
+        busy={busy}
+        recent={recent}
+        onResume={onResume}
+        onStart={onScene}
+      />
       <PracticeStats />
+      <ProviderStatus onOpen={onOpenProviderSettings} kinds={["llm"]} />
     </TopicStartScreen>
   );
 }

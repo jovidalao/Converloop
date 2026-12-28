@@ -21,7 +21,24 @@ Converloop 是一个本地优先的 AI 语言学习桌面端。它让用户先�
 
 桌面专属优势包括从输入框渐进展开的右侧回复思路详情、hover/context actions、键盘快捷键、命令面板、拖放材料、批量检查、本地模型和更密集的学习数据视图。macOS 和 Windows 都是一等目标；平台能力通过薄适配层封装。
 
+## MyGo 桌面预览
+
+用 Node.js 24 或更新版本、pnpm 和 mygo/go.mod 指定的 Go 工具链构建。首次运行先执行 `pnpm install --frozen-lockfile`。在 macOS 或 Windows 上使用 `pnpm start` 构建并启动 MyGo。仅构建使用 `pnpm build:mygo`，产物在 `release/mygo`。构建之后运行 `pnpm verify:mygo` 和 `cd mygo && go test ./...`。原有 `pnpm dev` 和 `pnpm build` 保留 Electron 的热更新与兼容构建。
+
+MyGo 管理窗口、系统 WebView、原生保存对话框和权限。前端打进 Go 程序。随包的 Node 进程通过标准输入输出复用原桌面的 SQLite 迁移、凭据库、模型和语音模块。应用不监听本地服务端口。预览版与原桌面共用学习目录，切换前先备份并退出原程序。
+
+桌面练习无需购买。Codex CLI 与 Claude Code 只检测本机可执行文件，测试时使用命令行工具自己的登录。对话和学习上下文可能发到云端，一轮可能产生多次调用。Windows 只接收原生 exe。Ollama 和 LM Studio 仅访问回环地址，用户主动查找模型时请求 models 接口。备份可保存到用户选择的本地同步文件夹，JSON 未加密，另一台设备需要手动导入。跨端自动同步和移动购买凭证不属于当前预览版。
+
 ## 当前产品形态
+
+### 第一次使用与复习
+
+先试一轮离线点单，再选语言、水平和服务。跳过不激活试选的服务。首页先展示已有话题或本地示例，刷新才请求新的推荐。首页与训练中心共用 9 类 54 个场景、收藏和自定义角色。场景会话保留角色和目标快照，避免后续更新训练模板改变旧对话。
+
+场景对话有三条自主回答后可生成报告。报告挂在最后一轮，随原对话清理。学习数据中可以回看报告并返回原对话。
+
+句子本按目标语言从原对话读取，收录表达缺口、改写和有变化的纠正，另可查看 AI 回复。只保留同类句子最近一次出现，排除复制、临时对话、命令和听写。删除源对话后无需清理第二份记录。
+
 
 ### 新对话与对话工作台
 
@@ -143,6 +160,8 @@ LLM 只输出离散语言观察。代码负责：
 
 每条练习证据尽可能记录 modality、assistance、elicitation、self-repair、response latency、context ID 和来源 turn。强辅助或完整示范后的正确回答可以记录，但不等价于独立检索成功。
 
+带有会话标识的普通产出证据按不同对话累计。三段不同对话里的独立成功使用可以达到已掌握，出现错误后重新累计。同一轮同一问题只计一次。缺少会话标识的历史证据沿用原有计数规则。
+
 证据推导状态和学习者意图必须分开：
 
 - practice event 只更新 computed evidence；
@@ -201,7 +220,7 @@ Persona、participant、关系记忆和已移除的 message 结构只作为旧�
 
 凭据使用操作系统安全存储：macOS Keychain、Windows Credential Manager、Linux Secret Service。旧版 `secrets.json` 只作为一次性迁移输入：成功写入系统凭据库后才删除，之后不再回退写入文件。
 
-WebView 只能提交新凭据、删除凭据或查询某个 account 是否存在，不能读回已保存的 API key、access token 或 refresh token。模型、OAuth、云端 STT/TTS 和实时 WebSocket 请求只携带类型化 credential reference；Electron 主进程在原生网络边界内读取凭据、刷新 OAuth、注入固定认证头，并按进程缓存存在与缺失状态。缓存随进程退出消失，set/delete 立即更新。启动不扫描 provider，不从 `VITE_*` 或前端 bundle 注入默认密钥；界面只在当前 provider 真正需要或用户展开对应设置时查询状态。自动化测试使用 mock vault，不访问用户凭据库。
+WebView 只能提交新凭据、删除凭据或查询某个 account 是否存在，不能读回已保存的 API key、access token 或 refresh token。模型、OAuth、云端 STT/TTS 和实时 WebSocket 请求只携带类型化 credential reference；桌面原生服务在网络边界内读取凭据、刷新 OAuth、注入固定认证头，并按进程缓存存在与缺失状态。缓存随进程退出消失，set/delete 立即更新。启动不扫描 provider，不从 `VITE_*` 或前端 bundle 注入默认密钥；界面只在当前 provider 真正需要或用户展开对应设置时查询状态。自动化测试使用 mock vault，不访问用户凭据库。
 
 发布构建必须使用稳定代码签名，让操作系统可以把授权绑定到同一应用身份。无稳定签名的本地开发构建可能在重编译后被 Keychain 视为新程序；这属于开发环境身份变化，不能通过降低生产凭据访问控制来规避。
 

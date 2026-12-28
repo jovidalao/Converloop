@@ -81,6 +81,10 @@ export function toAnthropicMessages(messages: ChatMessage[]): {
 type Body = Record<string, unknown>;
 
 function modelRejectsSamplingParams(model: string): boolean {
+  if (
+    Number(/^claude-(?:opus|sonnet|haiku)-(\d+)/i.exec(model.trim())?.[1]) >= 5
+  )
+    return true;
   const match = model
     .toLowerCase()
     .trim()

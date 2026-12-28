@@ -120,3 +120,23 @@ describe("openai stream usage", () => {
     expect(r.usage).toBeUndefined();
   });
 });
+
+it("matches mobile sampling and output limits for direct and relayed models", () => {
+  const opts = { messages: msgs, temperature: 0.3, maxTokens: 64 };
+  for (const model of ["gpt-5.6-luna", "o3-mini", "o4"]) {
+    const body = buildBody({ ...cfg, model }, opts, false);
+    expect(body.max_completion_tokens).toBe(64);
+    expect(body).not.toHaveProperty("max_tokens");
+    expect(body).not.toHaveProperty("temperature");
+  }
+  for (const model of [
+    "openai/gpt-5.6-luna",
+    "anthropic/claude-sonnet-5",
+    "google/gemini-3.8-flash",
+  ]) {
+    const body = buildBody({ ...cfg, model }, opts, true);
+    expect(body.max_tokens).toBe(64);
+    expect(body).not.toHaveProperty("temperature");
+  }
+  expect(buildBody(cfg, opts, false).temperature).toBe(0.3);
+});

@@ -7,6 +7,7 @@
   "type": "module",
   "main": "dist-electron/main.cjs",
   "scripts": {
+    "start": "node scripts/build-mygo.mjs --run",
     "dev": "node scripts/dev.mjs",
     "dev:renderer": "vite",
     "build": "tsc && tsc -p tsconfig.electron.json && vite build && node scripts/build-electron.mjs",
@@ -15,7 +16,9 @@
     "preview": "vite preview",
     "test": "vitest run",
     "check": "biome check && tsc --noEmit && tsc -p tsconfig.electron.json --noEmit",
-    "format": "biome check --write"
+    "format": "biome check --write",
+    "verify:mygo": "node scripts/verify-mygo.mjs",
+    "build:mygo": "node scripts/build-mygo.mjs"
   },
   "dependencies": {
     "@lobehub/icons-static-svg": "^1.91.0",

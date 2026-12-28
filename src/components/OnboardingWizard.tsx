@@ -1,26 +1,20 @@
-import {
-  CheckCircle2Icon,
-  GraduationCapIcon,
-  RotateCcwIcon,
-} from "lucide-react";
+import { CheckCircle2Icon, RotateCcwIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { type Locale, UI_LOCALES, useTranslation } from "@/i18n";
+import { isWindows } from "@/lib/platform";
 import {
   type AppConfig,
   apiKeyAccount,
-  effectiveJsonObjectFallback,
+  buildProviderFor,
   findModelOption,
-  getProviderFor,
-  inferContextLimit,
+  isLocalServer,
   isOAuthProvider,
-  isOpenAIWireProvider,
   loadConfig,
   oauthAccount,
   PROVIDER_PRESETS,
   PROVIDER_TYPES,
   type ProviderSettings,
   type ProviderType,
-  providerAllowsContextOverride,
   providerModelLabel,
   providerModels,
   saveConfig,
@@ -29,6 +23,8 @@ import { credentialExists, setSecret } from "../keychain";
 import { loginAnthropic } from "../oauth/anthropic";
 import { loginOpenAICodex } from "../oauth/openai";
 import { hasOAuthTokens } from "../oauth/store";
+import { cliInstalled, isCli } from "../providers/cli";
+import { LocalModels } from "./LocalModels";
 import {
   biLabel,
   levelsForLanguage,
@@ -45,7 +41,7 @@ import {
   SelectValue,
 } from "./ui/select";
 import { Spinner } from "./ui/spinner";
-import { Switch } from "./ui/switch";
+import { WindowControls } from "./WindowControls";
 
 const CUSTOM_MODEL_VALUE = "__custom_model__";
 const LLM_TEST_TIMEOUT_MS = 20_000;
@@ -72,18 +68,27 @@ function withTimeout<T>(
   });
 }
 
-// First-run wizard: two steps to a working app — (1) who is learning what,
-// (2) connect one model provider and verify it. Full-screen overlay shown only
-// when there is no existing data (see App); skippable, never shown again once
-// finished or skipped (app_state flag). Everything here writes through the same
-// config/keychain paths as the settings page — no parallel state.
+// Keep the selection in memory until Finish. Skipping only saves languages and level.
 export function OnboardingWizard({ onDone }: { onDone: () => void }) {
   const { t, locale, setLocale } = useTranslation();
-  const [step, setStep] = useState<1 | 2>(1);
+  const [step, setStep] = useState<0 | 1 | 2>(0);
+  const [answer, setAnswer] = useState<"right" | "wrong" | null>(null);
+  const [installed, setInstalled] = useState<ProviderType[]>([]);
+  useEffect(() => {
+    let alive = true;
+    void Promise.all(
+      PROVIDER_TYPES.filter(isCli).map(async (type) =>
+        (await cliInstalled(type)) ? type : null,
+      ),
+    ).then((found) => {
+      if (alive) setInstalled(found.filter((type) => type !== null));
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
   const [cfg, setCfg] = useState(() => loadConfig());
-  const [providerType, setProviderType] = useState<ProviderType>(
-    () => loadConfig().providerType,
-  );
+  const providerType = cfg.providerType;
   const [keyInput, setKeyInput] = useState("");
   const [busy, setBusy] = useState<"test" | "login" | null>(null);
   const [verified, setVerified] = useState(false);
@@ -108,12 +113,11 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
           }
         : { ...cfg, [key]: value };
     setCfg(next);
-    saveConfig(next);
   }
 
   function pickProvider(type: ProviderType) {
-    setProviderType(type);
-    const nextConfig = loadConfig();
+    setKeyInput("");
+    const nextConfig = cfg;
     setCustomModel(
       !isOAuthProvider(type) &&
         !findModelOption(
@@ -127,7 +131,6 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
     setError(null);
     const next = { ...nextConfig, providerType: type };
     setCfg(next);
-    saveConfig(next);
   }
 
   function updateProvider(patch: Partial<ProviderSettings>) {
@@ -142,7 +145,6 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
       },
     };
     setCfg(next);
-    saveConfig(next);
   }
 
   function selectModel(value: string) {
@@ -167,10 +169,15 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
     });
   }
 
+  const addressChanged =
+    cfg.providers[providerType].baseUrl.trim() !==
+    loadConfig().providers[providerType].baseUrl.trim();
   useEffect(() => {
     let alive = true;
     setHasSavedCredential(false);
+    if (addressChanged || step !== 2) return;
     void (async () => {
+      if (isCli(providerType) || isLocalServer(providerType)) return;
       const credential = isOAuthProvider(providerType)
         ? await hasOAuthTokens(oauthAccount(providerType))
         : await credentialExists(apiKeyAccount(providerType));
@@ -186,22 +193,48 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
     return () => {
       alive = false;
     };
-  }, [providerType, keyInput, t]);
+  }, [providerType, keyInput, t, addressChanged, step]);
 
   // Save the typed key (if any), then run a real round-trip through the provider.
   async function saveAndTest() {
     if (busy) return;
+    setVerified(false);
     setBusy("test");
     setStatus(null);
     setError(null);
     try {
-      if (keyInput.trim()) {
+      if (
+        !isCli(providerType) &&
+        !isLocalServer(providerType) &&
+        !isOAuthProvider(providerType) &&
+        keyInput.trim()
+      ) {
+        // A saved key must stay paired with the endpoint the learner entered,
+        // even if they leave the wizard after explicitly saving the key.
+        const current = loadConfig();
+        const endpoint = new URL(cfg.providers[providerType].baseUrl);
+        if (
+          !["http:", "https:"].includes(endpoint.protocol) ||
+          endpoint.username ||
+          endpoint.password
+        )
+          throw Error(t("setup.invalidUrl"));
         await setSecret(apiKeyAccount(providerType), keyInput.trim());
+        if (addressChanged)
+          saveConfig({
+            ...current,
+            providers: {
+              ...current.providers,
+              [providerType]: cfg.providers[providerType],
+            },
+          });
         setKeyInput("");
       }
-      const provider = await getProviderFor(providerType);
+      const provider = await buildProviderFor(cfg, providerType);
       if (!provider) {
-        setError(t("onboarding.noCredential"));
+        setError(
+          t(isCli(providerType) ? "setup.missing" : "onboarding.noCredential"),
+        );
         return;
       }
       const reply = await withTimeout(
@@ -212,10 +245,11 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
           temperature: 0,
           maxTokens: 64,
         }),
-        LLM_TEST_TIMEOUT_MS,
+        isCli(providerType) ? 95000 : LLM_TEST_TIMEOUT_MS,
         "Generate test",
       );
-      const entry = loadConfig().providers[providerType];
+      if (!reply.trim()) throw Error(t("setup.emptyReply"));
+      const entry = cfg.providers[providerType];
       const model = entry.model.trim();
       if (
         model &&
@@ -256,7 +290,8 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
   const preset = PROVIDER_PRESETS[providerType];
   const oauth = isOAuthProvider(providerType);
   const entry = cfg.providers[providerType];
-  const canEditBaseUrl = providerType === CUSTOM_BASE_URL_PROVIDER;
+  const canEditBaseUrl =
+    providerType === CUSTOM_BASE_URL_PROVIDER || isLocalServer(providerType);
   const modelOptions = oauth
     ? preset.models
     : providerModels(providerType, entry);
@@ -275,44 +310,92 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
       {/* Onboarding keeps a window-drag strip while the main chrome is covered;
           dragging comes from the app-region CSS on this attribute. */}
       <div className="fixed inset-x-0 top-0 h-10" data-drag-region />
-      <div className="flex min-h-full justify-center px-8 py-14">
-        <div className="my-auto flex w-full max-w-2xl flex-col gap-6">
-          <div className="flex flex-col items-center gap-2 text-center">
-            <span className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
-              <GraduationCapIcon className="size-5" />
-            </span>
-            <h1 className="m-0 text-ui-title font-semibold tracking-tight">
-              {t("onboarding.title")}
-            </h1>
-            <p className="m-0 max-w-sm text-ui-body leading-relaxed text-ui-muted">
-              {step === 1
-                ? t("onboarding.subtitleLanguages")
-                : t("onboarding.subtitleProvider")}
-            </p>
+      {isWindows() && <WindowControls />}
+      <div className="welcome-layout">
+        <aside className="welcome-side">
+          <div className="flex items-center gap-2 text-lg font-semibold">
+            <img src="/icon.png" className="size-10" alt="" />
+            Converloop
           </div>
-
-          {step === 1 ? (
-            <div>
-              <Row label={t("settings.general.interfaceLanguage")}>
-                <Select
-                  value={locale}
-                  onValueChange={(v) => setLocale(v as Locale)}
+          <ol className="flex flex-col gap-4">
+            {(["sample", "languages", "connect"] as const).map((label, i) => (
+              <li key={label} aria-current={step === i ? "step" : undefined}>
+                <span>{i < step ? "✓" : i + 1}</span>
+                {t(`setup.${label}`)}
+              </li>
+            ))}
+          </ol>
+          <Select value={locale} onValueChange={(v) => setLocale(v as Locale)}>
+            <SelectTrigger
+              aria-label={t("settings.general.interfaceLanguage")}
+              className="w-full"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {UI_LOCALES.map((opt) => (
+                <SelectItem key={opt.value} value={opt.value}>
+                  {opt.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </aside>
+        <fieldset disabled={!!busy} className="welcome-body">
+          <header>
+            <h1 className="text-2xl font-semibold tracking-tight">
+              {t(
+                step === 0
+                  ? "setup.sample"
+                  : step === 1
+                    ? "setup.languages"
+                    : "setup.connect",
+              )}
+            </h1>
+            <p className="mt-2 text-ui-body text-ui-muted">
+              {t(
+                step === 0
+                  ? "setup.offlineHint"
+                  : step === 1
+                    ? "setup.langHint"
+                    : "setup.privacy",
+              )}
+            </p>
+          </header>
+          {step === 0 ? (
+            <div className="flex flex-col gap-4">
+              <div className="welcome-dialogue">
+                <span aria-hidden className="text-3xl">
+                  ☕️
+                </span>
+                <div>
+                  <strong>{t("setup.partner")}</strong>
+                  <p lang="en">Hi! What can I get for you?</p>
+                </div>
+              </div>
+              <p>{t("setup.ask")}</p>
+              {(["wrong", "right"] as const).map((key) => (
+                <button
+                  type="button"
+                  lang="en"
+                  className="welcome-answer"
+                  key={key}
+                  aria-pressed={answer === key}
+                  data-answer={answer === key ? key : undefined}
+                  onClick={() => setAnswer(key)}
                 >
-                  <SelectTrigger
-                    variant="ghost"
-                    className="min-w-48 justify-end"
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {UI_LOCALES.map((opt) => (
-                      <SelectItem key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Row>
+                  {key === "right"
+                    ? "Could I get a latte, please?"
+                    : "Could I get latte, please?"}
+                </button>
+              ))}
+              <div aria-live="polite" className="min-h-12 text-ui-body">
+                {answer &&
+                  t(answer === "right" ? "setup.right" : "setup.wrong")}
+              </div>
+            </div>
+          ) : step === 1 ? (
+            <div>
               <Row label={t("settings.general.nativeLanguage")}>
                 <Select
                   value={cfg.nativeLanguage}
@@ -376,6 +459,24 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
             </div>
           ) : (
             <div className="flex flex-col gap-4">
+              {!!installed.length && (
+                <div>
+                  <p className="mb-2 text-ui-caption text-ui-muted">
+                    {t("setup.detected")}
+                  </p>
+                  <div className="flex gap-2">
+                    {installed.map((type) => (
+                      <Button
+                        key={type}
+                        variant={providerType === type ? "default" : "outline"}
+                        onClick={() => pickProvider(type)}
+                      >
+                        {PROVIDER_PRESETS[type].label}
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+              )}
               <FormField label={t("onboarding.provider")}>
                 <Select
                   value={providerType}
@@ -406,6 +507,13 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
                 </FormField>
               )}
 
+              {isLocalServer(providerType) && (
+                <LocalModels
+                  key={entry.baseUrl}
+                  baseUrl={entry.baseUrl}
+                  onPick={selectModel}
+                />
+              )}
               <FormField label={t("settings.llm.model")}>
                 <Select value={modelValue} onValueChange={selectModel}>
                   <SelectTrigger className="w-full">
@@ -447,46 +555,22 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
                 )
               )}
 
-              {providerAllowsContextOverride(providerType) && (
-                <FormField label={t("settings.llm.contextWindow")}>
-                  <Input
-                    type="number"
-                    value={entry.contextTokens ?? ""}
-                    onChange={(e) => {
-                      const n = Number(e.target.value);
-                      updateProvider({
-                        contextTokens:
-                          e.target.value.trim() && n > 0 ? n : undefined,
-                      });
-                    }}
-                    placeholder={t("settings.llm.contextAuto", {
-                      n: inferContextLimit(entry.model).toLocaleString(),
-                    })}
-                  />
-                </FormField>
-              )}
-
-              {isOpenAIWireProvider(providerType) && (
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-4 border-b border-border/70 py-3">
-                    <span className="text-ui-body">
-                      {t("settings.llm.jsonObjectFallback")}
-                    </span>
-                    <Switch
-                      checked={effectiveJsonObjectFallback(providerType, entry)}
-                      onCheckedChange={(v) =>
-                        updateProvider({ jsonObjectFallback: v })
-                      }
-                      className="shrink-0"
-                    />
-                  </div>
-                  <p className="m-0 text-ui-caption leading-snug text-ui-muted">
-                    {t("settings.llm.jsonObjectFallbackHint")}
+              {isCli(providerType) || isLocalServer(providerType) ? (
+                <>
+                  <p className="text-ui-caption text-ui-muted">
+                    {t(
+                      isCli(providerType)
+                        ? installed.includes(providerType)
+                          ? "setup.cliPrivacy"
+                          : "setup.missing"
+                        : "setup.localHint",
+                    )}
                   </p>
-                </div>
-              )}
-
-              {oauth ? (
+                  <Button disabled={!!busy} onClick={() => void saveAndTest()}>
+                    {busy ? <Spinner /> : t("settings.llm.testConnection")}
+                  </Button>
+                </>
+              ) : oauth ? (
                 <div className="flex flex-col gap-2">
                   <p className="m-0 text-ui-caption leading-snug text-ui-muted">
                     {t("settings.llm.subscriptionWarning")}
@@ -522,7 +606,8 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
                     onClick={() => void saveAndTest()}
                     disabled={
                       busy !== null ||
-                      (!keyInput.trim() && !hasSavedCredential && !verified)
+                      (!keyInput.trim() &&
+                        (addressChanged || (!hasSavedCredential && !verified)))
                     }
                   >
                     {busy === "test" ? (
@@ -542,6 +627,11 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
                 <RotateCcwIcon className="size-4" />
                 {t("settings.llm.restorePreset")}
               </Button>
+              {addressChanged && providerType === "openai" && (
+                <p role="status" className="text-ui-caption text-ui-muted">
+                  {t("setup.changedAddress")}
+                </p>
+              )}
               {status && (
                 <p className="m-0 flex items-center gap-1.5 text-ui-body text-success">
                   <CheckCircle2Icon className="size-4 shrink-0" />
@@ -549,7 +639,10 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
                 </p>
               )}
               {error && (
-                <p className="m-0 break-words text-ui-body text-destructive">
+                <p
+                  role="alert"
+                  className="m-0 break-words text-ui-body text-destructive"
+                >
                   {error}
                 </p>
               )}
@@ -560,28 +653,51 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
             <button
               type="button"
               className="text-ui-caption text-ui-muted transition-colors hover:text-foreground"
-              onClick={onDone}
+              onClick={() => {
+                saveConfig({
+                  ...loadConfig(),
+                  level: cfg.level,
+                  nativeLanguage: cfg.nativeLanguage,
+                  targetLanguage: cfg.targetLanguage,
+                });
+                onDone();
+              }}
             >
               {t("onboarding.skip")}
             </button>
             <div className="flex items-center gap-2">
-              {step === 2 && (
-                <Button variant="ghost" onClick={() => setStep(1)}>
+              {step > 0 && (
+                <Button
+                  variant="ghost"
+                  onClick={() => setStep(step === 2 ? 1 : 0)}
+                >
                   {t("common.back")}
                 </Button>
               )}
-              {step === 1 ? (
-                <Button onClick={() => setStep(2)}>
+              {step !== 2 ? (
+                <Button onClick={() => setStep(step === 0 ? 1 : 2)}>
                   {t("onboarding.next")}
                 </Button>
               ) : (
-                <Button onClick={onDone} disabled={!verified}>
+                <Button
+                  onClick={() => {
+                    saveConfig({
+                      ...cfg,
+                      providers: {
+                        ...loadConfig().providers,
+                        [providerType]: entry,
+                      },
+                    });
+                    onDone();
+                  }}
+                  disabled={!verified}
+                >
                   {t("onboarding.finish")}
                 </Button>
               )}
             </div>
           </div>
-        </div>
+        </fieldset>
       </div>
     </div>
   );

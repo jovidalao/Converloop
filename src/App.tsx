@@ -33,6 +33,7 @@ import { MasteryView } from "./components/MasteryView";
 import { OnboardingWizard } from "./components/OnboardingWizard";
 import { ProfileView } from "./components/ProfileView";
 import { ReplyIdeasPanel } from "./components/ReplyIdeasPanel";
+import { SentenceBook } from "./components/SentenceBook";
 import { SettingsView } from "./components/SettingsView";
 import { type MainView, Sidebar } from "./components/Sidebar";
 import { Button } from "./components/ui/button";
@@ -43,6 +44,7 @@ import {
   TooltipTrigger,
 } from "./components/ui/tooltip";
 import { WindowControls } from "./components/WindowControls";
+import { getProvider, useConfig } from "./config";
 import { pruneAgentJobs } from "./db/agent-jobs";
 import { getAppState, setAppState } from "./db/app-state";
 import {
@@ -63,6 +65,8 @@ import {
   type LearningAgentMeta,
   listLearningAgents,
 } from "./db/learning-agents";
+import { normalizeMasteryLanguageScope } from "./db/mastery-scope";
+import { type Scene, sceneSession } from "./drills/scenes";
 import { drillSummary, ensureBuiltInDrills, listDrills } from "./drills/store";
 import type { DrillParams, DrillSummary } from "./drills/types";
 import { useTranslation } from "./i18n";
@@ -183,6 +187,9 @@ function App() {
   const { t, locale } = useTranslation();
   // Subscribe so topbar/sidebar shortcut labels refresh when a chord is remapped.
   useKeybindings();
+  const languageScope = normalizeMasteryLanguageScope(
+    useConfig().targetLanguage,
+  );
   const [conversations, setConversations] = useState<ConversationMeta[]>([]);
   const [learningAgents, setLearningAgents] = useState<LearningAgentMeta[]>([]);
   // Training modes (drills) from the training center: built-ins + custom, localized for display.
@@ -587,6 +594,7 @@ function App() {
 
   // ⌘, settings · ⌘B sidebar · ⌘N new chat · ⌘1/2 focus the two persistent panes · ⌘/ shortcuts.
   useEffect(() => {
+    if (onboardingOpen) return;
     function onKeyDown(e: KeyboardEvent) {
       const inField =
         e.target instanceof HTMLElement &&
@@ -640,6 +648,7 @@ function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
     activeId,
+    onboardingOpen,
     navigateTo,
     toggleSidebar,
     openDraftConversation,
@@ -692,7 +701,7 @@ function App() {
         setActiveId(id ?? draftId);
         await runStartupStep("loading conversations", refresh);
         if (cancelled) return;
-        setReady(true);
+
         // First run (no history at all): walk through languages + provider setup once.
         // Existing users get the flag set silently so the wizard never appears.
         const onboarded = await getAppState(ONBOARDING_DONE_KEY);
@@ -701,6 +710,8 @@ function App() {
           if (convs.length === 0) setOnboardingOpen(true);
           else await setAppState(ONBOARDING_DONE_KEY, "1");
         }
+        if (cancelled) return;
+        setReady(true);
         // Run-log retention: prune old finished agent_job rows in the background after the UI is up.
         void pruneAgentJobs().catch(() => {});
       } catch (error) {
@@ -720,6 +731,29 @@ function App() {
   useEffect(() => {
     if (ready) void refreshDrills();
   }, [ready, refreshDrills]);
+
+  const scenePending = useRef(false);
+  async function startScene(scene: Scene) {
+    if (scenePending.current || !activeId) return;
+    scenePending.current = true;
+    try {
+      if (!(await getProvider())) {
+        navigateTo({ view: "settings-llm", activeId });
+        return;
+      }
+      const { drill, params, title } = sceneSession(
+        scene,
+        locale.startsWith("zh") ? "zh" : "en",
+      );
+      const id = await createDrillConversation(drill, params, { title });
+      await refresh();
+      selectConversation(id);
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : String(error));
+    } finally {
+      scenePending.current = false;
+    }
+  }
 
   function selectConversation(id: string) {
     setActiveConversationId(id); // persist; no view transition
@@ -928,12 +962,22 @@ function App() {
       </div>
     );
 
+  if (onboardingOpen)
+    return (
+      <OnboardingWizard
+        onDone={() => {
+          setOnboardingOpen(false);
+          void setAppState(ONBOARDING_DONE_KEY, "1");
+        }}
+      />
+    );
   const settingsMode = isSettingsView(view);
   const TOPBAR_TITLES: Partial<Record<MainView, string>> = {
     profile: t("viewTitles.profile"),
     mastery: t("viewTitles.mastery"),
     learning: t("viewTitles.learning"),
     "learning-gallery": t("viewTitles.customLearning"),
+    book: t("book.title"),
     listening: t("viewTitles.listening"),
     "dictation-review": t("viewTitles.dictationReview"),
     agents: t("viewTitles.agents"),
@@ -960,7 +1004,10 @@ function App() {
     view === "profile" ? (
       <ProfileView />
     ) : view === "mastery" ? (
-      <MasteryView onStartLesson={openMasteryLessonDraft} />
+      <MasteryView
+        onOpenConversation={selectConversation}
+        onStartLesson={openMasteryLessonDraft}
+      />
     ) : view === "learning" ? (
       <LearningAgentsView
         onRefresh={refreshLearningAgents}
@@ -970,6 +1017,7 @@ function App() {
       <CustomLearningView
         drills={drills}
         onStartLesson={openLearningAgentDraft}
+        onStartScene={startScene}
         onStartDrill={openDrillDraft}
         onOpenCreate={() => navigateTo({ view: "learning", activeId })}
         onOpenProviderSettings={(kind) =>
@@ -978,6 +1026,8 @@ function App() {
         onRefresh={refreshLearningAgents}
         onRefreshDrills={refreshDrills}
       />
+    ) : view === "book" ? (
+      <SentenceBook open={selectConversation} />
     ) : view === "listening" ? (
       <ListeningView
         conversations={conversations}
@@ -1260,6 +1310,19 @@ function App() {
             isLearningAgentDraft={chatIsDraft && draftKind === "learning_agent"}
             learningAgentDraft={activeDraftLearningAgent}
             mode={currentChatKind}
+            recent={
+              chatIsDraft
+                ? conversations.reduce<ConversationMeta | undefined>(
+                    (latest, c) =>
+                      c.kind === "practice" &&
+                      c.targetLanguage === languageScope &&
+                      (!latest || c.updatedAt > latest.updatedAt)
+                        ? c
+                        : latest,
+                    undefined,
+                  )
+                : undefined
+            }
             initialMasteryLesson={
               chatIsDraft ? (draftMasteryLesson ?? undefined) : undefined
             }
@@ -1277,6 +1340,7 @@ function App() {
             onActivity={() => void refresh()}
             replyIdeasOpen={replyIdeasVisible}
             onReplyIdeasOpenChange={setReplyIdeasPanel}
+            onStartScene={startScene}
             onNavigateConversation={openEditedConversation}
             onOpenCommandSettings={() =>
               navigateTo({ view: "settings-commands", activeId })
@@ -1338,15 +1402,6 @@ function App() {
         open={shortcutsOpen}
         onClose={() => setShortcutsOpen(false)}
       />
-
-      {onboardingOpen && (
-        <OnboardingWizard
-          onDone={() => {
-            setOnboardingOpen(false);
-            void setAppState(ONBOARDING_DONE_KEY, "1");
-          }}
-        />
-      )}
 
       {toast && (
         <div

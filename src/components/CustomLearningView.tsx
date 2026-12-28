@@ -17,6 +17,7 @@ import {
   updateLearningAgent,
 } from "../db/learning-agents";
 import { buildTrainingPackage } from "../drills/package";
+import type { Scene } from "../drills/scenes";
 import {
   createDrill,
   deleteDrill,
@@ -31,6 +32,7 @@ import { DrillIcon } from "./drill-icons";
 import { LearningAgentEditDialog } from "./LearningAgentEditDialog";
 import { lessonDisplay } from "./lesson-display";
 import { type ProviderKind, ProviderStatus } from "./ProviderStatus";
+import { SceneShelf } from "./SceneShelf";
 import { Button } from "./ui/button";
 
 interface CustomLearningViewProps {
@@ -39,6 +41,7 @@ interface CustomLearningViewProps {
   /** Start a lesson immediately (opens its conversation and kicks off — no intermediate start screen). */
   onStartLesson: (agentId: string) => void;
   /** Open a drill's start page. */
+  onStartScene: (scene: Scene) => void;
   onStartDrill: (drill: DrillSummary) => void;
   /** Open the create / manage page (project generator, NL creation, import / export). */
   onOpenCreate: () => void;
@@ -166,6 +169,7 @@ function DrillCard({
 export function CustomLearningView({
   drills,
   onStartLesson,
+  onStartScene,
   onStartDrill,
   onOpenCreate,
   onOpenProviderSettings,
@@ -269,6 +273,7 @@ export function CustomLearningView({
     <div className="flex h-full flex-col overflow-y-auto px-6 pt-4 pb-6">
       <div className="mx-auto w-full max-w-5xl">
         <div className="mb-4 flex flex-col gap-4">
+          <SceneShelf busy={false} onStart={onStartScene} />
           <ProviderStatus onOpen={onOpenProviderSettings} />
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">

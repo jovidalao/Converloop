@@ -48,6 +48,7 @@ const PORTABLE_OPTIONAL_COLLECTIONS = [
 ] as const;
 
 const SAFE_APP_STATE_KEYS = new Set([
+  "learning.saved-scenes.v1",
   // Learner progress, not a cache or a device preference.
   "dictation-review:practice-log:v1",
   "dictation-review:progress:v3",
@@ -1278,8 +1279,12 @@ export async function buildBackupBundle(): Promise<{
   };
 }
 
-// Export to the Downloads folder via the Rust command (atomic write + reveal in
-// the file manager). Returns the absolute path of the written file.
+// MyGo returns an empty path if the user cancels the native save dialog.
+export async function exportBackupAs() {
+  const { json } = await buildBackupBundle();
+  return invoke<string>("save_backup_as", { content: json });
+}
+
 export async function exportBackupToDownloads(): Promise<{
   path: string;
   summary: BackupSummary;

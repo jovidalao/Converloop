@@ -15,21 +15,11 @@ import {
   registerCommands,
   WINDOW_RESIZED_EVENT,
 } from "./ipc";
-import { backupCommands } from "./modules/backup";
-import { backupRestoreCommands } from "./modules/backup-restore";
-import { closeDatabase, databaseCommands } from "./modules/db";
-import { edgeTtsCommands } from "./modules/edge-tts";
-import { llmCommands } from "./modules/llm";
-import { materialCommands } from "./modules/material";
-import { oauthCommands } from "./modules/oauth";
-import { personaMemoryCommands } from "./modules/persona-memory";
-import { profileCommands } from "./modules/profile";
-import { secretsCommands } from "./modules/secrets";
-import { sttCommands } from "./modules/stt";
-import { sttLocalCommands } from "./modules/stt-local";
-import { updateCheckCommands } from "./modules/update-check";
+import { stopCli } from "./modules/cli";
+import { closeDatabase } from "./modules/db";
 import { windowCommands } from "./modules/window";
 import { adoptLegacyConfigDir } from "./paths";
+import { services } from "./services";
 
 // Vite injects this when the dev runner starts; its absence means a packaged app.
 const devServerUrl = process.env.VITE_DEV_SERVER_URL;
@@ -229,19 +219,7 @@ if (!app.requestSingleInstanceLock()) {
 
   installIpcBridge();
   registerCommands({
-    ...databaseCommands,
-    ...secretsCommands,
-    ...llmCommands,
-    ...materialCommands,
-    ...edgeTtsCommands,
-    ...oauthCommands,
-    ...profileCommands,
-    ...personaMemoryCommands,
-    ...backupCommands,
-    ...backupRestoreCommands,
-    ...sttCommands,
-    ...sttLocalCommands,
-    ...updateCheckCommands,
+    ...services,
     ...windowCommands,
   });
 
@@ -264,6 +242,7 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.on("will-quit", () => {
+    stopCli();
     closeDatabase();
   });
 }

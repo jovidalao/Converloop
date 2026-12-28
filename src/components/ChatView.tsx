@@ -53,6 +53,7 @@ import {
 } from "../db/turns";
 import { BUILTIN_DRILL_IDS } from "../drills/builtins";
 import { localizeDrill } from "../drills/format";
+import { type Scene, sceneForDrill } from "../drills/scenes";
 import { drillAutoSpeakEnabled, selectDrillSpeechText } from "../drills/speech";
 import type {
   DrillDefinition,
@@ -149,6 +150,7 @@ import {
 import { Spinner } from "./ui/spinner";
 
 interface ChatViewProps {
+  recent?: { id: string; title: string };
   conversationId: string;
   isDraft?: boolean;
   /** This draft is a drill start page (only meaningful when isDraft): show the drill's start screen
@@ -191,6 +193,7 @@ interface ChatViewProps {
   /** Opens/closes reply details anchored to the exact compact hint in the composer. */
   onReplyIdeasOpenChange?: (open: boolean, anchorHint?: string) => void;
   /** Called when a conversation action creates a branch; App switches to the new conversation. */
+  onStartScene: (scene: Scene) => void;
   onNavigateConversation?: (id: string, initialInput?: string) => void;
   /** Opens the slash-command settings page (the "Customize commands…" footer in the slash menu). */
   onOpenCommandSettings?: () => void;
@@ -254,6 +257,8 @@ export function ChatView({
   onCreateLearningAgentDraft,
   replyIdeasOpen = false,
   onReplyIdeasOpenChange,
+  recent,
+  onStartScene,
   onNavigateConversation,
   onOpenCommandSettings,
   onOpenProviderSettings,
@@ -547,6 +552,18 @@ export function ChatView({
   // screen and routes the first commit (chip / typed setup / Start) through startDrillDraft.
   const drillDraftActive = isDraft && drillDraft !== null;
   // The drill definition shaping this view: the draft's (start page) or the loaded conversation's.
+  const scene = sceneForDrill(activeDrill?.def);
+  const reportTurns = activeDrill?.def.report
+    ? turns.filter(
+        (tn) =>
+          tn.userText.trim() &&
+          (!scene ||
+            (!tn.copiedFromTurnId &&
+              !tn.excludeFromContext &&
+              (!tn.origin || tn.origin === "user_authored"))),
+      )
+    : [];
+  const sceneLang = locale.startsWith("zh") ? "zh" : "en";
   const drillDef = drillDraft?.def ?? activeDrill?.def ?? null;
   // say-hidden (dictation family): masked-sentence rendering; the learner answers by ear.
   const isDictation = drillDef?.interaction === "say-hidden";
@@ -1037,9 +1054,8 @@ export function ChatView({
     };
   }, [drillDraftWantsTopics, drillDraftId, drillReloadTick]);
 
-  // New-chat start page: same shape as the Rapid Q&A effect above — reuse the cached topics verbatim on open (no model
-  // call, no record reads); generate only on a cold cache or a manual regenerate. Clears when the draft commits
-  // (newChatDraftActive flips false). Bumping newChatReloadTick re-runs this as a manual regenerate.
+  // Reopening Home must not start a paid request or a CLI process.
+  const lastSuggestionRequest = useRef(0);
   useEffect(() => {
     if (!newChatDraftActive) {
       setNewChatTopics(null);
@@ -1048,25 +1064,19 @@ export function ChatView({
       return;
     }
     let cancelled = false;
-    const regenerate = newChatReloadTick > 0;
+    const regenerate = newChatReloadTick !== lastSuggestionRequest.current;
+    lastSuggestionRequest.current = newChatReloadTick;
     setNewChatTopicsRefreshing(true);
     setNewChatTopicsError(null);
     void (async () => {
-      if (!regenerate) {
-        const cached = await loadCachedConversationTopics();
-        if (cancelled) return;
-        if (cached.topics.length > 0) {
-          setNewChatTopics(cached.topics);
-        }
-        if (cached.topics.length > 0 && !cached.stale) {
-          setNewChatTopicsRefreshing(false);
+      try {
+        if (!regenerate) {
+          const cached = await loadCachedConversationTopics();
+          if (!cancelled) setNewChatTopics(cached.topics);
           return;
         }
-      }
-      const avoid = regenerate ? newChatAvoidRef.current : [];
-      try {
         const result = await recommendConversationTopics({
-          avoid,
+          avoid: newChatAvoidRef.current,
           throwOnError: true,
         });
         if (cancelled) return;
@@ -2507,7 +2517,11 @@ export function ChatView({
     activeModelSelection.providerType,
     active.model,
   );
-  const currentModelButtonLabel = modelShortName(active.model);
+  const currentModelButtonLabel =
+    activeModelSelection.providerType === "codex-cli" &&
+    active.model === "default"
+      ? currentPreset.shortLabel
+      : modelShortName(active.model);
   const selectedModelValue =
     conversationModelOverride == null
       ? SETTINGS_DEFAULT_MODEL_VALUE
@@ -2556,6 +2570,21 @@ export function ChatView({
           ref={messagesRef}
           onScroll={syncStickToBottom}
         >
+          {!compact && scene && (
+            <details className="rounded-2xl bg-muted/60 px-4 py-3 text-ui-body">
+              <summary className="cursor-pointer font-medium">
+                {scene.emoji} {scene.goal[sceneLang]}
+              </summary>
+              <p className="mt-3">{scene.setting[sceneLang]}</p>
+              <p className="mt-2">
+                <strong>{t("scene.you")}</strong> · {scene.you[sceneLang]}
+              </p>
+              <p className="mt-1">
+                <strong>{t("scene.partner")}</strong> ·{" "}
+                {scene.partner[sceneLang]}
+              </p>
+            </details>
+          )}
           {!compact && derivedBanner && (
             <DerivedContextBanner
               conversationId={conversationId}
@@ -2605,6 +2634,9 @@ export function ChatView({
               )
             ) : newChatDraftActive ? (
               <NewChatStartScreen
+                recent={recent}
+                onResume={onNavigateConversation}
+                onScene={onStartScene}
                 topics={newChatTopics}
                 refreshing={newChatTopicsRefreshing}
                 error={newChatTopicsError}
@@ -2775,8 +2807,10 @@ export function ChatView({
       )}
       {!learningMode && !compact && activeDrill?.def.report && (
         <DrillSessionReport
+          key={reportTurns.at(-1)?.id}
           conversationId={conversationId}
-          visible={turns.filter((tn) => tn.userText.trim()).length >= 3}
+          sceneTurnId={scene ? reportTurns.at(-1)?.id : undefined}
+          visible={!replyBusy && reportTurns.length >= 3}
         />
       )}
       {redoActive && !replyBusy && (

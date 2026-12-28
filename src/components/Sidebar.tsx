@@ -10,6 +10,7 @@ import {
   MessageSquareIcon,
   MicIcon,
   MoreHorizontalIcon,
+  NotebookTextIcon,
   PencilIcon,
   PinIcon,
   PinOffIcon,
@@ -48,6 +49,7 @@ export type MainView =
   | "mastery"
   | "learning"
   | "learning-gallery"
+  | "book"
   | "listening"
   | "dictation-review"
   | "about"
@@ -282,6 +284,17 @@ export function Sidebar({
               <button
                 type="button"
                 className="codex-sidebar-action"
+                data-active={view === "book"}
+                onClick={() => onOpenView("book")}
+              >
+                <span className="codex-sidebar-leading-icon">
+                  <NotebookTextIcon className="size-4" />
+                </span>
+                <span>{t("book.title")}</span>
+              </button>
+              <button
+                type="button"
+                className="codex-sidebar-action"
                 data-active={view === "listening"}
                 onClick={() => onOpenView("listening")}
                 title={t("sidebar.listeningTooltip")}
@@ -340,6 +353,21 @@ export function Sidebar({
                         key={c.id}
                         active={active}
                         icon={conversationTypeIcon(c)}
+                        tooltip={c.title}
+                        meta={
+                          <time dateTime={new Date(c.updatedAt).toISOString()}>
+                            {new Date(c.updatedAt).toLocaleString(
+                              document.documentElement.lang,
+                              group.key === "today"
+                                ? {
+                                    hour: "2-digit",
+                                    minute: "2-digit",
+                                    hourCycle: "h23",
+                                  }
+                                : { month: "short", day: "numeric" },
+                            )}
+                          </time>
+                        }
                         title={c.title}
                         onSelect={() => onSelect(c.id)}
                         onDoubleClick={() => startEdit(c)}
