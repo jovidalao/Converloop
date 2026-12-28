@@ -1,6 +1,6 @@
 <p align="right">English | <a href="README.zh-CN.md">简体中文</a></p>
 
-# Converloop
+<h1><img src="public/icon.png" width="42" height="42" align="absmiddle" alt=""> Converloop</h1>
 
 Practice a conversation you actually need. See the correction next to what you said, keep talking, then come back to the sentence you want to remember.
 

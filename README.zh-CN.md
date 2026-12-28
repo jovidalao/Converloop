@@ -1,6 +1,6 @@
 <p align="right"><a href="README.md">English</a> | 简体中文</p>
 
-# Converloop
+<h1><img src="public/icon.png" width="42" height="42" align="absmiddle" alt=""> Converloop</h1>
 
 把明天要说的话，今天先练一遍。说错的地方就标在原句旁，先把话聊完，再回来看怎么说更自然。
 
