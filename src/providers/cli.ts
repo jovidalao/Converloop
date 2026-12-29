@@ -1,8 +1,8 @@
 import { invoke } from "../native";
 import type { GenerateOptions, ModelProvider } from "./types";
-export type CliProvider = "codex-cli" | "claude-cli";
+export type CliProvider = "codex-cli" | "claude-cli" | "agy-cli";
 export function isCli(type: string): type is CliProvider {
-  return type === "codex-cli" || type === "claude-cli";
+  return type === "agy-cli" || type === "codex-cli" || type === "claude-cli";
 }
 export function cliInstalled(type: CliProvider) {
   return invoke<boolean>("cli_installed", { tool: type.split("-")[0] }).catch(

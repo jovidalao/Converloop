@@ -20,7 +20,6 @@ import {
   findModelOption,
   getContextLimitForSelection,
   getProvider,
-  isOAuthProvider,
   loadConfig,
   PROVIDER_PRESETS,
   type ProviderSelection,
@@ -2531,7 +2530,7 @@ export function ChatView({
     active.model,
   );
   const currentModelButtonLabel =
-    activeModelSelection.providerType === "codex-cli" &&
+    activeModelSelection.providerType.endsWith("-cli") &&
     active.model === "default"
       ? currentPreset.shortLabel
       : modelShortName(active.model);
@@ -3140,12 +3139,10 @@ export function ChatView({
                     <SelectSeparator />
                     {MODEL_PROVIDERS.map((providerType) => {
                       const preset = PROVIDER_PRESETS[providerType];
-                      const models = isOAuthProvider(providerType)
-                        ? preset.models
-                        : providerModels(
-                            providerType,
-                            config.providers[providerType],
-                          );
+                      const models = providerModels(
+                        providerType,
+                        config.providers[providerType],
+                      );
                       // One block per provider: a heading, then its models indented
                       // beneath it. The provider name lives in the heading, so the
                       // per-row caption drops it and shows just the model id.

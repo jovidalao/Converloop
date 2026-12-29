@@ -104,6 +104,15 @@ export const en = {
       "CLI not found. Install the native executable, sign in from Terminal, then reopen Converloop.",
     cliPrivacy:
       "Runs the installed CLI with its own account. Messages and learning context may go to its cloud service and use your quota. Replies appear when complete.",
+    planKey:
+      "Use an international M Plan key. The plan is verified first. Overage may use purchased Credits.",
+    refreshModels: "Refresh models",
+    modelAbsent:
+      "Current model not listed. Choose another or test the connection.",
+    modelCount: "{count} models found",
+    catalogError:
+      "Could not refresh. Previous list kept. Check sign-in, version and network.",
+    agyHistory: "agy may retain sessions locally.",
     discover: "Find models",
     noModels: "No models found. Check the server and its /v1 address.",
     localHint:
@@ -1028,6 +1037,7 @@ export const en = {
     },
     baseUrl: {
       "claude-cli": "Claude Code",
+      "agy-cli": "Antigravity CLI (agy)",
       "codex-cli": "Codex CLI",
       ollama: "Ollama URL",
       lmstudio: "LM Studio URL",
@@ -1042,6 +1052,7 @@ export const en = {
       moonshot: "Base URL (Moonshot / Kimi)",
       glm: "Base URL (Zhipu GLM)",
       minimax: "Base URL (MiniMax)",
+      "minimax-plan": "MiniMax M Plan",
       "claude-oauth": "Base URL (Anthropic official)",
       "codex-oauth": "Base URL (ChatGPT Codex backend)",
     },

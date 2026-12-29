@@ -77,6 +77,13 @@ export const zh: Messages = {
     missing: "未找到命令行工具。安装原生可执行文件，在终端登录后重新打开应用。",
     cliPrivacy:
       "使用本机 CLI 已登录的账号。对话和相关学习记录可能发送到它的云服务并消耗额度。回复生成后整段显示。",
+    planKey:
+      "仅限国际站 M Plan 专用密钥。先验证套餐，额度用尽后可能消耗已购 Credits。",
+    refreshModels: "刷新模型列表",
+    modelAbsent: "当前模型不在新列表中，请重新选择或测试连接。",
+    modelCount: "已获取 {count} 个模型",
+    catalogError: "获取失败，已保留原列表。请检查登录状态、版本和网络。",
+    agyHistory: "agy 可能在本机保留会话。",
     discover: "查找本地模型",
     noModels: "未发现模型，请检查本地服务与 /v1 地址。",
     localHint: "请先启动本地服务，填入已加载的模型 ID。不会发送 API 密钥。",
@@ -975,6 +982,7 @@ export const zh: Messages = {
     },
     baseUrl: {
       "claude-cli": "Claude Code",
+      "agy-cli": "Antigravity CLI (agy)",
       "codex-cli": "Codex CLI",
       ollama: "Ollama URL",
       lmstudio: "LM Studio URL",
@@ -989,6 +997,7 @@ export const zh: Messages = {
       moonshot: "Base URL (Moonshot / Kimi)",
       glm: "Base URL (智谱 GLM)",
       minimax: "Base URL (MiniMax)",
+      "minimax-plan": "MiniMax M Plan",
       "claude-oauth": "Base URL (Anthropic 官方)",
       "codex-oauth": "Base URL (ChatGPT Codex 后端)",
     },

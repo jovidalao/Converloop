@@ -127,7 +127,7 @@ import { playSpeech } from "../tts/playback";
 import { clearTtsCache, getTtsCacheCount } from "../tts/speak";
 import { useConfirm } from "./confirm";
 import { FolderSync } from "./FolderSync";
-import { LocalModels } from "./LocalModels";
+import { LocalModels, ModelCatalog } from "./LocalModels";
 import { MicButton } from "./MicButton";
 import { PreferencesPanel } from "./PreferencesPanel";
 import { CREDENTIALS_CHANGED_EVENT } from "./ProviderStatus";
@@ -1184,9 +1184,11 @@ const PROVIDER_BRAND: Record<ProviderType, { svg: string; className: string }> =
     qwen: { svg: qwenLogo, className: "text-brand" },
     moonshot: { svg: kimiLogo, className: "text-foreground" },
     glm: { svg: chatglmLogo, className: "text-info" },
+    "minimax-plan": { svg: minimaxLogo, className: "text-destructive" },
     minimax: { svg: minimaxLogo, className: "text-destructive" },
     "codex-cli": { svg: openAiLogo, className: "text-foreground" },
     "claude-cli": { svg: claudeLogo, className: "text-info" },
+    "agy-cli": { svg: geminiLogo, className: "text-info" },
     ollama: { svg: ollamaLogo, className: "text-foreground" },
     lmstudio: { svg: lmStudioLogo, className: "text-foreground" },
     "claude-oauth": { svg: claudeLogo, className: "text-info" },
@@ -1963,10 +1965,12 @@ export function SettingsView({
     qwen: "sk-…",
     moonshot: "sk-…",
     glm: "…",
+    "minimax-plan": "M Plan API Key",
     minimax: "eyJ…",
     "claude-oauth": "",
     "codex-oauth": "",
     "claude-cli": "",
+    "agy-cli": "",
     "codex-cli": "",
     ollama: "",
     lmstudio: "",
@@ -2027,7 +2031,7 @@ export function SettingsView({
     type: ProviderType,
     patch: Partial<ProviderSettings>,
   ) {
-    setLlmStatus(null);
+    if (!patch.catalog) setLlmStatus(null);
     const next: AppConfig = {
       ...cfg,
       providers: {
@@ -2066,6 +2070,7 @@ export function SettingsView({
       contextTokens: undefined,
       jsonObjectFallback: undefined,
       customModels: undefined,
+      catalog: undefined,
     });
   }
 
@@ -2073,6 +2078,8 @@ export function SettingsView({
     const v = (keyInputs[type] ?? "").trim();
     if (!v) return;
     await setSecret(apiKeyAccount(type), v);
+    if (loadConfig().providers[type].catalog)
+      updateProvider(type, { catalog: undefined });
     setKeyInputs((prev) => ({ ...prev, [type]: "" }));
     setKeyStatus((prev) => ({ ...prev, [type]: true }));
     notifyCredentialsChanged();
@@ -2090,6 +2097,8 @@ export function SettingsView({
     )
       return;
     await deleteSecret(apiKeyAccount(type));
+    if (loadConfig().providers[type].catalog)
+      updateProvider(type, { catalog: undefined });
     setKeyStatus((prev) => ({ ...prev, [type]: false }));
     notifyCredentialsChanged();
     setLlmStatus({ type, text: t("settings.llm.keyCleared") });
@@ -2106,6 +2115,7 @@ export function SettingsView({
     setLlmStatus(null);
     try {
       await loginForProvider(type);
+      updateProvider(type, { catalog: undefined });
       setOauthStatus((prev) => ({ ...prev, [type]: true }));
       notifyCredentialsChanged();
       setLlmStatus({ type, text: t("settings.llm.loginSuccess") });
@@ -2130,6 +2140,7 @@ export function SettingsView({
     )
       return;
     await clearTokens(oauthAccount(type));
+    updateProvider(type, { catalog: undefined });
     setOauthStatus((prev) => ({ ...prev, [type]: false }));
     notifyCredentialsChanged();
     setLlmStatus({ type, text: t("settings.llm.loggedOut") });
@@ -2165,21 +2176,35 @@ export function SettingsView({
         isCli(type) ? 95000 : LLM_TEST_TIMEOUT_MS,
         "Generate test",
       );
-      if (loadConfig() !== tested) return;
+      const current = loadConfig();
+      const entry = current.providers[type];
+      if (
+        entry.model !== tested.providers[type].model ||
+        entry.baseUrl !== tested.providers[type].baseUrl
+      )
+        return;
       let text = t("settings.llm.testOk", {
         sample: gen.trim().slice(0, 40),
       });
       // A custom model id that just verified successfully gets saved to the list so it can be reselected later.
-      const entry = cfg.providers[type];
       const model = entry.model.trim();
       if (
         model &&
         !isOAuthProvider(type) &&
         !findModelOption(type, entry, model)
       ) {
-        updateProvider(type, {
-          customModels: [...(entry.customModels ?? []), model],
-        });
+        const next = {
+          ...current,
+          providers: {
+            ...current.providers,
+            [type]: {
+              ...entry,
+              customModels: [...(entry.customModels ?? []), model],
+            },
+          },
+        };
+        setCfg(next);
+        saveConfig(next);
         setCustomModel((prev) => ({ ...prev, [type]: false }));
         text += ` ${t("settings.llm.modelAdded", { model })}`;
       }
@@ -2298,7 +2323,7 @@ export function SettingsView({
     const signedIn = oauthStatus[type] === true;
     const hasKey = keyStatus[type] === true;
     const configured = known === true;
-    const modelOptions = oauth ? preset.models : providerModels(type, entry);
+    const modelOptions = providerModels(type, entry);
     const selectedModel = modelOptions.find((m) => m.model === entry.model);
     const isCustom = !oauth && ((customModel[type] ?? false) || !selectedModel);
     const modelValue = isCustom
@@ -2330,18 +2355,39 @@ export function SettingsView({
         onToggle={() => setExpandedLlm((prev) => (prev === type ? null : type))}
         onActivate={() => update("providerType", type)}
       >
-        {!oauth && !isCli(type) && (
+        {type === "minimax-plan" && (
+          <p className="text-ui-caption text-ui-muted">{t("setup.planKey")}</p>
+        )}
+        {!oauth && type !== "minimax-plan" && !isCli(type) && (
           <Field label={t(`settings.baseUrl.${type}`)}>
             <Input
               value={entry.baseUrl}
               onChange={(e) =>
-                updateProvider(type, { baseUrl: e.target.value })
+                updateProvider(type, {
+                  baseUrl: e.target.value,
+                  catalog: undefined,
+                })
               }
               placeholder={preset.baseUrl}
             />
           </Field>
         )}
 
+        <ModelCatalog
+          key={type + entry.baseUrl}
+          type={type}
+          entry={entry}
+          saved={oauth ? signedIn : hasKey && !keyInputs[type]}
+          onLoad={(catalog) => {
+            if (entry.catalog?.join("\n") !== catalog.join("\n"))
+              updateProvider(type, { catalog });
+          }}
+        />
+        {type === "agy-cli" && (
+          <p className="text-ui-caption text-ui-muted">
+            {t("setup.agyHistory")}
+          </p>
+        )}
         {isLocalServer(type) && (
           <LocalModels
             key={entry.baseUrl}
@@ -2363,7 +2409,7 @@ export function SettingsView({
                   {providerModelLabel(type, model.model)}
                 </SelectItem>
               ))}
-              {!oauth && (
+              {!oauth && type !== "minimax-plan" && (
                 <SelectItem value={CUSTOM_MODEL_VALUE}>
                   {t("settings.llm.customModelOption", {
                     label: preset.shortLabel,

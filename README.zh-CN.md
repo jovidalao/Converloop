@@ -42,9 +42,14 @@
 
 | 接入方式 | 如何连接 |
 | --- | --- |
-| Codex CLI 或 Claude Code | 先在终端登录。检测只检查可执行文件，测试连接会通过所选账号和模型发送一句简短请求。 |
+| Codex CLI、Claude Code、Antigravity CLI（agy） | 在终端登录，打开提供方后自动读取 CLI 模型列表。选定模型后点「测试连接」。agy 可能在本机保留会话。 |
+| MiniMax M Plan（国际站） | 使用 [M Plan 专用密钥](https://platform.minimax.io/docs/m-plan/faq)。支持 MiniMax-M4、MiniMax-M3.1-Flash、DeepSeek-Flash。发送前验证套餐，不会切换到按量密钥。额度用尽后可能使用已购 Credits。 |
 | Ollama 或 LM Studio | 启动本地服务，点「查找本地模型」，选择已加载的模型。仅接受本机回环地址。 |
 | 云端 API | 可选 OpenAI、Claude、Gemini、DeepSeek、OpenRouter 等服务。密钥存放在系统凭据库中。 |
+
+在「设置 → AI 模型」中点「刷新模型列表」。ChatGPT 登录使用账号目录，云端 API 需要先保存密钥并使用官方地址。部分服务不提供目录，刷新失败会保留上次结果。刷新不会自动更换已选模型。目录中的模型仍可能受账号权限和额度限制，测试连接会发出一次简短请求。
+
+[百炼](https://help.aliyun.com/zh/model-studio/coding-plan) 和 [智谱](https://docs.bigmodel.cn/cn/coding-plan/tool/others) 的 Coding Plan 限定了适用工具。Converloop 中的通义千问和智谱入口使用普通 API，费用单独计算。
 
 对话和学习记录保存在本机 SQLite。所选模型会收到消息和相关学习记录。本机 CLI 也可能连接云端，一轮练习可能调用多次。语音输入和朗读各自独立设置。
 

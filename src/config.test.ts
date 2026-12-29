@@ -29,12 +29,14 @@ const OPENAI_WIRE: ProviderType[] = [
   "moonshot",
   "glm",
   "minimax",
+  "minimax-plan",
 ];
 
 // The non-OpenAI wire formats (native adapters / subscription login).
 const NON_OPENAI_WIRE: ProviderType[] = [
   "codex-cli",
   "claude-cli",
+  "agy-cli",
   "gemini",
   "anthropic",
   "claude-oauth",

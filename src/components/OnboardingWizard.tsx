@@ -24,7 +24,7 @@ import { loginAnthropic } from "../oauth/anthropic";
 import { loginOpenAICodex } from "../oauth/openai";
 import { hasOAuthTokens } from "../oauth/store";
 import { cliInstalled, isCli } from "../providers/cli";
-import { LocalModels } from "./LocalModels";
+import { LocalModels, ModelCatalog } from "./LocalModels";
 import {
   biLabel,
   levelsForLanguage,
@@ -155,6 +155,7 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
     }
     setCustomModel(false);
     updateProvider({ model: value });
+    if (isOAuthProvider(providerType) && hasSavedCredential) setVerified(true);
   }
 
   function resetProvider() {
@@ -166,6 +167,7 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
       contextTokens: undefined,
       jsonObjectFallback: undefined,
       customModels: undefined,
+      catalog: undefined,
     });
   }
 
@@ -278,6 +280,8 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
     try {
       if (providerType === "claude-oauth") await loginAnthropic();
       else await loginOpenAICodex();
+      setHasSavedCredential(true);
+      updateProvider({ catalog: undefined });
       setVerified(true);
       setStatus(t("onboarding.loginOk"));
     } catch (e) {
@@ -292,9 +296,7 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
   const entry = cfg.providers[providerType];
   const canEditBaseUrl =
     providerType === CUSTOM_BASE_URL_PROVIDER || isLocalServer(providerType);
-  const modelOptions = oauth
-    ? preset.models
-    : providerModels(providerType, entry);
+  const modelOptions = providerModels(providerType, entry);
   const selectedModel = modelOptions.find((m) => m.model === entry.model);
   const modelValue =
     !oauth && (customModel || !selectedModel)
@@ -458,13 +460,13 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
               </Row>
             </div>
           ) : (
-            <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-4" inert={busy !== null}>
               {!!installed.length && (
                 <div>
                   <p className="mb-2 text-ui-caption text-ui-muted">
                     {t("setup.detected")}
                   </p>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     {installed.map((type) => (
                       <Button
                         key={type}
@@ -495,18 +497,49 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
                 </Select>
               </FormField>
 
+              {providerType === "minimax-plan" && (
+                <p className="text-ui-caption text-ui-muted">
+                  {t("setup.planKey")}
+                </p>
+              )}
               {canEditBaseUrl && (
                 <FormField label={t(`settings.baseUrl.${providerType}`)}>
                   <Input
                     value={entry.baseUrl}
                     onChange={(e) =>
-                      updateProvider({ baseUrl: e.target.value })
+                      updateProvider({
+                        baseUrl: e.target.value,
+                        catalog: undefined,
+                      })
                     }
                     placeholder={preset.baseUrl}
                   />
                 </FormField>
               )}
 
+              <ModelCatalog
+                key={providerType + entry.baseUrl}
+                type={providerType}
+                entry={entry}
+                saved={hasSavedCredential && !keyInput && !addressChanged}
+                onLoad={(catalog) => {
+                  setCfg((prev) => ({
+                    ...prev,
+                    providers: {
+                      ...prev.providers,
+                      [providerType]: {
+                        ...prev.providers[providerType],
+                        catalog,
+                      },
+                    },
+                  }));
+                }}
+              />
+              {providerType === "agy-cli" && (
+                <p className="text-ui-caption text-ui-muted">
+                  {t("setup.agyHistory")}
+                </p>
+              )}
               {isLocalServer(providerType) && (
                 <LocalModels
                   key={entry.baseUrl}
@@ -525,7 +558,7 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
                         {providerModelLabel(providerType, model.model)}
                       </SelectItem>
                     ))}
-                    {!oauth && (
+                    {!oauth && providerType !== "minimax-plan" && (
                       <SelectItem value={CUSTOM_MODEL_VALUE}>
                         {t("settings.llm.customModelOption", {
                           label: preset.shortLabel,
@@ -652,6 +685,7 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
           <div className="flex items-center justify-between gap-2">
             <button
               type="button"
+              disabled={busy !== null}
               className="text-ui-caption text-ui-muted transition-colors hover:text-foreground"
               onClick={() => {
                 saveConfig({
@@ -669,6 +703,7 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
               {step > 0 && (
                 <Button
                   variant="ghost"
+                  disabled={busy !== null}
                   onClick={() => setStep(step === 2 ? 1 : 0)}
                 >
                   {t("common.back")}
@@ -690,7 +725,7 @@ export function OnboardingWizard({ onDone }: { onDone: () => void }) {
                     });
                     onDone();
                   }}
-                  disabled={!verified}
+                  disabled={!verified || busy !== null}
                 >
                   {t("onboarding.finish")}
                 </Button>

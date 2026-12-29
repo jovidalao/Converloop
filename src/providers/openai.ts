@@ -69,7 +69,12 @@ export function buildBody(
   const name = cfg.model.toLowerCase().split("/").pop() ?? "";
   const reasoning =
     /^o[134](?:-|$)/.test(name) || Number(/^gpt-(\d+)/.exec(name)?.[1]) >= 5;
+  const minimax =
+    cfg.baseUrl.replace(/\/+$/, "") === "https://api.minimax.io/v1" &&
+    /^(MiniMax-M(4|3\.1-Flash)|DeepSeek-Flash)/i.test(cfg.model);
+  if (minimax) body.reasoning_effort = "low";
   const fixedSampling =
+    minimax ||
     reasoning ||
     name.includes("claude") ||
     Number(/^gemini-(\d+)/.exec(name)?.[1]) >= 3;
@@ -80,7 +85,7 @@ export function buildBody(
       reasoning && !cfg.model.includes("/")
         ? "max_completion_tokens"
         : "max_tokens"
-    ] = opts.maxTokens;
+    ] = minimax ? Math.max(1024, opts.maxTokens) : opts.maxTokens;
   if (opts.jsonSchema && cfg.jsonObjectFallback) {
     // Provider can't enforce json_schema → ask for a plain JSON object and carry the schema in the prompt.
     body.response_format = { type: "json_object" };

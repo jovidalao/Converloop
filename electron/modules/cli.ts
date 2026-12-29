@@ -3,11 +3,12 @@ import { constants } from "node:fs";
 import { access, mkdtemp, rm, stat } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
+import { codexModels } from "../../src/providers/catalog";
 import type { CommandArgs } from "../ipc";
 
-type Tool = "claude" | "codex";
+type Tool = "claude" | "codex" | "agy";
 function toolName(value: unknown): Tool {
-  if (value === "claude" || value === "codex") return value;
+  if (value === "agy" || value === "claude" || value === "codex") return value;
   throw Error("Invalid CLI");
 }
 
@@ -54,6 +55,35 @@ export function argumentsFor(tool: Tool, model: string) {
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/.test(model))
     throw Error("Invalid CLI model ID");
   const selection = model === "default" ? [] : ["--model", model];
+  if (tool === "agy")
+    return [
+      "--no-server",
+      "--sandbox",
+      "--disable-slash-commands",
+      "--settings",
+      JSON.stringify({
+        permissions: {
+          deny: [
+            "read_file",
+            "write_file",
+            "read_url",
+            "execute_url",
+            "download_url",
+            "command",
+            "mcp",
+          ].map((action) => `${action}(*)`),
+        },
+      }),
+      "--print-timeout",
+      "80s",
+      "--input-format",
+      "stream-json",
+      "--output-format",
+      "stream-json",
+      ...selection,
+      "-p",
+      "",
+    ];
   return tool === "claude"
     ? [
         "-p",
@@ -97,6 +127,14 @@ export function finalAnswer(tool: Tool, output: string): string {
   } else {
     for (const line of output.trim().split(/\r?\n/)) {
       const event = JSON.parse(line);
+      if (tool === "agy") {
+        if (event.event === "result") {
+          if (event.result?.status !== "SUCCESS")
+            throw Error("Antigravity request failed");
+          text = event.result.response;
+        }
+        continue;
+      }
       if (event.type === "turn.failed" || event.type === "error")
         throw Error("Codex: check sign-in, model access and usage limits.");
       if (
@@ -124,6 +162,90 @@ async function generate(args: CommandArgs) {
     Buffer.byteLength(prompt) > 1_000_000
   )
     throw Error("Invalid CLI prompt size");
+  const input =
+    tool === "agy"
+      ? `${JSON.stringify({
+          event: "user",
+          message: { content: [{ type: "text", text: prompt }] },
+        })}\n`
+      : prompt;
+  const response = await run(tool, argv, input, false);
+  try {
+    return finalAnswer(tool, response);
+  } catch {
+    throw Error(`${tool}: check sign-in, model access and usage limits.`);
+  }
+}
+
+export function catalogIds(tool: Tool, output: string): string[] {
+  const candidates: unknown[] = [];
+  if (tool === "codex") {
+    candidates.push(...codexModels(JSON.parse(output)));
+  } else if (tool === "agy") {
+    for (const line of output.split(/\r?\n/))
+      if (line.includes("\t")) candidates.push(line.split("\t")[0]);
+  } else {
+    for (const line of output.trim().split(/\r?\n/)) {
+      const event = JSON.parse(line);
+      if (
+        event.type !== "control_response" ||
+        event.response?.request_id !== "catalog"
+      )
+        continue;
+      for (const item of event.response.response.models)
+        candidates.push(item?.resolvedModel ?? item?.value);
+    }
+  }
+  const ids = [
+    ...new Set(
+      candidates.filter(
+        (id): id is string =>
+          typeof id === "string" &&
+          id !== "default" &&
+          /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/.test(id),
+      ),
+    ),
+  ];
+  if (!ids.length) throw Error("No CLI models available");
+  return ids;
+}
+
+async function catalog(args: CommandArgs) {
+  const tool = toolName(args.tool);
+  const argv =
+    tool === "codex"
+      ? ["debug", "models"]
+      : tool === "agy"
+        ? ["models"]
+        : [
+            ...argumentsFor("claude", "default").slice(0, -1),
+            "stream-json",
+            "--input-format",
+            "stream-json",
+            "--verbose",
+          ];
+  const input =
+    tool === "claude"
+      ? `${JSON.stringify({
+          type: "control_request",
+          request_id: "catalog",
+          request: { subtype: "initialize" },
+        })}\n`
+      : "";
+  const response = await run(tool, argv, input, true);
+  try {
+    return catalogIds(tool, response);
+  } catch {
+    throw Error("No CLI models available");
+  }
+}
+
+async function run(
+  tool: Tool,
+  argv: string[],
+  input: string,
+  listing: boolean,
+) {
   const file = await locate(tool);
   if (!file) throw Error(`${tool} not installed`);
   const cwd = await mkdtemp(path.join(tmpdir(), "converloop-"));
@@ -172,15 +294,18 @@ async function generate(args: CommandArgs) {
       });
       running.add(child);
       let output = "";
-      const timer = setTimeout(() => {
-        reject(Error(`${tool} timed out`));
-        child.kill("SIGKILL");
-      }, 90000);
+      const timer = setTimeout(
+        () => {
+          reject(Error(`${tool} timed out`));
+          child.kill("SIGKILL");
+        },
+        listing ? 20000 : 90000,
+      );
       child.on("error", () => reject(Error(`Cannot start ${tool}`)));
       child.stdout.setEncoding("utf8");
       child.stdout.on("data", (chunk) => {
         output += chunk;
-        if (output.length > 4_000_000) {
+        if (output.length > (listing ? 16_000_000 : 4_000_000)) {
           child.kill("SIGKILL");
           reject(Error("CLI reply too large"));
         }
@@ -196,14 +321,10 @@ async function generate(args: CommandArgs) {
           );
           return;
         }
-        try {
-          resolve(finalAnswer(tool, output));
-        } catch {
-          reject(Error(`${tool}: invalid or empty reply`));
-        }
+        resolve(output);
       });
       child.stdin.on("error", () => child.kill("SIGKILL"));
-      child.stdin.end(prompt);
+      child.stdin.end(input);
     });
   } finally {
     await rm(cwd, { recursive: true, force: true }).catch(() => {});
@@ -213,4 +334,5 @@ export const cliCommands = {
   cli_installed: async (args: CommandArgs) =>
     !!(await locate(toolName(args.tool))),
   cli_generate: generate,
+  cli_models: catalog,
 };

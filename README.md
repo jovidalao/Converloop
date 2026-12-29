@@ -42,9 +42,14 @@ Download the DMG for Apple silicon or Intel, drag Converloop to Applications, th
 
 | Connection | Setup |
 | --- | --- |
-| Codex CLI or Claude Code | Sign in from a terminal first. Detection checks the executable. Testing sends a short prompt using the selected model and account. |
+| Codex CLI, Claude Code or Antigravity CLI (agy) | Sign in from your terminal. Open the provider to load its CLI catalog, choose a model and test the connection. agy may retain sessions locally. |
+| MiniMax M Plan (international) | Use an [M Plan key](https://platform.minimax.io/docs/m-plan/faq) for MiniMax-M4, MiniMax-M3.1-Flash or DeepSeek-Flash. Converloop verifies the plan before sending a prompt and never switches to a metered key. Overage may consume purchased Credits. |
 | Ollama or LM Studio | Start the local server, choose **Find models** and select a loaded model. Only loopback addresses are accepted. |
 | Cloud API | Choose OpenAI, Claude, Gemini, DeepSeek, OpenRouter or another supported provider. Save the key in the system credential store. |
+
+Choose **Refresh models** under AI settings. ChatGPT sign-in uses the account catalog. Cloud API discovery requires a saved key and an official endpoint. Some services do not expose a catalog. A failed refresh keeps the previous list, and refreshing never changes your selection. Access may depend on your account and quota. Testing sends one short prompt.
+
+[Alibaba Cloud](https://help.aliyun.com/zh/model-studio/coding-plan) and [Zhipu](https://docs.bigmodel.cn/cn/coding-plan/tool/others) restrict their Coding Plans to designated tools. Converloop’s Qwen and GLM connections use separately billed APIs.
 
 Chats and learning records live in local SQLite. Your chosen model can receive messages and relevant learning history. A CLI may use a cloud account, and one turn can involve several requests. Speech recognition and read-aloud have separate settings.
 
