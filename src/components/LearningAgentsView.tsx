@@ -351,10 +351,8 @@ export function LearningAgentsView({
   const customLessons = lessons.filter((lesson) => !lesson.builtIn);
 
   return (
-    <div className="flex h-full max-w-4xl flex-col overflow-y-auto px-6 pt-14 pb-6">
-      <h2 className="mt-0 mb-2 text-ui-title font-semibold tracking-tight">
-        {t("learningAgents.title")}
-      </h2>
+    <div className="flex h-full max-w-4xl flex-col overflow-y-auto px-6 pt-4 pb-6">
+      <h2 className="sr-only">{t("learningAgents.title")}</h2>
       <p className="mt-0 mb-3 max-w-3xl text-ui-body leading-relaxed text-ui-muted">
         {t("learningAgents.description")}
       </p>

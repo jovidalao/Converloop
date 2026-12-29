@@ -25,7 +25,6 @@ describe("local data registry", () => {
       "lang-agent-locale",
       "lang-agent-theme",
       "lang-agent-accent",
-      "lang-agent-glass",
       "promptMacroOverrides",
       "customPromptMacros",
       "disabledAgents",

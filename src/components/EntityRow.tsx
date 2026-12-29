@@ -47,6 +47,7 @@ export function EntityRow({
   className,
 }: EntityRowProps) {
   function onKeyDown(e: ReactKeyboardEvent) {
+    if (e.target !== e.currentTarget) return;
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
       onSelect?.();
@@ -60,7 +61,11 @@ export function EntityRow({
       className={cn("codex-sidebar-row group", className)}
       data-active={active || undefined}
       title={tooltip}
-      onClick={onSelect}
+      onClick={(e) => {
+        // A menu opened from this row is drawn elsewhere, but React still
+        // bubbles its clicks here.
+        if (e.currentTarget.contains(e.target as Node)) onSelect?.();
+      }}
       onContextMenu={onContextMenu}
       onDoubleClick={onDoubleClick}
       onKeyDown={onKeyDown}
@@ -143,6 +148,7 @@ export function EntitySection({
           id={bodyId}
           className="codex-collapsible"
           data-collapsed={collapsed || undefined}
+          inert={collapsed || undefined}
         >
           <div className="codex-collapsible-inner">{children}</div>
         </div>

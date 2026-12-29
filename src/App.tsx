@@ -4,7 +4,6 @@ import {
   Maximize2Icon,
   Minimize2Icon,
   PanelLeftIcon,
-  PanelRightIcon,
   SearchIcon,
   SquarePenIcon,
   XIcon,
@@ -15,12 +14,14 @@ import {
   type PointerEvent as ReactPointerEvent,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
 import { AboutView } from "./components/AboutView";
 import { AgentLibraryView } from "./components/AgentLibraryView";
-import { ChatView } from "./components/ChatView";
+import { AnnotationIsland } from "./components/AnnotationIsland";
+import { ChatView, type ComposerDraft } from "./components/ChatView";
 import { CommandPalette } from "./components/CommandPalette";
 import { CustomLearningView } from "./components/CustomLearningView";
 import { DictationReviewView } from "./components/DictationReviewView";
@@ -28,14 +29,14 @@ import { KeyboardShortcutsDialog } from "./components/KeyboardShortcutsDialog";
 import { LearningAgentsView } from "./components/LearningAgentsView";
 import { ListeningView } from "./components/ListeningView";
 import { LogsView } from "./components/LogsView";
+import { LookupDetail } from "./components/LookupDetail";
 import { lessonDisplay } from "./components/lesson-display";
 import { MasteryView } from "./components/MasteryView";
 import { OnboardingWizard } from "./components/OnboardingWizard";
 import { ProfileView } from "./components/ProfileView";
-import { ReplyIdeasPanel } from "./components/ReplyIdeasPanel";
 import { SentenceBook } from "./components/SentenceBook";
-import { SettingsView } from "./components/SettingsView";
-import { type MainView, Sidebar } from "./components/Sidebar";
+import { type SettingsSection, SettingsView } from "./components/SettingsView";
+import { type MainView, SETTINGS_PAGES, Sidebar } from "./components/Sidebar";
 import { UpdateNotice } from "./components/UpdateNotice";
 import { Button } from "./components/ui/button";
 import {
@@ -51,6 +52,7 @@ import { getAppState, setAppState } from "./db/app-state";
 import {
   type ConversationMeta,
   clearActiveConversationId,
+  conversationType,
   createConversation,
   createDrillConversation,
   deleteConversation,
@@ -67,6 +69,7 @@ import {
   listLearningAgents,
 } from "./db/learning-agents";
 import { normalizeMasteryLanguageScope } from "./db/mastery-scope";
+import { getTurn } from "./db/turns";
 import { type Scene, sceneSession } from "./drills/scenes";
 import { drillSummary, ensureBuiltInDrills, listDrills } from "./drills/store";
 import type { DrillParams, DrillSummary } from "./drills/types";
@@ -76,52 +79,40 @@ import {
   matchesActionShortcut,
   useKeybindings,
 } from "./lib/app-actions";
+import {
+  DETAIL_MAX_WIDTH,
+  DETAIL_MIN_WIDTH,
+  detailMaxWidth,
+  resolveDetailLayout,
+  SIDEBAR_DEFAULT,
+  SIDEBAR_MAX,
+  SIDEBAR_MIN,
+  sidebarLimit,
+} from "./lib/detail-layout";
+import {
+  backDetail,
+  closeDetail,
+  setDetailSlot,
+  useDetailState,
+} from "./lib/detail-panel";
 import type { MasteryLessonTarget } from "./lib/mastery-lesson";
 import { isWindows } from "./lib/platform";
-import {
-  REPLY_IDEAS_PANEL_MAX_WIDTH,
-  REPLY_IDEAS_PANEL_MIN_WIDTH,
-  replyIdeasPanelMaxWidth,
-  resolveReplyIdeasPanelLayout,
-} from "./lib/reply-ideas-layout";
-import { withViewTransition } from "./lib/view-transition";
+import { useWorkspaceMotion } from "./lib/view-transition";
 import { isDesktopRuntime } from "./native";
-import {
-  getCurrentWindow,
-  LogicalSize,
-  PhysicalPosition,
-  type PhysicalSize,
-} from "./native/window";
+import { getCurrentWindow } from "./native/window";
 import { flushMaintainerSoon } from "./profile/maintainer-runner";
 import { enforceLearningOnlyMemory } from "./profile/privacy-migration";
 import { reloadCustomRuntimeAgents } from "./runtime";
-
-const SIDEBAR_MIN = 200;
-const SIDEBAR_MAX = 420;
-const REPLY_IDEAS_MIN = REPLY_IDEAS_PANEL_MIN_WIDTH;
-const REPLY_IDEAS_MAX = REPLY_IDEAS_PANEL_MAX_WIDTH;
-
-// Small-window mode: the compact OS window size, plus the relaxed min size it
-// needs (the configured 720×520 min would otherwise clamp the shrink). Restored
-// to FULL_MIN_* on exit.
-const COMPACT_W = 420;
-const COMPACT_H = 600;
-const COMPACT_MIN_W = 360;
-const COMPACT_MIN_H = 480;
-const FULL_MIN_W = 720;
-const FULL_MIN_H = 520;
 
 type AppLocation = {
   view: MainView;
   activeId: string;
 };
 
-type DraftKind = "chat" | "drill" | "learning_agent";
-
-type ReplyIdeasAnchor = {
-  conversationId: string;
-  hint: string;
-};
+type PracticeStart =
+  | { kind: "drill"; drill: DrillSummary }
+  | { kind: "learning_agent"; agentId: string }
+  | { kind: "mastery"; target: MasteryLessonTarget };
 
 // app_state flag: set after the first-run wizard finishes (or is skipped, or
 // the app starts with existing data). Travels with backups like other markers.
@@ -135,18 +126,9 @@ function sameLocation(a: AppLocation, b: AppLocation): boolean {
 // database pages). Entering these drills the sidebar into the settings panel;
 // "Create lesson" lives under the main sidebar's custom-learning group and is
 // not treated as a settings view.
-const SETTINGS_VIEWS: ReadonlySet<MainView> = new Set<MainView>([
-  "settings-general",
-  "settings-llm",
-  "settings-stt",
-  "settings-tts",
-  "settings-commands",
-  "about",
-  "mastery",
-  "agents",
-  "settings-logs",
-  "profile",
-]);
+const SETTINGS_VIEWS: ReadonlySet<MainView> = new Set(
+  SETTINGS_PAGES.flatMap(({ view, also }) => (also ? [view, also] : [view])),
+);
 
 function isSettingsView(view: MainView): boolean {
   return SETTINGS_VIEWS.has(view);
@@ -184,6 +166,8 @@ function formatStartupError(error: unknown): string {
   return parts.join("\n\nCaused by:\n");
 }
 
+const shown = (element: Element) => element.getClientRects().length > 0;
+
 function App() {
   const { t, locale } = useTranslation();
   // Subscribe so topbar/sidebar shortcut labels refresh when a chord is remapped.
@@ -198,50 +182,63 @@ function App() {
   const [ready, setReady] = useState(false);
   const [startupError, setStartupError] = useState<string | null>(null);
   const [startupAttempt, setStartupAttempt] = useState(0);
+  const drafts = useRef(new Map<string, ComposerDraft>());
   const [draftId, setDraftId] = useState(() => crypto.randomUUID());
-  // Which kind of draft the current draftId is: a blank chat, a drill start page, or a lesson start page.
-  const [draftKind, setDraftKind] = useState<DraftKind>("chat");
-  // The drill behind a "drill" draft (null otherwise).
-  const [draftDrill, setDraftDrill] = useState<DrillSummary | null>(null);
-  const [draftLearningAgentId, setDraftLearningAgentId] = useState<
-    string | null
-  >(null);
-  const [draftMasteryLesson, setDraftMasteryLesson] =
-    useState<MasteryLessonTarget | null>(null);
+  // A training start belongs to its history entry. It must never replace the
+  // learner's unsent free-chat draft, even while the training page is open.
+  const [practiceStarts, setPracticeStarts] = useState<
+    Record<string, PracticeStart>
+  >({});
   const [activeId, setActiveId] = useState<string | null>(null);
   const [view, setView] = useState<MainView>("chat");
-  const [collapsed, setCollapsed] = useState(false);
-  // Reply ideas are deliberately session-scoped and closed at launch. The old
-  // Coach panel persisted an always-open preference; reusing that preference
-  // would make this contextual detail surface appear without its composer hint.
-  const [replyIdeasOpen, setReplyIdeasOpen] = useState(false);
-  const [replyIdeasAnchor, setReplyIdeasAnchor] =
-    useState<ReplyIdeasAnchor | null>(null);
+  const [collapsed, setCollapsed] = useState(
+    () => localStorage.getItem("sidebarCollapsed") === "true",
+  );
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const sidebarButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    localStorage.setItem("sidebarCollapsed", String(collapsed));
+  }, [collapsed]);
+  // The detail area belongs to whatever message opened it: never restored at launch.
+  const detail = useDetailState();
+  const detailOpen = detail.stack.length > 0;
+  const shellRef = useRef<HTMLDivElement>(null);
+  const detailRef = useRef<HTMLElement>(null);
   const [smallWindow, setSmallWindow] = useState(
     () => localStorage.getItem("smallWindow") === "true",
   );
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
-  const prevWindowSizeRef = useRef<PhysicalSize | null>(null);
-  const replyIdeasCollapsedSidebarRef = useRef(false);
+  const windowQueue = useRef(Promise.resolve());
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [scenePreview, setScenePreview] = useState<Scene | null>(null);
+  const clearScenePreview = useCallback(() => setScenePreview(null), []);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [pendingEditInput, setPendingEditInput] = useState<{
     conversationId: string;
     text: string;
   } | null>(null);
+  // A message another page asked to go back to. A new object every time, so the
+  // same message can be revealed twice.
+  const [reveal, setReveal] = useState<{
+    conversationId: string;
+    turnId: string;
+  } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [resizingSidebar, setResizingSidebar] = useState(false);
-  const [resizingReplyIdeas, setResizingReplyIdeas] = useState(false);
+  const [resizingDetail, setResizingDetail] = useState(false);
   const [backStack, setBackStack] = useState<AppLocation[]>([]);
   const [forwardStack, setForwardStack] = useState<AppLocation[]>([]);
   const [sidebarWidth, setSidebarWidth] = useState(() => {
     const saved = Number(localStorage.getItem("sidebarWidth"));
-    return saved >= SIDEBAR_MIN && saved <= SIDEBAR_MAX ? saved : 248;
+    return saved >= SIDEBAR_MIN && saved <= SIDEBAR_MAX
+      ? saved
+      : SIDEBAR_DEFAULT;
   });
-  const [replyIdeasWidth, setReplyIdeasWidth] = useState(() => {
+  const [detailWidth, setDetailWidth] = useState(() => {
+    // Keeps the key from when this column only showed reply ideas.
     const saved = Number(localStorage.getItem("replyIdeasWidth"));
-    return saved >= REPLY_IDEAS_MIN && saved <= REPLY_IDEAS_MAX ? saved : 400;
+    return saved >= DETAIL_MIN_WIDTH && saved <= DETAIL_MAX_WIDTH ? saved : 336;
   });
 
   useEffect(() => {
@@ -249,8 +246,8 @@ function App() {
   }, [sidebarWidth]);
 
   useEffect(() => {
-    localStorage.setItem("replyIdeasWidth", String(replyIdeasWidth));
-  }, [replyIdeasWidth]);
+    localStorage.setItem("replyIdeasWidth", String(detailWidth));
+  }, [detailWidth]);
 
   useEffect(() => {
     let frame = 0;
@@ -271,125 +268,161 @@ function App() {
   const activeConversation = activeId
     ? conversations.find((c) => c.id === activeId)
     : undefined;
-  const draftActive = view === "chat" && activeId === draftId;
-  // Small-window mode always shows the chat, regardless of the underlying view,
-  // so the draft check can't rely on view === "chat".
-  const chatIsDraft = smallWindow ? activeId === draftId : draftActive;
+  const start = activeId ? practiceStarts[activeId] : undefined;
+  const draftDrill = start?.kind === "drill" ? start.drill : null;
+  const draftMasteryLesson =
+    start?.kind === "mastery" ? start.target : undefined;
+  const chatIsDraft = activeId === draftId || !!start;
+  const draftActive = view === "chat" && chatIsDraft;
+  useEffect(() => {
+    if (
+      !ready ||
+      !draftActive ||
+      onboardingOpen ||
+      start ||
+      paletteOpen ||
+      shortcutsOpen
+    )
+      return;
+    const frame = requestAnimationFrame(() => {
+      if (!document.querySelector("dialog[open], [data-modal-overlay]"))
+        document
+          .querySelector<HTMLTextAreaElement>(".chat-compose textarea")
+          ?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [ready, draftActive, onboardingOpen, start, paletteOpen, shortcutsOpen]);
+  useEffect(() => {
+    if (!ready) return;
+    const retained = new Set([
+      activeId,
+      ...backStack.map((loc) => loc.activeId),
+      ...forwardStack.map((loc) => loc.activeId),
+    ]);
+    const stale = Object.keys(practiceStarts).filter((id) => !retained.has(id));
+    if (stale.length)
+      setPracticeStarts((current) => {
+        const next = { ...current };
+        for (const id of stale) delete next[id];
+        return next;
+      });
+    const saved = new Set(conversations.map((conv) => conv.id));
+    for (const id of drafts.current.keys()) {
+      if (id !== draftId && !saved.has(id) && !retained.has(id))
+        drafts.current.delete(id);
+    }
+  }, [
+    ready,
+    activeId,
+    draftId,
+    conversations,
+    backStack,
+    forwardStack,
+    practiceStarts,
+  ]);
   const activeDraftLearningAgent =
-    chatIsDraft && draftKind === "learning_agent" && draftLearningAgentId
-      ? (learningAgents.find((a) => a.id === draftLearningAgentId) ?? null)
+    start?.kind === "learning_agent"
+      ? (learningAgents.find((a) => a.id === start.agentId) ?? null)
       : null;
   const currentChatKind =
     activeConversation?.kind ??
-    (chatIsDraft && draftKind === "learning_agent"
-      ? "learning_agent"
-      : "practice");
-  // Detailed reply ideas belong to the compact hint that opened them. They are
-  // available only in ordinary practice chats and never appear in small-window
-  // mode, where the compact hint itself is intentionally hidden.
-  const replyIdeasEligible =
-    view === "chat" &&
-    currentChatKind === "practice" &&
-    replyIdeasAnchor?.conversationId === activeId &&
-    !!replyIdeasAnchor.hint.trim();
-  const replyIdeasLayout = resolveReplyIdeasPanelLayout({
+    (start?.kind === "learning_agent" ? "learning_agent" : "practice");
+  const maxLeft = sidebarLimit(viewportWidth);
+  const preferredLeft = Math.min(sidebarWidth, maxLeft);
+  const detailLayout = resolveDetailLayout({
     viewportWidth,
     sidebarCollapsed: collapsed,
-    sidebarWidth,
-    panelOpen: replyIdeasOpen,
-    panelWidth: replyIdeasWidth,
-    panelEligible: replyIdeasEligible,
+    sidebarWidth: preferredLeft,
+    panelOpen: detailOpen,
+    panelWidth: detailWidth,
     smallWindow,
   });
-  const replyIdeasVisible = replyIdeasLayout.visible;
-  const sidebarCollapsedForLayout = replyIdeasLayout.sidebarCollapsed;
-  const replyIdeasWidthForLayout = replyIdeasLayout.panelWidth;
-  const replyIdeasMaxForLayout =
-    replyIdeasPanelMaxWidth({
+  const resizeLimit = detailOpen
+    ? sidebarLimit(viewportWidth - DETAIL_MIN_WIDTH)
+    : maxLeft;
+  const drawer = detailLayout.overlay && !smallWindow;
+  const floating = drawer && drawerOpen;
+  const sidebarCollapsedForLayout = detailLayout.sidebarCollapsed && !floating;
+  const sidebarWidthForLayout = drawer
+    ? Math.min(320, Math.max(SIDEBAR_DEFAULT, sidebarWidth))
+    : preferredLeft;
+  const mainRef = useWorkspaceMotion(
+    view === "chat" ? (activeId ?? "chat") : view,
+    isSettingsView(view),
+    smallWindow,
+  );
+  useEffect(() => {
+    if (!drawer) setDrawerOpen(false);
+  }, [drawer]);
+  useEffect(() => {
+    if (floating)
+      document
+        .querySelector<HTMLElement>(".codex-sidebar")
+        ?.focus({ preventScroll: true });
+  }, [floating]);
+  // Keyboard opens and full-width details take focus; a mouse open leaves the
+  // caret in the draft. Closing hands focus back to where it came from.
+  useLayoutEffect(() => {
+    if (!detailOpen) return;
+    const origin = document.activeElement;
+    return () => {
+      if (document.activeElement && document.activeElement !== document.body)
+        return;
+      const target =
+        origin instanceof HTMLElement &&
+        origin !== document.body &&
+        shown(origin)
+          ? origin
+          : document.querySelector<HTMLElement>(".codex-main textarea");
+      target?.focus({ preventScroll: true });
+    };
+  }, [detailOpen]);
+  useEffect(() => {
+    const panel = detailRef.current;
+    if (!panel || !(detail.focus || detailLayout.single)) return;
+    // A detail that starts with a field has already put the caret there.
+    const current = document.activeElement;
+    if (current && panel.contains(current) && shown(current)) return;
+    panel.focus({ preventScroll: true });
+  }, [detail, detailLayout.single]);
+  const detailMaxForLayout =
+    detailMaxWidth({
       viewportWidth,
-      sidebarCollapsed: sidebarCollapsedForLayout,
-      sidebarWidth,
-    }) ?? REPLY_IDEAS_MIN;
+      sidebarCollapsed: detailLayout.sidebarCollapsed,
+      sidebarWidth: sidebarWidthForLayout,
+    }) ?? DETAIL_MIN_WIDTH;
 
+  // Keep rapid toggles ordered. Native hosts own the main frame so a
+  // compact resize can never overwrite the geometry used to restore it.
   useEffect(() => {
-    if (!replyIdeasLayout.visible) return;
-    if (replyIdeasLayout.sidebarCollapsed && !collapsed) {
-      replyIdeasCollapsedSidebarRef.current = true;
-      setCollapsed(true);
-    }
-    if (replyIdeasLayout.panelWidth !== replyIdeasWidth) {
-      setReplyIdeasWidth(replyIdeasLayout.panelWidth);
-    }
-  }, [
-    replyIdeasLayout.visible,
-    replyIdeasLayout.sidebarCollapsed,
-    replyIdeasLayout.panelWidth,
-    collapsed,
-    replyIdeasWidth,
-  ]);
-
-  useEffect(() => {
-    if (replyIdeasEligible && !smallWindow) return;
-    setReplyIdeasOpen(false);
-    setReplyIdeasAnchor(null);
-    if (replyIdeasCollapsedSidebarRef.current) {
-      replyIdeasCollapsedSidebarRef.current = false;
-      setCollapsed(false);
-    }
-  }, [replyIdeasEligible, smallWindow]);
-
-  // Small-window mode shrinks the real OS window to a compact chat panel and
-  // restores the previous size on exit. The configured min size (720×520) must
-  // be relaxed before the shrink, or setSize would be clamped to it.
-  useEffect(() => {
-    localStorage.setItem("smallWindow", String(smallWindow));
     if (!isDesktopRuntime()) return;
-    const win = getCurrentWindow();
     let cancelled = false;
-    void (async () => {
-      if (smallWindow) {
-        if (!prevWindowSizeRef.current) {
-          prevWindowSizeRef.current = await win.innerSize();
+    const animate =
+      ready && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    windowQueue.current = windowQueue.current
+      .then(async () => {
+        if (cancelled) return;
+        const actual = await getCurrentWindow().setCompact(
+          smallWindow,
+          animate,
+        );
+        if (cancelled) return;
+        localStorage.setItem("smallWindow", String(actual));
+        if (actual !== smallWindow) {
+          setSmallWindow(actual);
+          setToast(t("app.windowFullScreen"));
         }
-        const pos = await win.outerPosition();
-        const size = await win.outerSize();
-        const cx = pos.x + size.width / 2;
-        const cy = pos.y + size.height / 2;
-        await win.setMinSize(new LogicalSize(COMPACT_MIN_W, COMPACT_MIN_H));
+      })
+      .catch(() => {
         if (!cancelled) {
-          await win.setSize(new LogicalSize(COMPACT_W, COMPACT_H));
-          const newSize = await win.outerSize();
-          await win.setPosition(
-            new PhysicalPosition(
-              Math.round(cx - newSize.width / 2),
-              Math.round(cy - newSize.height / 2),
-            ),
-          );
+          setSmallWindow(false);
+          setToast(t("app.windowResizeFailed"));
         }
-      } else {
-        const prev = prevWindowSizeRef.current;
-        if (prev) {
-          const pos = await win.outerPosition();
-          const size = await win.outerSize();
-          const cx = pos.x + size.width / 2;
-          const cy = pos.y + size.height / 2;
-          await win.setSize(prev);
-          prevWindowSizeRef.current = null;
-          const newSize = await win.outerSize();
-          await win.setPosition(
-            new PhysicalPosition(
-              Math.round(cx - newSize.width / 2),
-              Math.round(cy - newSize.height / 2),
-            ),
-          );
-        }
-        await win.setMinSize(new LogicalSize(FULL_MIN_W, FULL_MIN_H));
-      }
-    })();
+      });
     return () => {
       cancelled = true;
     };
-  }, [smallWindow]);
+  }, [smallWindow, ready, t]);
 
   // Top-level lightweight toast (e.g. a derivation failure): auto-dismisses
   // after a few seconds, and can also be closed manually.
@@ -398,18 +431,6 @@ function App() {
     const timer = window.setTimeout(() => setToast(null), 6000);
     return () => window.clearTimeout(timer);
   }, [toast]);
-
-  // Reply ideas are tied to one conversation watermark and one visible hint.
-  // Never carry an open detail panel into another conversation.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: activeId is only a reset trigger
-  useEffect(() => {
-    setReplyIdeasOpen(false);
-    setReplyIdeasAnchor(null);
-    if (replyIdeasCollapsedSidebarRef.current) {
-      replyIdeasCollapsedSidebarRef.current = false;
-      setCollapsed(false);
-    }
-  }, [activeId]);
 
   useEffect(() => {
     if (!activeId) return;
@@ -432,30 +453,13 @@ function App() {
   }, []);
 
   const toggleSidebar = useCallback(() => {
-    setCollapsed((c) => !c);
+    if (drawer) setDrawerOpen((open) => !open);
+    else setCollapsed((c) => !c);
+  }, [drawer]);
+  const closeDrawer = useCallback(() => {
+    setDrawerOpen(false);
+    sidebarButton.current?.focus({ preventScroll: true });
   }, []);
-
-  const setReplyIdeasPanel = useCallback(
-    (open: boolean, anchorHint?: string) => {
-      const anchor = anchorHint?.trim();
-      if (open && anchor && activeId) {
-        setReplyIdeasAnchor({ conversationId: activeId, hint: anchor });
-        setReplyIdeasOpen(true);
-        return;
-      }
-      setReplyIdeasOpen(false);
-      if (replyIdeasCollapsedSidebarRef.current) {
-        replyIdeasCollapsedSidebarRef.current = false;
-        setCollapsed(false);
-      }
-      requestAnimationFrame(() => {
-        document
-          .querySelector<HTMLTextAreaElement>(".codex-main textarea")
-          ?.focus();
-      });
-    },
-    [activeId],
-  );
 
   const toggleSmallWindow = useCallback(() => {
     setSmallWindow((c) => !c);
@@ -463,9 +467,9 @@ function App() {
 
   const applyLocation = useCallback(
     (loc: AppLocation) => {
-      if (isSettingsView(loc.view)) {
-        setCollapsed(false);
-      }
+      setDrawerOpen(false);
+      closeDetail(); // a detail never follows the learner to another page
+      if (isSettingsView(loc.view) && smallWindow) setSmallWindow(false);
       if (
         loc.view === "chat" &&
         loc.activeId !== draftId &&
@@ -473,12 +477,10 @@ function App() {
       ) {
         setActiveConversationId(loc.activeId);
       }
-      withViewTransition(() => {
-        setActiveId(loc.activeId);
-        setView(loc.view);
-      });
+      setActiveId(loc.activeId);
+      setView(loc.view);
     },
-    [conversations, draftId],
+    [conversations, draftId, smallWindow],
   );
 
   const navigateTo = useCallback(
@@ -488,7 +490,10 @@ function App() {
         return;
       }
       const current = { view, activeId };
-      if (sameLocation(current, loc)) return;
+      if (sameLocation(current, loc)) {
+        setDrawerOpen(false);
+        return;
+      }
       setBackStack((stack) => [...stack, current].slice(-50));
       setForwardStack([]);
       applyLocation(loc);
@@ -497,91 +502,71 @@ function App() {
   );
 
   const goBack = useCallback(() => {
-    if (!activeId) return;
-    const current = { view, activeId };
-    setBackStack((stack) => {
-      const next = stack[stack.length - 1];
-      if (!next) return stack;
-      setForwardStack((forward) => [...forward, current].slice(-50));
-      applyLocation(next);
-      return stack.slice(0, -1);
-    });
-  }, [activeId, applyLocation, view]);
+    const next = backStack.at(-1);
+    if (!activeId || !next) return;
+    setForwardStack((stack) => [...stack, { view, activeId }].slice(-50));
+    setBackStack((stack) => stack.slice(0, -1));
+    applyLocation(next);
+  }, [activeId, applyLocation, view, backStack]);
+
+  function leaveSettings() {
+    const origin = [...backStack]
+      .reverse()
+      .find((loc) => !isSettingsView(loc.view));
+    navigateTo(origin ?? { view: "chat", activeId: activeId ?? draftId });
+  }
 
   const goForward = useCallback(() => {
-    if (!activeId) return;
-    const current = { view, activeId };
-    setForwardStack((stack) => {
-      const next = stack[stack.length - 1];
-      if (!next) return stack;
-      setBackStack((back) => [...back, current].slice(-50));
-      applyLocation(next);
-      return stack.slice(0, -1);
-    });
-  }, [activeId, applyLocation, view]);
+    const next = forwardStack.at(-1);
+    if (!activeId || !next) return;
+    setBackStack((stack) => [...stack, { view, activeId }].slice(-50));
+    setForwardStack((stack) => stack.slice(0, -1));
+    applyLocation(next);
+  }, [activeId, applyLocation, view, forwardStack]);
 
   const openDraftConversation = useCallback(() => {
-    const id = crypto.randomUUID();
-    setDraftId(id);
-    setDraftKind("chat");
-    setDraftDrill(null);
-    setDraftLearningAgentId(null);
-    setDraftMasteryLesson(null);
-    navigateTo({ view: "chat", activeId: id });
-  }, [navigateTo]);
+    navigateTo({ view: "chat", activeId: draftId });
+    requestAnimationFrame(() =>
+      document
+        .querySelector<HTMLTextAreaElement>(".chat-compose textarea")
+        ?.focus(),
+    );
+  }, [navigateTo, draftId]);
 
-  // Drill: enter a fresh start page like a new chat — no conversation row is created until the learner
-  // commits the start-page params (chip / typed theme / Start), which materializes it via materializeDrillDraft.
+  const openPracticeStart = useCallback(
+    (page: PracticeStart) => {
+      const id = crypto.randomUUID();
+      setPracticeStarts((pages) => ({ ...pages, [id]: page }));
+      navigateTo({ view: "chat", activeId: id });
+    },
+    [navigateTo],
+  );
   const openDrillDraft = useCallback(
-    (drill: DrillSummary) => {
-      const id = crypto.randomUUID();
-      setDraftId(id);
-      setDraftKind("drill");
-      setDraftDrill(drill);
-      setDraftLearningAgentId(null);
-      setDraftMasteryLesson(null);
-      navigateTo({ view: "chat", activeId: id });
-    },
-    [navigateTo],
+    (drill: DrillSummary) => openPracticeStart({ kind: "drill", drill }),
+    [openPracticeStart],
   );
-
-  // Lesson drafts mirror Rapid Q&A: selecting a lesson opens a frontend-only start page. The conversation row is
-  // created only after the learner presses Start.
   const openLearningAgentDraft = useCallback(
-    (agentId: string) => {
-      const id = crypto.randomUUID();
-      setDraftId(id);
-      setDraftKind("learning_agent");
-      setDraftDrill(null);
-      setDraftLearningAgentId(agentId);
-      setDraftMasteryLesson(null);
-      navigateTo({ view: "chat", activeId: id });
-    },
-    [navigateTo],
+    (agentId: string) => openPracticeStart({ kind: "learning_agent", agentId }),
+    [openPracticeStart],
   );
-
   const openMasteryLessonDraft = useCallback(
-    (target: MasteryLessonTarget) => {
-      const id = crypto.randomUUID();
-      setDraftId(id);
-      setDraftKind("chat");
-      setDraftDrill(null);
-      setDraftLearningAgentId(null);
-      setDraftMasteryLesson(target);
-      navigateTo({ view: "chat", activeId: id });
-    },
-    [navigateTo],
+    (target: MasteryLessonTarget) =>
+      openPracticeStart({ kind: "mastery", target }),
+    [openPracticeStart],
   );
 
   const focusPanel = useCallback(
     (panel: "sidebar" | "chat") => {
       if (panel === "sidebar") {
-        setCollapsed(false);
+        if (smallWindow) setSmallWindow(false);
+        if (drawer) setDrawerOpen(true);
+        else setCollapsed(false);
         requestAnimationFrame(() => {
           document.querySelector<HTMLElement>(".codex-sidebar")?.focus();
         });
         return;
       }
+      if (detailLayout.single) closeDetail();
       if (activeId) navigateTo({ view: "chat", activeId });
       requestAnimationFrame(() => {
         const input = document.querySelector<HTMLTextAreaElement>(
@@ -590,13 +575,37 @@ function App() {
         input?.focus();
       });
     },
-    [activeId, navigateTo],
+    [activeId, navigateTo, drawer, smallWindow, detailLayout.single],
   );
 
   // ⌘, settings · ⌘B sidebar · ⌘N new chat · ⌘1/2 focus the two persistent panes · ⌘/ shortcuts.
   useEffect(() => {
     if (onboardingOpen) return;
     function onKeyDown(e: KeyboardEvent) {
+      if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+      if (
+        e.key === "Escape" &&
+        floating &&
+        !document.querySelector(
+          '[data-modal-overlay],dialog[open],[role="menu"]',
+        ) &&
+        !(e.target instanceof HTMLInputElement)
+      ) {
+        e.preventDefault();
+        closeDrawer();
+        return;
+      }
+      if (
+        e.key === "Escape" &&
+        detailOpen &&
+        !document.querySelector(
+          '[data-modal-overlay],dialog[open],[role="menu"]',
+        )
+      ) {
+        e.preventDefault();
+        backDetail();
+        return;
+      }
       const inField =
         e.target instanceof HTMLElement &&
         !!e.target.closest("input, textarea, select, [contenteditable]");
@@ -640,7 +649,13 @@ function App() {
         focusPanel("chat");
         return;
       }
-      if (matchesActionShortcut(e, "toggle-sidebar") && !inField) {
+      if (
+        matchesActionShortcut(e, "toggle-sidebar") &&
+        !smallWindow &&
+        (!inField ||
+          (e.target instanceof HTMLTextAreaElement &&
+            e.target.closest(".codex-main")))
+      ) {
         e.preventDefault();
         toggleSidebar();
       }
@@ -650,6 +665,10 @@ function App() {
   }, [
     activeId,
     onboardingOpen,
+    floating,
+    detailOpen,
+    closeDrawer,
+    smallWindow,
     navigateTo,
     toggleSidebar,
     openDraftConversation,
@@ -756,9 +775,36 @@ function App() {
     }
   }
 
+  /** The newest conversation in the language being learned. */
+  function latestConversation(match: (c: ConversationMeta) => boolean) {
+    return conversations.reduce<ConversationMeta | undefined>(
+      (latest, c) =>
+        c.targetLanguage === languageScope &&
+        match(c) &&
+        (!latest || c.updatedAt > latest.updatedAt)
+          ? c
+          : latest,
+      undefined,
+    );
+  }
+
   function selectConversation(id: string) {
-    setActiveConversationId(id); // persist; no view transition
+    setActiveConversationId(id);
     navigateTo({ view: "chat", activeId: id });
+  }
+
+  // From the sentence book back to the exact message. If the source is gone the
+  // learner stays where they are and is told why.
+  async function openSource(id: string, turnId?: string | null) {
+    if (!conversations.some((conversation) => conversation.id === id)) {
+      setToast(t("book.sourceGone"));
+      return;
+    }
+    if (turnId) {
+      if (await getTurn(turnId)) setReveal({ conversationId: id, turnId });
+      else setToast(t("book.turnGone"));
+    }
+    selectConversation(id);
   }
 
   function openEditedConversation(id: string, text?: string) {
@@ -768,12 +814,21 @@ function App() {
     selectConversation(id);
   }
 
+  async function finishDraft(id: string) {
+    if (id === draftId) setDraftId(crypto.randomUUID());
+    else
+      setPracticeStarts((current) => {
+        const next = { ...current };
+        delete next[id];
+        return next;
+      });
+    await refresh();
+  }
+
   async function materializeDraftConversation(id: string) {
     await createConversation(undefined, id);
     setActiveConversationId(id);
-    setDraftId((current) => (current === id ? crypto.randomUUID() : current));
-    setDraftKind("chat");
-    await refresh();
+    await finishDraft(id);
   }
 
   // Materialize a drill draft into a real drill conversation seeded with the chosen params. Called by
@@ -792,10 +847,7 @@ function App() {
       id,
     });
     setActiveConversationId(id);
-    setDraftId((current) => (current === id ? crypto.randomUUID() : current));
-    setDraftKind("chat");
-    setDraftDrill(null);
-    await refresh();
+    await finishDraft(id);
   }
 
   // Materialize a new-chat draft seeded with a chosen topic into a real practice conversation (titled from the topic).
@@ -803,9 +855,7 @@ function App() {
   async function materializeTopicDraft(id: string, topic: string) {
     await createConversation(titleFromInput(topic), id);
     setActiveConversationId(id);
-    setDraftId((current) => (current === id ? crypto.randomUUID() : current));
-    setDraftKind("chat");
-    await refresh();
+    await finishDraft(id);
   }
 
   async function materializeMasteryLessonDraft(
@@ -816,10 +866,7 @@ function App() {
     const agentModifiersJson = JSON.stringify({ masteryLesson: target });
     await createConversation(title, id, { agentModifiersJson });
     setActiveConversationId(id);
-    setDraftId((current) => (current === id ? crypto.randomUUID() : current));
-    setDraftKind("chat");
-    setDraftMasteryLesson(null);
-    await refresh();
+    await finishDraft(id);
   }
 
   async function materializeLearningAgentDraft(id: string, agentId: string) {
@@ -832,10 +879,7 @@ function App() {
       learningAgentId: agentId,
     });
     setActiveConversationId(id);
-    setDraftId((current) => (current === id ? crypto.randomUUID() : current));
-    setDraftKind("chat");
-    setDraftLearningAgentId(null);
-    await refresh();
+    await finishDraft(id);
   }
 
   async function rename(id: string, title: string) {
@@ -850,6 +894,7 @@ function App() {
 
   async function remove(id: string) {
     await deleteConversation(id);
+    drafts.current.delete(id);
     const rest = await listConversations();
     setConversations(rest);
     if (id === activeId) {
@@ -861,19 +906,21 @@ function App() {
         openDraftConversation();
       }
     }
+    setBackStack((stack) => stack.filter((loc) => loc.activeId !== id));
+    setForwardStack((stack) => stack.filter((loc) => loc.activeId !== id));
   }
 
-  function startReplyIdeasResize(e: ReactPointerEvent) {
+  function startDetailResize(e: ReactPointerEvent) {
     e.preventDefault();
     const startX = e.clientX;
-    const startWidth = replyIdeasWidthForLayout;
+    const startWidth = detailLayout.panelWidth;
     let frame = 0;
     let nextWidth = startWidth;
 
     function flushResize() {
       frame = 0;
-      setReplyIdeasWidth(
-        Math.min(replyIdeasMaxForLayout, Math.max(REPLY_IDEAS_MIN, nextWidth)),
+      setDetailWidth(
+        Math.min(detailMaxForLayout, Math.max(DETAIL_MIN_WIDTH, nextWidth)),
       );
     }
 
@@ -886,11 +933,8 @@ function App() {
       if (frame) {
         cancelAnimationFrame(frame);
         frame = 0;
-        setReplyIdeasWidth(
-          Math.min(
-            replyIdeasMaxForLayout,
-            Math.max(REPLY_IDEAS_MIN, nextWidth),
-          ),
+        setDetailWidth(
+          Math.min(detailMaxForLayout, Math.max(DETAIL_MIN_WIDTH, nextWidth)),
         );
       }
       window.removeEventListener("pointermove", onMove);
@@ -898,10 +942,10 @@ function App() {
       window.removeEventListener("pointercancel", finishResize);
       document.body.style.cursor = "";
       document.body.style.userSelect = "";
-      setResizingReplyIdeas(false);
+      setResizingDetail(false);
     }
 
-    setResizingReplyIdeas(true);
+    setResizingDetail(true);
     document.body.style.cursor = "col-resize";
     document.body.style.userSelect = "none";
     window.addEventListener("pointermove", onMove);
@@ -909,24 +953,22 @@ function App() {
     window.addEventListener("pointercancel", finishResize);
   }
 
-  function resizeReplyIdeasWithKeyboard(
-    event: ReactKeyboardEvent<HTMLDivElement>,
-  ) {
+  function resizeDetailWithKeyboard(event: ReactKeyboardEvent<HTMLDivElement>) {
     const step = event.shiftKey ? 32 : 16;
     let nextWidth: number | null = null;
     if (event.key === "ArrowLeft") {
-      nextWidth = replyIdeasWidthForLayout + step;
+      nextWidth = detailLayout.panelWidth + step;
     } else if (event.key === "ArrowRight") {
-      nextWidth = replyIdeasWidthForLayout - step;
+      nextWidth = detailLayout.panelWidth - step;
     } else if (event.key === "Home") {
-      nextWidth = REPLY_IDEAS_MIN;
+      nextWidth = DETAIL_MIN_WIDTH;
     } else if (event.key === "End") {
-      nextWidth = replyIdeasMaxForLayout;
+      nextWidth = detailMaxForLayout;
     }
     if (nextWidth === null) return;
     event.preventDefault();
-    setReplyIdeasWidth(
-      Math.min(replyIdeasMaxForLayout, Math.max(REPLY_IDEAS_MIN, nextWidth)),
+    setDetailWidth(
+      Math.min(detailMaxForLayout, Math.max(DETAIL_MIN_WIDTH, nextWidth)),
     );
   }
 
@@ -973,40 +1015,37 @@ function App() {
       />
     );
   const settingsMode = isSettingsView(view);
+  const settingsPage = SETTINGS_PAGES.find(
+    (page) => page.view === view || page.also === view,
+  );
   const TOPBAR_TITLES: Partial<Record<MainView, string>> = {
-    profile: t("viewTitles.profile"),
     mastery: t("viewTitles.mastery"),
     learning: t("viewTitles.learning"),
     "learning-gallery": t("viewTitles.customLearning"),
     book: t("book.title"),
     listening: t("viewTitles.listening"),
     "dictation-review": t("viewTitles.dictationReview"),
-    agents: t("viewTitles.agents"),
-    "settings-logs": t("viewTitles.logs"),
-    "settings-general": t("viewTitles.general"),
-    "settings-llm": t("viewTitles.llm"),
-    "settings-stt": t("viewTitles.stt"),
-    "settings-tts": t("viewTitles.tts"),
-    "settings-commands": t("viewTitles.commands"),
   };
   const topbarTitle =
     view === "chat"
       ? draftActive
-        ? draftKind === "learning_agent"
+        ? start?.kind === "learning_agent"
           ? ((activeDraftLearningAgent
               ? lessonDisplay(activeDraftLearningAgent, t).name
               : null) ?? t("app.customLearningFallback"))
-          : draftKind === "drill"
+          : start?.kind === "drill"
             ? (draftDrill?.name ?? t("app.newChat"))
             : t("app.newChat")
         : (activeConversation?.title ?? "")
-      : (TOPBAR_TITLES[view] ?? "");
+      : settingsPage
+        ? t(settingsPage.label)
+        : (TOPBAR_TITLES[view] ?? "");
   const secondaryView =
     view === "profile" ? (
       <ProfileView />
     ) : view === "mastery" ? (
       <MasteryView
-        onOpenConversation={selectConversation}
+        onOpenConversation={openSource}
         onStartLesson={openMasteryLessonDraft}
       />
     ) : view === "learning" ? (
@@ -1017,18 +1056,20 @@ function App() {
     ) : view === "learning-gallery" ? (
       <CustomLearningView
         drills={drills}
+        recent={latestConversation((c) => conversationType(c) !== "practice")}
+        onResume={selectConversation}
         onStartLesson={openLearningAgentDraft}
+        onStartMasteryLesson={openMasteryLessonDraft}
         onStartScene={startScene}
+        scenePreview={scenePreview}
+        onScenePreviewed={clearScenePreview}
         onStartDrill={openDrillDraft}
         onOpenCreate={() => navigateTo({ view: "learning", activeId })}
-        onOpenProviderSettings={(kind) =>
-          navigateTo({ view: `settings-${kind}`, activeId })
-        }
         onRefresh={refreshLearningAgents}
         onRefreshDrills={refreshDrills}
       />
     ) : view === "book" ? (
-      <SentenceBook open={selectConversation} />
+      <SentenceBook open={openSource} />
     ) : view === "listening" ? (
       <ListeningView
         conversations={conversations}
@@ -1053,30 +1094,29 @@ function App() {
       <AgentLibraryView onOpenView={(v) => navigateTo({ view: v, activeId })} />
     ) : view === "settings-logs" ? (
       <LogsView />
-    ) : view === "settings-general" ? (
-      <SettingsView section="general" />
-    ) : view === "settings-llm" ? (
-      <SettingsView section="llm" />
-    ) : view === "settings-stt" ? (
-      <SettingsView section="stt" />
-    ) : view === "settings-tts" ? (
-      <SettingsView section="tts" />
-    ) : view === "settings-commands" ? (
-      <SettingsView section="commands" />
+    ) : view.startsWith("settings-") ? (
+      <SettingsView
+        section={view.slice("settings-".length) as SettingsSection}
+        onOpenView={(v) => navigateTo({ view: v, activeId })}
+      />
     ) : null;
 
   return (
     <div
+      ref={shellRef}
       className="codex-shell"
       data-sidebar-collapsed={sidebarCollapsedForLayout}
-      data-reply-ideas-open={replyIdeasVisible}
+      data-detail-open={detailOpen}
       data-compact={smallWindow}
+      data-drawer={drawer}
+      data-floating={floating}
+      data-inspector-page={detailLayout.single}
       data-sidebar-resizing={resizingSidebar}
-      data-reply-ideas-resizing={resizingReplyIdeas}
+      data-detail-resizing={resizingDetail}
       style={
         {
-          "--sidebar-width": `${sidebarWidth}px`,
-          "--reply-ideas-width": `${replyIdeasWidthForLayout}px`,
+          "--sidebar-width": `${sidebarWidthForLayout}px`,
+          "--detail-width": `${detailLayout.panelWidth}px`,
         } as CSSProperties
       }
     >
@@ -1092,6 +1132,9 @@ function App() {
                     variant="ghost"
                     size="icon"
                     className="codex-chrome-button"
+                    ref={sidebarButton}
+                    aria-controls="workspace-sidebar"
+                    aria-expanded={!sidebarCollapsedForLayout}
                     onClick={toggleSidebar}
                     aria-label={
                       sidebarCollapsedForLayout
@@ -1099,11 +1142,7 @@ function App() {
                         : t("app.collapseSidebar")
                     }
                   >
-                    {sidebarCollapsedForLayout ? (
-                      <PanelRightIcon />
-                    ) : (
-                      <PanelLeftIcon />
-                    )}
+                    <PanelLeftIcon />
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent
@@ -1176,7 +1215,9 @@ function App() {
         )}
         {!smallWindow && (
           <div className="codex-titlebar">
-            <span className="truncate">{topbarTitle}</span>
+            <span key={topbarTitle} className="truncate">
+              {topbarTitle}
+            </span>
           </div>
         )}
         <div className="codex-topbar-right">
@@ -1209,33 +1250,35 @@ function App() {
                     </TooltipContent>
                   </Tooltip>
                 )}
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="codex-chrome-button"
-                      onClick={() => setPaletteOpen(true)}
-                      aria-label={t("app.search")}
+                {(sidebarCollapsedForLayout || settingsMode) && (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="codex-chrome-button"
+                        onClick={() => setPaletteOpen(true)}
+                        aria-label={t("app.search")}
+                      >
+                        <SearchIcon />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent
+                      side="bottom"
+                      align="end"
+                      className="flex items-center gap-2"
                     >
-                      <SearchIcon />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent
-                    side="bottom"
-                    align="end"
-                    className="flex items-center gap-2"
-                  >
-                    <span>{t("app.search")}</span>
-                    <kbd className="rounded border border-border/60 bg-muted px-1.5 py-0.5 font-sans text-ui-caption text-ui-muted">
-                      {actionShortcutLabel("command-palette")}
-                    </kbd>
-                  </TooltipContent>
-                </Tooltip>
+                      <span>{t("app.search")}</span>
+                      <kbd className="rounded border border-border/60 bg-muted px-1.5 py-0.5 font-sans text-ui-caption text-ui-muted">
+                        {actionShortcutLabel("command-palette")}
+                      </kbd>
+                    </TooltipContent>
+                  </Tooltip>
+                )}
               </>
             )}
-            {!smallWindow && (
+            {!smallWindow && (sidebarCollapsedForLayout || settingsMode) && (
               <span className="codex-topbar-divider" aria-hidden />
             )}
             {/* View-toggle cluster: pinned to the far-right edge. */}
@@ -1273,12 +1316,21 @@ function App() {
         {isWindows() && <WindowControls />}
       </header>
 
+      {floating && (
+        <button
+          type="button"
+          className="workspace-scrim"
+          onClick={closeDrawer}
+          tabIndex={-1}
+          aria-label={t("app.collapseSidebar")}
+        />
+      )}
       <div className="contents" data-focus-zone="sidebar">
         <UpdateNotice />
         <Sidebar
           conversations={conversations}
           activeId={activeId}
-          newChatActive={draftActive && draftKind === "chat"}
+          newChatActive={draftActive && !start}
           view={view}
           onSelect={selectConversation}
           onNewChat={openDraftConversation}
@@ -1287,47 +1339,48 @@ function App() {
           onTogglePin={(id, pinned) => void togglePin(id, pinned)}
           onOpenView={(v) => navigateTo({ view: v, activeId })}
           settingsMode={settingsMode}
-          onExitSettings={() => navigateTo({ view: "chat", activeId })}
-          width={sidebarWidth}
+          onExitSettings={leaveSettings}
+          width={sidebarWidthForLayout}
+          maxWidth={resizeLimit}
+          hidden={sidebarCollapsedForLayout}
+          overlay={drawer}
+          onSearch={() => {
+            setDrawerOpen(false);
+            setPaletteOpen(true);
+          }}
           onResize={(w) =>
-            setSidebarWidth(Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, w)))
+            setSidebarWidth(Math.min(resizeLimit, Math.max(SIDEBAR_MIN, w)))
           }
           onResizeStart={() => setResizingSidebar(true)}
           onResizeEnd={() => setResizingSidebar(false)}
         />
       </div>
 
-      <main className="codex-main relative flex min-h-0 flex-col overflow-hidden">
+      <main
+        ref={mainRef}
+        inert={floating || detailLayout.single || undefined}
+        className="codex-main relative flex min-h-0 flex-col overflow-hidden"
+      >
         <div
-          className="flex min-h-0 flex-1 flex-col data-[hidden=true]:hidden"
+          className="codex-chat-view flex min-h-0 flex-1 flex-col data-[hidden=true]:hidden"
+          data-conversation-id={activeId}
           data-hidden={!smallWindow && view !== "chat"}
         >
           <ChatView
             key={activeId}
+            drafts={drafts.current}
             conversationId={activeId}
             isDraft={chatIsDraft}
-            drillDraft={
-              chatIsDraft && draftKind === "drill" ? draftDrill : null
-            }
-            isLearningAgentDraft={chatIsDraft && draftKind === "learning_agent"}
+            drillDraft={draftDrill}
+            isLearningAgentDraft={start?.kind === "learning_agent"}
             learningAgentDraft={activeDraftLearningAgent}
             mode={currentChatKind}
             recent={
               chatIsDraft
-                ? conversations.reduce<ConversationMeta | undefined>(
-                    (latest, c) =>
-                      c.kind === "practice" &&
-                      c.targetLanguage === languageScope &&
-                      (!latest || c.updatedAt > latest.updatedAt)
-                        ? c
-                        : latest,
-                    undefined,
-                  )
+                ? latestConversation((c) => c.kind === "practice")
                 : undefined
             }
-            initialMasteryLesson={
-              chatIsDraft ? (draftMasteryLesson ?? undefined) : undefined
-            }
+            initialMasteryLesson={draftMasteryLesson}
             initialInput={
               pendingEditInput?.conversationId === activeId
                 ? pendingEditInput.text
@@ -1340,8 +1393,7 @@ function App() {
             onCreateMasteryLessonDraft={materializeMasteryLessonDraft}
             onCreateLearningAgentDraft={materializeLearningAgentDraft}
             onActivity={() => void refresh()}
-            replyIdeasOpen={replyIdeasVisible}
-            onReplyIdeasOpenChange={setReplyIdeasPanel}
+            reveal={reveal?.conversationId === activeId ? reveal : null}
             onStartScene={startScene}
             onNavigateConversation={openEditedConversation}
             onOpenCommandSettings={() =>
@@ -1360,33 +1412,35 @@ function App() {
         )}
       </main>
 
-      {replyIdeasVisible && replyIdeasAnchor?.conversationId === activeId && (
+      {detailOpen && (
         <aside
-          className="reply-ideas-panel"
+          ref={detailRef}
+          className="detail-panel"
+          inert={floating || undefined}
           tabIndex={-1}
-          aria-label={t("replyIdeas.title")}
+          aria-label={t("common.details")}
         >
-          {/* biome-ignore lint/a11y/useSemanticElements: this is an adjustable splitter, not a static thematic break; focus and value semantics are intentional */}
-          <div
-            className="reply-ideas-resizer"
-            onPointerDown={startReplyIdeasResize}
-            onKeyDown={resizeReplyIdeasWithKeyboard}
-            role="separator"
-            aria-label={t("sidebar.resizeTooltip")}
-            aria-orientation="vertical"
-            aria-valuemin={REPLY_IDEAS_MIN}
-            aria-valuemax={Math.round(replyIdeasMaxForLayout)}
-            aria-valuenow={Math.round(replyIdeasWidthForLayout)}
-            tabIndex={0}
-            title={t("sidebar.resizeTooltip")}
-          />
-          <ReplyIdeasPanel
-            conversationId={activeId}
-            anchorHint={replyIdeasAnchor.hint}
-            onClose={() => setReplyIdeasPanel(false)}
-          />
+          {!detailLayout.single && (
+            /* biome-ignore lint/a11y/useSemanticElements: this is an adjustable splitter, not a static thematic break; focus and value semantics are intentional */
+            <div
+              className="detail-resizer"
+              onPointerDown={startDetailResize}
+              onKeyDown={resizeDetailWithKeyboard}
+              role="separator"
+              aria-label={t("sidebar.resizeTooltip")}
+              aria-orientation="vertical"
+              aria-valuemin={DETAIL_MIN_WIDTH}
+              aria-valuemax={Math.round(detailMaxForLayout)}
+              aria-valuenow={Math.round(detailLayout.panelWidth)}
+              tabIndex={0}
+              title={t("sidebar.resizeTooltip")}
+            />
+          )}
+          <div ref={setDetailSlot} className="detail-slot" />
         </aside>
       )}
+      <LookupDetail openSource={openSource} />
+      <AnnotationIsland containerRef={shellRef} />
 
       <CommandPalette
         open={paletteOpen}
@@ -1398,6 +1452,11 @@ function App() {
         onStartLearningAgent={openLearningAgentDraft}
         onNewChat={openDraftConversation}
         onStartDrill={openDrillDraft}
+        onOpenScene={(scene) => {
+          setScenePreview(scene);
+          navigateTo({ view: "learning-gallery", activeId });
+        }}
+        onOpenView={(v) => navigateTo({ view: v, activeId })}
       />
 
       <KeyboardShortcutsDialog

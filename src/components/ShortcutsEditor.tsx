@@ -89,14 +89,9 @@ export function ShortcutsEditor() {
   return (
     <div className="space-y-4">
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <span className="text-ui-meta font-semibold uppercase tracking-wider text-ui-muted">
-            {t("settings.shortcuts.title")}
-          </span>
-          <p className="mt-1 mb-0 text-ui-caption leading-snug text-ui-muted">
-            {t("settings.shortcuts.description")}
-          </p>
-        </div>
+        <p className="m-0 min-w-0 text-ui-caption leading-snug text-ui-muted">
+          {t("settings.shortcuts.description")}
+        </p>
         <Button
           variant="ghost"
           size="sm"

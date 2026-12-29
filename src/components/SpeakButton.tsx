@@ -29,7 +29,7 @@ function PlayingBars() {
 const SPEAK_BASE: Record<"bar" | "round", string> = {
   bar: "size-[1.85rem] rounded-md text-foreground hover:bg-accent hover:text-foreground",
   round:
-    "size-[1.65rem] rounded-full bg-accent text-primary hover:bg-accent/70",
+    "size-[1.65rem] rounded-full bg-accent text-foreground hover:bg-accent/70",
 };
 const SPEAK_PLAYING: Record<"bar" | "round", string> = {
   bar: "text-success hover:text-success",
@@ -121,6 +121,7 @@ export function SpeakButton({
         onClick={() => void handleClick()}
         disabled={localLoading || !text.trim()}
         aria-label={label}
+        data-active={active || localLoading}
         aria-keyshortcuts={ariaKeyShortcuts}
         title={title}
       >
@@ -145,7 +146,7 @@ export function SpeakButton({
 export function SpeakableText({ text }: { text: string }) {
   return (
     <div className="flex items-start gap-1.5">
-      <span className="min-w-0 flex-1 whitespace-pre-wrap leading-snug">
+      <span className="min-w-0 flex-1 whitespace-pre-wrap text-ui-chat leading-snug">
         {text}
       </span>
       <SpeakButton text={text} variant="round" />

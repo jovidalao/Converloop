@@ -1,12 +1,19 @@
 import {
   ArrowUpIcon,
   ChevronDownIcon,
-  LightbulbIcon,
   RotateCcwIcon,
   SquareIcon,
   XIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { splitHintParts } from "../agents/input-hints";
 import type { TutorAnalysis } from "../agents/schema";
 import {
@@ -20,9 +27,12 @@ import {
   findModelOption,
   getContextLimitForSelection,
   getProvider,
+  isLocalServer,
   loadConfig,
   PROVIDER_PRESETS,
   type ProviderSelection,
+  type ProviderType,
+  providerConfigured,
   providerModelLabel,
   providerModels,
   useConfig,
@@ -61,6 +71,7 @@ import type {
 } from "../drills/types";
 import { useTranslation } from "../i18n";
 import {
+  type AppActionId,
   actionAriaKeyshortcuts,
   actionShortcutLabel,
   actionShortcutTitle,
@@ -69,12 +80,14 @@ import {
 } from "../lib/app-actions";
 import { onAppEvent } from "../lib/app-events";
 import { editMessagePosition } from "../lib/conversation-edit";
+import { closeDetail } from "../lib/detail-panel";
 import { type DisplayError, describeError } from "../lib/error-display";
 import { languageToBcp47 } from "../lib/language";
 import {
   buildMasteryLessonOpening,
   type MasteryLessonTarget,
 } from "../lib/mastery-lesson";
+import { revealTurn } from "../lib/reveal-turn";
 import { estimatePromptTokens } from "../lib/tokens";
 import {
   generateAndSetConversationTitle,
@@ -105,7 +118,6 @@ import {
 import { stopSpeech } from "../tts/playback";
 import { speakText } from "../tts/speak";
 import { createReplySpeaker, speakAndPlayText } from "../tts/stream";
-import { AnnotationIsland } from "./AnnotationIsland";
 import { EditMessageDialog } from "./chat/edit-message-dialog";
 import {
   CURRENT_MODEL_VALUE,
@@ -117,7 +129,9 @@ import {
 } from "./chat/model-brand";
 import {
   DerivedContextBanner,
+  type LatestReplyActions,
   PartnerReply,
+  type RegisterLatestReply,
   TurnCard,
   UserTurn,
 } from "./chat/turns";
@@ -128,10 +142,11 @@ import { DrillSessionReport } from "./DrillSessionReport";
 import { DrillStartScreen } from "./DrillStartScreen";
 import { LessonSessionReview } from "./LessonSessionReview";
 import { LessonStartScreen } from "./LessonStartScreen";
+import { lessonDisplay } from "./lesson-display";
 import { Markdown } from "./Markdown";
 import { MicButton } from "./MicButton";
 import { NewChatStartScreen } from "./NewChatStartScreen";
-import type { ProviderKind } from "./ProviderStatus";
+import { type ProviderKind, ProviderStatus } from "./ProviderStatus";
 import { ReviewDrillStartScreen } from "./ReviewDrillStartScreen";
 import { SlashBodyHint, SlashMenu } from "./SlashMenu";
 import { ThinkingIndicator } from "./TurnActivity";
@@ -148,7 +163,17 @@ import {
 } from "./ui/select";
 import { Spinner } from "./ui/spinner";
 
+// Kept only for the lifetime of the current window. Restoring the assistance
+// and input source prevents a suggested sentence being counted as independent.
+export interface ComposerDraft {
+  text: string;
+  start: number;
+  end: number;
+  assistance: EvidenceAssistance;
+  modality: Extract<EvidenceModality, "writing" | "speaking">;
+}
 interface ChatViewProps {
+  drafts: Map<string, ComposerDraft>;
   recent?: { id: string; title: string };
   conversationId: string;
   isDraft?: boolean;
@@ -160,7 +185,7 @@ interface ChatViewProps {
   /** Metadata for the selected lesson draft, shown before the row exists in SQLite. */
   learningAgentDraft?: Pick<
     LearningAgentMeta,
-    "id" | "name" | "description"
+    "id" | "name" | "description" | "builtIn"
   > | null;
   mode?: "practice" | "learning_agent";
   /** One-shot focused lesson launched from learning data. It auto-starts after the draft is ready. */
@@ -187,10 +212,8 @@ interface ChatViewProps {
   ) => Promise<void>;
   /** Materialize a lesson draft into a real learning-agent conversation before the AI kickoff. */
   onCreateLearningAgentDraft?: (id: string, agentId: string) => Promise<void>;
-  /** Whether the contextual reply-ideas side panel is currently visible. */
-  replyIdeasOpen?: boolean;
-  /** Opens/closes reply details anchored to the exact compact hint in the composer. */
-  onReplyIdeasOpenChange?: (open: boolean, anchorHint?: string) => void;
+  /** A turn to bring into view, e.g. when coming from the sentence book. */
+  reveal?: { turnId: string } | null;
   /** Called when a conversation action creates a branch; App switches to the new conversation. */
   onStartScene: (scene: Scene) => void;
   onNavigateConversation?: (id: string, initialInput?: string) => void;
@@ -203,9 +226,14 @@ interface ChatViewProps {
 }
 
 const SETTINGS_DEFAULT_MODEL_VALUE = "__settings_default_model__";
+const MANAGE_MODELS_VALUE = "__manage_models__";
 
 const INPUT_TEXTAREA_MIN_HEIGHT = 56;
 const INPUT_TEXTAREA_MAX_HEIGHT = 104;
+
+// Learners past the beginner levels see the hint only after this long without typing.
+const HINT_IDLE_MS = 5000;
+const BEGINNER_LEVEL = /^(?:A[12]|HSK [12]|JLPT N[45]|TOPIK [12])\b/;
 
 const ASSISTANCE_STRENGTH: Record<EvidenceAssistance, number> = {
   none: 0,
@@ -239,6 +267,7 @@ function idiomaticAutoSpeakText(analysis: TutorAnalysis | null): string | null {
 }
 
 export function ChatView({
+  drafts,
   conversationId,
   isDraft = false,
   drillDraft = null,
@@ -254,8 +283,7 @@ export function ChatView({
   onCreateTopicDraft,
   onCreateMasteryLessonDraft,
   onCreateLearningAgentDraft,
-  replyIdeasOpen = false,
-  onReplyIdeasOpenChange,
+  reveal = null,
   recent,
   onStartScene,
   onNavigateConversation,
@@ -266,7 +294,10 @@ export function ChatView({
   const { t, locale } = useTranslation();
   useKeybindings();
   const [turns, setTurns] = useState<ChatTurn[]>([]);
-  const [input, setInput] = useState(initialInput ?? "");
+  const [restored] = useState(() =>
+    initialInput === undefined ? drafts.get(conversationId) : undefined,
+  );
+  const [input, setInput] = useState(initialInput ?? restored?.text ?? "");
   const [streaming, setStreamingState] = useState("");
   // Estimated prompt size (tokens) of the last turn actually sent to the model — the real context the model
   // received (system prompt + scaffolds + summary + history + input), reported by the reply agent via onContext.
@@ -338,7 +369,6 @@ export function ChatView({
     useState<DisplayError | null>(null);
   const [newChatReloadTick, setNewChatReloadTick] = useState(0);
   const newChatAvoidRef = useRef<string[]>([]);
-  const [regeneratingId, setRegeneratingId] = useState<string | null>(null);
   const [error, setError] = useState<DisplayError | null>(null);
   // Retry entry for the last failed operation (send / regenerate / lesson start all share the bottom error bar).
   const [retry, setRetry] = useState<{ run: () => void } | null>(null);
@@ -358,9 +388,30 @@ export function ChatView({
   // Streaming voice input: remember the composer draft before speech starts.
   // Partials append after it; onTranscript("") restores it on cancel/error.
   const sttBaseRef = useRef<string | null>(null);
-  const draftAssistanceRef = useRef<EvidenceAssistance>("none");
-  const inputModalityRef =
-    useRef<Extract<EvidenceModality, "writing" | "speaking">>("writing");
+  const draftAssistanceRef = useRef<EvidenceAssistance>(
+    restored?.assistance ?? "none",
+  );
+  const inputModalityRef = useRef<
+    Extract<EvidenceModality, "writing" | "speaking">
+  >(restored?.modality ?? "writing");
+  useLayoutEffect(() => {
+    const editor = inputRef.current;
+    if (!editor) return;
+    if (restored) editor.setSelectionRange(restored.start, restored.end);
+    drafts.delete(conversationId);
+    return () => {
+      // A partial recognition result is not a confirmed edit.
+      const text = sttBaseRef.current ?? editor.value;
+      if (text)
+        drafts.set(conversationId, {
+          text,
+          start: editor.selectionStart,
+          end: editor.selectionEnd,
+          assistance: draftAssistanceRef.current,
+          modality: inputModalityRef.current,
+        });
+    };
+  }, [conversationId, drafts, restored]);
   const lastPartnerReplyAtRef = useRef<number | null>(null);
   const stickToBottomRef = useRef(true);
   const turnGenRef = useRef(0);
@@ -372,34 +423,18 @@ export function ChatView({
   const sendStartedRef = useRef(false);
   const drillDraftStartedRef = useRef(false);
   const topicDraftStartedRef = useRef(false);
-  const latestBilingualToggleRef = useRef<{
+  const latestReplyRef = useRef<{
     turnId: string;
-    toggle: () => void;
-  } | null>(null);
-  const latestSpeakTriggerRef = useRef<{
-    turnId: string;
-    trigger: () => void;
-  } | null>(null);
-  const latestExplanationToggleRef = useRef<{
-    turnId: string;
-    toggle: () => void;
-  } | null>(null);
-  const latestReadingGuideToggleRef = useRef<{
-    turnId: string;
-    toggle: () => void;
+    actions: RefObject<LatestReplyActions>;
   } | null>(null);
   const chatShortcutActionsRef = useRef<{
     latestTurnId?: string;
     latestReplyText: string;
-    canToggleReplyIdeas: boolean;
-    toggleReplyIdeas: () => void;
     canRegenerateLatest: boolean;
     regenerateLatest: () => void;
     jumpToLatest: () => void;
   }>({
     latestReplyText: "",
-    canToggleReplyIdeas: false,
-    toggleReplyIdeas: () => {},
     canRegenerateLatest: false,
     regenerateLatest: () => {},
     jumpToLatest: () => {},
@@ -409,9 +444,10 @@ export function ChatView({
   const sayDrillReplayCountRef = useRef(0);
   const liveTurnIdsRef = useRef<Set<string>>(new Set()); // turns sent in this session; auto-bilingual only applies to these
   const config = useConfig();
+  const [modelProviders, setModelProviders] = useState<ProviderType[]>([]);
   const [conversationModelOverride, setConversationModelOverrideState] =
     useState<ProviderSelection | null>(null);
-  const { nativeLanguage, autoBilingual } = config;
+  const { autoBilingual } = config;
   const confirm = useConfirm();
   const learningMode = mode === "learning_agent";
   const [masteryLessonActive, setMasteryLessonActive] = useState(
@@ -470,57 +506,11 @@ export function ChatView({
     [t],
   );
 
-  const registerLatestBilingualToggle = useCallback(
-    (turnId: string, toggle: (() => void) | null) => {
-      if (toggle) {
-        latestBilingualToggleRef.current = { turnId, toggle };
-        return;
-      }
-      if (latestBilingualToggleRef.current?.turnId === turnId) {
-        latestBilingualToggleRef.current = null;
-      }
-    },
-    [],
-  );
-
-  const registerLatestSpeakTrigger = useCallback(
-    (turnId: string, trigger: (() => void) | null) => {
-      if (trigger) {
-        latestSpeakTriggerRef.current = { turnId, trigger };
-        return;
-      }
-      if (latestSpeakTriggerRef.current?.turnId === turnId) {
-        latestSpeakTriggerRef.current = null;
-      }
-    },
-    [],
-  );
-
-  const registerLatestExplanationToggle = useCallback(
-    (turnId: string, toggle: (() => void) | null) => {
-      if (toggle) {
-        latestExplanationToggleRef.current = { turnId, toggle };
-        return;
-      }
-      if (latestExplanationToggleRef.current?.turnId === turnId) {
-        latestExplanationToggleRef.current = null;
-      }
-    },
-    [],
-  );
-
-  const registerLatestReadingGuideToggle = useCallback(
-    (turnId: string, toggle: (() => void) | null) => {
-      if (toggle) {
-        latestReadingGuideToggleRef.current = { turnId, toggle };
-        return;
-      }
-      if (latestReadingGuideToggleRef.current?.turnId === turnId) {
-        latestReadingGuideToggleRef.current = null;
-      }
-    },
-    [],
-  );
+  const registerLatest = useCallback<RegisterLatestReply>((turnId, actions) => {
+    if (actions) latestReplyRef.current = { turnId, actions };
+    else if (latestReplyRef.current?.turnId === turnId)
+      latestReplyRef.current = null;
+  }, []);
 
   const setStreaming = useCallback((next: string) => {
     streamingBufferRef.current = next;
@@ -606,14 +596,24 @@ export function ChatView({
     !isReviewDrill &&
     (!drillDef || drillDef.hints === "on");
   // Compact hints are rendered as an animated overlay (not the native
-  // placeholder, which cannot transition). Details open from the attached button.
-  const hintsActive =
+  // placeholder, which cannot transition). The full reply ideas open from the
+  // latest reply. Beginners get the hint at once; everyone else gets a moment to
+  // find their own words first.
+  const hintAvailable =
     !compact &&
     !replyGuidanceBlocked &&
     replyGuidanceAllowed &&
-    !!inputHints &&
-    inputHints.length > 0 &&
+    !!inputHints?.[0]?.trim() &&
     input.length === 0;
+  const hintDelay = BEGINNER_LEVEL.test(config.level) ? 0 : HINT_IDLE_MS;
+  const [hintDue, setHintDue] = useState(false);
+  useEffect(() => {
+    setHintDue(false);
+    if (!hintAvailable) return;
+    const timer = window.setTimeout(() => setHintDue(true), hintDelay);
+    return () => window.clearTimeout(timer);
+  }, [hintAvailable, hintDelay]);
+  const hintsActive = hintAvailable && hintDue;
   const inputHintTurn = useMemo(
     () => [...turns].reverse().find((turn) => !turn.excludeFromContext) ?? null,
     [turns],
@@ -626,30 +626,12 @@ export function ChatView({
     nativeLanguage: config.nativeLanguage,
     level: config.level,
   });
-  const replyIdeasSourceKey = `${inputHintWatermark ?? ""}\u0000${inputHints?.[0]?.trim() ?? ""}`;
   const visibleHint = useMemo(
     () => splitHintParts(inputHints?.[0] ?? ""),
     [inputHints],
   );
   const targetLanguageTag = languageToBcp47(config.targetLanguage) || undefined;
   const nativeLanguageTag = languageToBcp47(config.nativeLanguage) || undefined;
-  const replyIdeasSourceRef = useRef<string | null>(null);
-
-  // A detail panel must never survive into a newer turn while still describing
-  // the previous hint. Typing in the current composer does not change the
-  // watermark, so learners can keep the panel open while drafting.
-  useEffect(() => {
-    const previous = replyIdeasSourceRef.current;
-    replyIdeasSourceRef.current = replyIdeasSourceKey;
-    if (
-      previous !== null &&
-      previous !== replyIdeasSourceKey &&
-      replyIdeasOpen
-    ) {
-      onReplyIdeasOpenChange?.(false);
-    }
-  }, [onReplyIdeasOpenChange, replyIdeasOpen, replyIdeasSourceKey]);
-
   // Status bar below the input: current model + context usage (rough estimate, see lib/tokens).
   const contextLimit = getContextLimitForSelection(
     config,
@@ -854,20 +836,17 @@ export function ChatView({
         return;
       }
       if (learningMode && loaded.length === 0 && !kickoffStartedRef.current) {
-        if (lessonDraftActive) {
-          // The gallery / command palette already showed the intro, so a lesson draft starts immediately —
-          // no intermediate start screen. startLesson materializes the draft, then runs the kickoff.
-          void startLesson();
-          return;
-        }
-        // Don't fire the first turn yet: resolve the lesson and show the start screen (intro + Start button).
-        const agent = conv?.learningAgentId
-          ? await getLearningAgent(conv.learningAgentId)
-          : null;
+        // Opening a lesson never calls the AI: show what it does and wait for Start.
+        const agent = lessonDraftActive
+          ? learningAgentDraft
+          : conv?.learningAgentId
+            ? await getLearningAgent(conv.learningAgentId)
+            : null;
         if (cancelled) return;
+        const display = agent ? lessonDisplay(agent, t) : null;
         setLessonInfo({
-          name: agent?.name ?? t("app.customLearningFallback"),
-          description: agent?.description ?? "",
+          name: display?.name ?? t("app.customLearningFallback"),
+          description: display?.intro ?? display?.description ?? "",
         });
         return;
       }
@@ -978,18 +957,39 @@ export function ChatView({
   useEffect(
     () =>
       onAppEvent("reply-ideas-shown", (payload) => {
-        if (
-          payload.conversationId !== conversationId ||
-          payload.anchorHint !== inputHints?.[0]
-        ) {
-          return;
-        }
+        if (payload.conversationId !== conversationId) return;
         draftAssistanceRef.current = strongerDraftAssistance(
           draftAssistanceRef.current,
           "model",
         );
       }),
-    [conversationId, inputHints],
+    [conversationId],
+  );
+
+  // A suggested line goes into the draft through the editor itself, so ⌘Z takes
+  // it back and whatever the learner already wrote stays.
+  useEffect(
+    () =>
+      onAppEvent("draft-insert", ({ text }) => {
+        if (inputRef.current?.closest("[inert]")) closeDetail();
+        requestAnimationFrame(() => {
+          const editor = inputRef.current;
+          if (!editor || editor.disabled) return;
+          editor.focus();
+          const start = editor.value.trimEnd().length;
+          // Setting the caret also keeps this apart from the learner's typing, so
+          // one undo takes back the suggestion only.
+          editor.setSelectionRange(start, editor.value.length);
+          const lead = start > 0 ? " " : "";
+          document.execCommand("insertText", false, lead + text);
+          // Land on the first blank: that is the part left for the learner.
+          const blank = /_{2,}/.exec(text);
+          if (!blank) return;
+          const from = start + lead.length + blank.index;
+          editor.setSelectionRange(from, from + blank[0].length);
+        });
+      }),
+    [],
   );
 
   // Drill start page (setup: topic): when the draft opens, reuse the cached recommendations verbatim —
@@ -1108,6 +1108,17 @@ export function ChatView({
     };
   }, [newChatDraftActive, newChatReloadTick, t]);
 
+  // Runs before the pin-to-bottom effect below, which then leaves the reader
+  // at the message they came for.
+  const revealedRef = useRef<object | null>(null);
+  useEffect(() => {
+    if (!reveal || revealedRef.current === reveal) return;
+    if (!turns.some((turn) => turn.id === reveal.turnId)) return;
+    revealedRef.current = reveal;
+    stickToBottomRef.current = false;
+    revealTurn(reveal.turnId);
+  }, [reveal, turns]);
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: turns/streaming/layoutTick are intentional scroll triggers; the effect reads refs only
   useEffect(() => {
     // New content arrived while the user is reading further up — surface the
@@ -1142,13 +1153,6 @@ export function ChatView({
         setInputHints(hints);
       }
     });
-  }
-
-  function toggleReplyIdeas() {
-    if (replyGuidanceBlockedRef.current) return;
-    const anchorHint = inputHints?.[0]?.trim();
-    if (!anchorHint) return;
-    onReplyIdeasOpenChange?.(!replyIdeasOpen, anchorHint);
   }
 
   const retryCorrection = useCallback(
@@ -1677,7 +1681,6 @@ export function ChatView({
     topicDraftStartedRef.current = true;
     try {
       if (!(await ensureLlmReady())) return;
-      setInput("");
       await onCreateTopicDraft?.(conversationId, s);
       await startTopic(s, undefined, undefined, true);
     } catch (error) {
@@ -1693,7 +1696,6 @@ export function ChatView({
     topicDraftStartedRef.current = true;
     try {
       if (!(await ensureLlmReady())) return;
-      setInput("");
       await onCreateMasteryLessonDraft?.(conversationId, target);
       setMasteryLessonActive(true);
       await startTopic(target.label, undefined, target, true);
@@ -1776,7 +1778,6 @@ export function ChatView({
       replyGuidanceBlockedRef.current = true;
       setReplyGuidanceBlocked(true);
       setInputHints(null);
-      onReplyIdeasOpenChange?.(false);
     }
     setTurns((prev) => [
       ...(opts?.replacingId
@@ -2107,7 +2108,6 @@ export function ChatView({
     replyGuidanceBlockedRef.current = true;
     setReplyGuidanceBlocked(true);
     setInputHints(null);
-    onReplyIdeasOpenChange?.(false);
     const turnGen = ++turnGenRef.current;
     const originalTurn = turns.find((turn) => turn.id === turnId);
     const original = originalTurn?.partnerText ?? "";
@@ -2115,7 +2115,6 @@ export function ChatView({
     setError(null);
     setRetry(null);
     setReplyBusy(true);
-    setRegeneratingId(turnId);
     let acc = "";
     try {
       await regenerateReply(conversationId, turnId, {
@@ -2150,7 +2149,6 @@ export function ChatView({
     } finally {
       if (turnGenRef.current === turnGen) {
         setReplyBusy(false);
-        setRegeneratingId(null);
         replyGuidanceBlockedRef.current = false;
         setReplyGuidanceBlocked(false);
       }
@@ -2342,12 +2340,6 @@ export function ChatView({
   chatShortcutActionsRef.current = {
     latestTurnId: lastReplyTurnId,
     latestReplyText: lastReplyTurn?.partnerText ?? "",
-    canToggleReplyIdeas:
-      !compact &&
-      !replyGuidanceBlocked &&
-      replyGuidanceAllowed &&
-      !!inputHints?.[0]?.trim(),
-    toggleReplyIdeas,
     canRegenerateLatest: canRegenerateLatestReply,
     regenerateLatest: () => {
       if (lastReplyTurn) void regenerate(lastReplyTurn.id);
@@ -2358,94 +2350,39 @@ export function ChatView({
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if (e.defaultPrevented) return;
-      const wantsReplyIdeas = matchesActionShortcut(e, "toggle-reply-ideas");
-      const wantsCopy = matchesActionShortcut(e, "copy-latest-reply");
-      const wantsExplanation = matchesActionShortcut(
-        e,
-        "toggle-latest-explanation",
-      );
-      const wantsReadingGuide = matchesActionShortcut(
-        e,
-        "toggle-latest-reading-guide",
-      );
-      const wantsBilingual = matchesActionShortcut(
-        e,
-        "toggle-latest-bilingual",
-      );
-      const wantsSpeak = matchesActionShortcut(e, "speak-latest-reply");
-      const wantsRegenerate = matchesActionShortcut(
-        e,
-        "regenerate-latest-reply",
-      );
-      const wantsJumpToLatest = matchesActionShortcut(e, "jump-to-latest");
       if (
-        !wantsReplyIdeas &&
-        !wantsCopy &&
-        !wantsExplanation &&
-        !wantsReadingGuide &&
-        !wantsBilingual &&
-        !wantsSpeak &&
-        !wantsRegenerate &&
-        !wantsJumpToLatest
+        e.isComposing ||
+        (e.target instanceof HTMLElement &&
+          e.target.closest("[data-modal-overlay]"))
       )
         return;
-      if (e.isComposing) return;
-      const inModal =
-        e.target instanceof HTMLElement &&
-        !!e.target.closest("[data-modal-overlay]");
-      if (inModal) return;
+      const wants = (action: AppActionId) => matchesActionShortcut(e, action);
       const shortcutActions = chatShortcutActionsRef.current;
-      if (wantsReplyIdeas) {
-        e.preventDefault();
-        if (shortcutActions.canToggleReplyIdeas) {
-          shortcutActions.toggleReplyIdeas();
-        }
-        return;
-      }
-      if (wantsJumpToLatest) {
-        e.preventDefault();
-        shortcutActions.jumpToLatest();
-        return;
-      }
-      if (wantsCopy) {
-        e.preventDefault();
-        if (shortcutActions.latestReplyText.trim()) {
-          void navigator.clipboard.writeText(shortcutActions.latestReplyText);
-        }
-        return;
-      }
-      if (wantsExplanation) {
-        e.preventDefault();
-        const latest = latestExplanationToggleRef.current;
-        if (!latest || latest.turnId !== shortcutActions.latestTurnId) return;
-        latest.toggle();
-        return;
-      }
-      if (wantsReadingGuide) {
-        e.preventDefault();
-        const latest = latestReadingGuideToggleRef.current;
-        if (!latest || latest.turnId !== shortcutActions.latestTurnId) return;
-        latest.toggle();
-        return;
-      }
-      if (wantsBilingual) {
-        e.preventDefault();
-        const latest = latestBilingualToggleRef.current;
-        if (!latest || latest.turnId !== shortcutActions.latestTurnId) return;
-        latest.toggle();
-        return;
-      }
-      if (wantsRegenerate) {
-        e.preventDefault();
-        if (shortcutActions.canRegenerateLatest) {
-          shortcutActions.regenerateLatest();
-        }
-        return;
-      }
+      const reply =
+        latestReplyRef.current?.turnId === shortcutActions.latestTurnId
+          ? latestReplyRef.current?.actions.current
+          : undefined;
+      let run: (() => void) | undefined;
+      if (wants("toggle-reply-ideas")) run = reply?.ideas;
+      else if (wants("toggle-latest-explanation")) run = reply?.explain;
+      else if (wants("toggle-latest-reading-guide")) run = reply?.readingGuide;
+      else if (wants("toggle-latest-bilingual")) run = reply?.bilingual;
+      else if (wants("speak-latest-reply")) run = reply?.speak;
+      else if (wants("jump-to-latest")) run = shortcutActions.jumpToLatest;
+      else if (wants("regenerate-latest-reply"))
+        run = shortcutActions.canRegenerateLatest
+          ? shortcutActions.regenerateLatest
+          : undefined;
+      else if (wants("copy-latest-reply"))
+        run = shortcutActions.latestReplyText.trim()
+          ? () =>
+              void navigator.clipboard.writeText(
+                shortcutActions.latestReplyText,
+              )
+          : undefined;
+      else return;
       e.preventDefault();
-      const latest = latestSpeakTriggerRef.current;
-      if (!latest || latest.turnId !== shortcutActions.latestTurnId) return;
-      latest.trigger();
+      run?.();
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -2516,7 +2453,7 @@ export function ChatView({
     conversationModelOverride ?? defaultModelSelection;
   const active = {
     ...config.providers[activeModelSelection.providerType],
-    model: activeModelSelection.model,
+    ...activeModelSelection,
   };
   const currentPreset = PROVIDER_PRESETS[activeModelSelection.providerType];
   const currentModelOption = findModelOption(
@@ -2550,7 +2487,29 @@ export function ChatView({
   });
   const showContextWarning = !compact && usedPercent >= 70;
 
+  // Only services the learner has set up, so a choice here can actually answer.
+  // Local servers need no key: one counts once its models were listed or tested.
+  async function refreshModelProviders() {
+    const configured = await Promise.all(
+      MODEL_PROVIDERS.map((type) => {
+        const { catalog, customModels } = config.providers[type];
+        return (
+          type === active.providerType ||
+          type === config.providerType ||
+          (isLocalServer(type)
+            ? !!(catalog?.length || customModels?.length)
+            : providerConfigured(type).catch(() => false))
+        );
+      }),
+    );
+    setModelProviders(MODEL_PROVIDERS.filter((_, i) => configured[i]));
+  }
+
   async function selectModelProvider(value: string) {
+    if (value === MANAGE_MODELS_VALUE) {
+      onOpenProviderSettings?.("llm");
+      return;
+    }
     if (isDraft) return;
     try {
       if (value === SETTINGS_DEFAULT_MODEL_VALUE) {
@@ -2574,9 +2533,22 @@ export function ChatView({
     }
   }
 
+  const startPage = newChatDraftActive && turns.length === 0 && !streaming;
   return (
-    <div className="flex min-h-0 w-full flex-1 flex-col">
-      <div className="relative flex min-h-0 flex-1 flex-col">
+    <div
+      className="chat-workspace flex min-h-0 w-full flex-1 flex-col"
+      data-start={startPage}
+    >
+      {startPage && (
+        <h1 className="start-prompt">
+          <img src="/icon.png" className="size-10 shrink-0" alt="" />
+          {t("newChat.prompt")}
+        </h1>
+      )}
+      <div
+        className="chat-transcript relative flex min-h-0 flex-1 flex-col"
+        hidden={startPage}
+      >
         <div
           className="chat-scroll-mask flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-4 pt-3 pb-3"
           ref={messagesRef}
@@ -2644,26 +2616,7 @@ export function ChatView({
                   {t("chat.preparingLesson")}
                 </div>
               )
-            ) : newChatDraftActive ? (
-              <NewChatStartScreen
-                recent={recent}
-                onResume={onNavigateConversation}
-                onScene={onStartScene}
-                topics={newChatTopics}
-                refreshing={newChatTopicsRefreshing}
-                error={newChatTopicsError}
-                busy={replyBusy}
-                onPick={(topic) => void startTopicDraft(topic)}
-                onStartMasteryLesson={(target) =>
-                  void startMasteryLessonDraft(target)
-                }
-                onRefresh={() => {
-                  newChatAvoidRef.current = newChatTopics ?? [];
-                  setNewChatReloadTick((n) => n + 1);
-                }}
-                onOpenProviderSettings={onOpenProviderSettings}
-              />
-            ) : (
+            ) : newChatDraftActive ? null : (
               <div className="m-auto text-center text-ui-body leading-relaxed text-ui-muted">
                 {t("chat.startConversation")}
               </div>
@@ -2678,7 +2631,6 @@ export function ChatView({
                 <UserTurn
                   turn={turn}
                   conversationId={conversationId}
-                  nativeLanguage={nativeLanguage}
                   learningMode={learningMode}
                   variant={practiceVariant}
                   allowedActions={drillDef?.turnActions}
@@ -2740,26 +2692,13 @@ export function ChatView({
                         ? () => void regenerate(turn.id)
                         : undefined
                     }
-                    regenerating={regeneratingId === turn.id}
-                    registerLatestBilingualToggle={
-                      turn.id === lastReplyTurnId
-                        ? registerLatestBilingualToggle
-                        : undefined
+                    canShowIdeas={
+                      replyGuidanceAllowed &&
+                      !replyGuidanceBlocked &&
+                      turn.id === inputHintWatermark
                     }
-                    registerLatestSpeakTrigger={
-                      turn.id === lastReplyTurnId
-                        ? registerLatestSpeakTrigger
-                        : undefined
-                    }
-                    registerLatestExplanationToggle={
-                      turn.id === lastReplyTurnId
-                        ? registerLatestExplanationToggle
-                        : undefined
-                    }
-                    registerLatestReadingGuideToggle={
-                      turn.id === lastReplyTurnId
-                        ? registerLatestReadingGuideToggle
-                        : undefined
+                    registerLatest={
+                      turn.id === lastReplyTurnId ? registerLatest : undefined
                     }
                   />
                 ))}
@@ -2785,7 +2724,6 @@ export function ChatView({
             </div>
           )}
         </div>
-        <AnnotationIsland containerRef={messagesRef} />
         {showJumpButton && (
           <button
             type="button"
@@ -2842,7 +2780,7 @@ export function ChatView({
           </button>
         </div>
       )}
-      <div className="shrink-0 px-3 pb-3 pt-1.5">
+      <div className="chat-compose-wrap shrink-0 px-3 pb-3 pt-1.5">
         <div className="relative">
           {slashOpen && (
             <SlashMenu
@@ -2859,7 +2797,7 @@ export function ChatView({
               hasBody={slashBodyHint.hasBody}
             />
           )}
-          <div className="overflow-hidden rounded-[var(--radius-panel)] border bg-card shadow-minimal transition-colors">
+          <div className="chat-compose overflow-hidden rounded-[var(--radius-panel)] border bg-card shadow-minimal transition-colors">
             <form
               className="flex flex-col"
               onSubmit={(e) => {
@@ -2898,20 +2836,6 @@ export function ChatView({
                     ) {
                       e.preventDefault();
                       enterNextDictation();
-                      return;
-                    }
-                    // Modifier chords still work while the composer is focused.
-                    // The reply-ideas shortcut opens/closes the same detail panel
-                    // as the button attached to the current compact hint.
-                    if (
-                      matchesActionShortcut(
-                        e.nativeEvent,
-                        "toggle-reply-ideas",
-                      ) &&
-                      !e.nativeEvent.isComposing
-                    ) {
-                      e.preventDefault();
-                      if (inputHints?.[0]?.trim()) toggleReplyIdeas();
                       return;
                     }
                     // Intercept navigation keys when the menu is open (not during IME composition); don't let them bubble to send.
@@ -2989,9 +2913,7 @@ export function ChatView({
                               ? t("chat.composingReply")
                               : redoActive
                                 ? t("chat.redoPlaceholder")
-                                : !compact &&
-                                    inputHints &&
-                                    inputHints.length > 0
+                                : hintsActive
                                   ? "" // hint shown via the animated overlay below
                                   : t("chat.inputPlaceholderPractice")
                   }
@@ -3009,7 +2931,7 @@ export function ChatView({
                     <span
                       id="composer-reply-hint"
                       key={inputHints?.[0]}
-                      className="animate-hint-in line-clamp-3 pr-28 text-muted-foreground"
+                      className="animate-hint-in line-clamp-3 text-muted-foreground"
                     >
                       {visibleHint.cue && (
                         <>
@@ -3023,25 +2945,6 @@ export function ChatView({
                         {visibleHint.opener}
                       </span>
                     </span>
-                    <button
-                      type="button"
-                      onClick={toggleReplyIdeas}
-                      title={actionShortcutTitle(
-                        t("replyIdeas.open"),
-                        "toggle-reply-ideas",
-                      )}
-                      aria-label={t("replyIdeas.open")}
-                      aria-expanded={replyIdeasOpen}
-                      aria-controls="reply-ideas-panel-content"
-                      aria-keyshortcuts={actionAriaKeyshortcuts(
-                        "toggle-reply-ideas",
-                      )}
-                      data-active={replyIdeasOpen}
-                      className="pointer-events-auto absolute top-2 right-2 inline-flex items-center gap-1 rounded-lg border border-border/60 bg-background/85 px-2 py-1 text-ui-caption font-medium text-foreground shadow-xs backdrop-blur-sm transition-[background-color,border-color,transform] hover:bg-accent active:scale-[0.97] data-[active=true]:border-primary/30 data-[active=true]:bg-primary/10 data-[active=true]:text-primary"
-                    >
-                      <LightbulbIcon size={12} />
-                      <span>{t("replyIdeas.open")}</span>
-                    </button>
                   </div>
                 )}
               </div>
@@ -3050,7 +2953,14 @@ export function ChatView({
                   className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5"
                   title={compact ? undefined : contextTitle}
                 >
+                  {startPage && (
+                    <ProviderStatus
+                      onOpen={onOpenProviderSettings}
+                      kinds={["llm"]}
+                    />
+                  )}
                   {!compact &&
+                    !startPage &&
                     optionBadges.map((b) => (
                       <span
                         key={b.label}
@@ -3076,106 +2986,116 @@ export function ChatView({
                     </span>
                   )}
                 </div>
-                <Select
-                  value={selectedModelValue}
-                  onValueChange={selectModelProvider}
-                  disabled={replyBusy || isDraft}
-                >
-                  <SelectTrigger
-                    className="h-8 w-auto min-w-[5.5rem] max-w-[min(42vw,12rem)] gap-1.5 rounded-full border-0 bg-transparent px-2 py-0 font-normal leading-none text-ui-muted shadow-none hover:bg-accent focus-visible:ring-0 sm:max-w-[14rem] [&>svg]:size-2.5"
-                    aria-label={t("chat.selectModel")}
-                    title={
-                      conversationModelOverride
-                        ? `${t("chat.sessionModel")} · ${currentProviderModelLabel}`
-                        : `${t("chat.settingsDefaultModel")} · ${currentProviderModelLabel}`
-                    }
+                {!startPage && (
+                  <Select
+                    value={selectedModelValue}
+                    onValueChange={selectModelProvider}
+                    onOpenChange={(open) => {
+                      if (open) void refreshModelProviders();
+                    }}
+                    disabled={replyBusy || isDraft}
                   >
-                    <ModelLogo model={active.model} compact />
-                    <span className="min-w-0 truncate text-ui-meta">
-                      {currentModelButtonLabel}
-                    </span>
-                  </SelectTrigger>
-                  <SelectContent
-                    side="top"
-                    align="end"
-                    sideOffset={6}
-                    className="w-80 max-w-[min(92vw,24rem)]"
-                  >
-                    <SelectItem value={SETTINGS_DEFAULT_MODEL_VALUE}>
-                      <span className="flex min-w-0 items-center gap-2.5">
-                        <ModelLogo model={defaultModelSelection.model} />
-                        <span className="flex min-w-0 flex-col">
-                          <span className="truncate">
-                            {t("chat.settingsDefaultModel")}
-                          </span>
-                          <span className="truncate text-ui-caption text-ui-muted">
-                            {providerModelLabel(
-                              defaultModelSelection.providerType,
-                              defaultModelSelection.model,
-                            )}
-                          </span>
-                        </span>
+                    <SelectTrigger
+                      className="h-8 w-auto min-w-[5.5rem] max-w-[min(42vw,12rem)] gap-1.5 rounded-full border-0 bg-transparent px-2 py-0 font-normal leading-none text-ui-muted shadow-none hover:bg-accent focus-visible:ring-0 sm:max-w-[14rem] [&>svg]:size-2.5"
+                      aria-label={t("chat.selectModel")}
+                      title={
+                        conversationModelOverride
+                          ? `${t("chat.sessionModel")} · ${currentProviderModelLabel}`
+                          : `${t("chat.settingsDefaultModel")} · ${currentProviderModelLabel}`
+                      }
+                    >
+                      <ModelLogo model={active.model} compact />
+                      <span className="min-w-0 truncate text-ui-meta">
+                        {currentModelButtonLabel}
                       </span>
-                    </SelectItem>
-                    {selectedModelValue === CURRENT_MODEL_VALUE && (
-                      <SelectItem value={CURRENT_MODEL_VALUE}>
+                    </SelectTrigger>
+                    <SelectContent
+                      side="top"
+                      align="end"
+                      sideOffset={6}
+                      className="w-80 max-w-[min(92vw,24rem)]"
+                    >
+                      <SelectItem value={SETTINGS_DEFAULT_MODEL_VALUE}>
                         <span className="flex min-w-0 items-center gap-2.5">
-                          <ModelLogo model={active.model} />
+                          <ModelLogo model={defaultModelSelection.model} />
                           <span className="flex min-w-0 flex-col">
                             <span className="truncate">
-                              {currentModelOption?.label ||
-                                currentModelButtonLabel}
+                              {t("chat.settingsDefaultModel")}
                             </span>
                             <span className="truncate text-ui-caption text-ui-muted">
-                              {conversationModelOverride
-                                ? t("chat.sessionModel")
-                                : currentPreset.shortLabel}{" "}
-                              · {active.model.trim() || t("chat.emptyModelId")}
+                              {providerModelLabel(
+                                defaultModelSelection.providerType,
+                                defaultModelSelection.model,
+                              )}
                             </span>
                           </span>
                         </span>
                       </SelectItem>
-                    )}
-                    <SelectSeparator />
-                    {MODEL_PROVIDERS.map((providerType) => {
-                      const preset = PROVIDER_PRESETS[providerType];
-                      const models = providerModels(
-                        providerType,
-                        config.providers[providerType],
-                      );
-                      // One block per provider: a heading, then its models indented
-                      // beneath it. The provider name lives in the heading, so the
-                      // per-row caption drops it and shows just the model id.
-                      return (
-                        <SelectGroup key={providerType}>
-                          <SelectLabel>{preset.shortLabel}</SelectLabel>
-                          {models.map((model) => (
-                            <SelectItem
-                              key={`${providerType}:${model.model}`}
-                              value={modelSelectValue(
-                                providerType,
-                                model.model,
-                              )}
-                              className="pl-3.5"
-                            >
-                              <span className="flex min-w-0 items-center gap-2.5">
-                                <ModelLogo model={model.model} />
-                                <span className="flex min-w-0 flex-col">
-                                  <span className="truncate">
-                                    {model.label}
-                                  </span>
-                                  <span className="truncate text-ui-caption text-ui-muted">
-                                    {model.model}
+                      {selectedModelValue === CURRENT_MODEL_VALUE && (
+                        <SelectItem value={CURRENT_MODEL_VALUE}>
+                          <span className="flex min-w-0 items-center gap-2.5">
+                            <ModelLogo model={active.model} />
+                            <span className="flex min-w-0 flex-col">
+                              <span className="truncate">
+                                {currentModelOption?.label ||
+                                  currentModelButtonLabel}
+                              </span>
+                              <span className="truncate text-ui-caption text-ui-muted">
+                                {conversationModelOverride
+                                  ? t("chat.sessionModel")
+                                  : currentPreset.shortLabel}{" "}
+                                ·{" "}
+                                {active.model.trim() || t("chat.emptyModelId")}
+                              </span>
+                            </span>
+                          </span>
+                        </SelectItem>
+                      )}
+                      <SelectSeparator />
+                      {modelProviders.map((providerType) => {
+                        const preset = PROVIDER_PRESETS[providerType];
+                        const models = providerModels(
+                          providerType,
+                          config.providers[providerType],
+                        );
+                        // One block per provider: a heading, then its models indented
+                        // beneath it. The provider name lives in the heading, so the
+                        // per-row caption drops it and shows just the model id.
+                        return (
+                          <SelectGroup key={providerType}>
+                            <SelectLabel>{preset.shortLabel}</SelectLabel>
+                            {models.map((model) => (
+                              <SelectItem
+                                key={`${providerType}:${model.model}`}
+                                value={modelSelectValue(
+                                  providerType,
+                                  model.model,
+                                )}
+                                className="pl-3.5"
+                              >
+                                <span className="flex min-w-0 items-center gap-2.5">
+                                  <ModelLogo model={model.model} />
+                                  <span className="flex min-w-0 flex-col">
+                                    <span className="truncate">
+                                      {model.label}
+                                    </span>
+                                    <span className="truncate text-ui-caption text-ui-muted">
+                                      {model.model}
+                                    </span>
                                   </span>
                                 </span>
-                              </span>
-                            </SelectItem>
-                          ))}
-                        </SelectGroup>
-                      );
-                    })}
-                  </SelectContent>
-                </Select>
+                              </SelectItem>
+                            ))}
+                          </SelectGroup>
+                        );
+                      })}
+                      <SelectSeparator />
+                      <SelectItem value={MANAGE_MODELS_VALUE}>
+                        {t("chat.manageModels")}
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                )}
                 <MicButton
                   disabled={
                     replyBusy ||
@@ -3264,6 +3184,25 @@ export function ChatView({
           </div>
         </div>
       </div>
+      {startPage && (
+        <NewChatStartScreen
+          recent={recent}
+          onResume={onNavigateConversation}
+          onScene={onStartScene}
+          topics={newChatTopics}
+          refreshing={newChatTopicsRefreshing}
+          error={newChatTopicsError}
+          busy={replyBusy}
+          onPick={(topic) => void startTopicDraft(topic)}
+          onStartMasteryLesson={(target) =>
+            void startMasteryLessonDraft(target)
+          }
+          onRefresh={() => {
+            newChatAvoidRef.current = newChatTopics ?? [];
+            setNewChatReloadTick((n) => n + 1);
+          }}
+        />
+      )}
       <EditMessageDialog
         open={editChoice !== null}
         newerTurnCount={editChoice?.newerTurnCount ?? 0}

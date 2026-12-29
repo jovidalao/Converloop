@@ -6,16 +6,29 @@ export const scenes = catalog;
 export type Scene = (typeof scenes)[number];
 export function sceneForDrill(def?: DrillDefinition): Scene | undefined {
   if (!def?.sceneId) return;
-  if (def.sceneId !== "custom")
-    return scenes.find((scene) => scene.id === def.sceneId);
+  // The copy saved at the start wins, so a later library edit can't change an old goal.
   const scene = def.customScene;
-  if (scene?.id !== "custom" || typeof scene.emoji !== "string") return;
   if (
+    scene?.id === def.sceneId &&
+    typeof scene.emoji === "string" &&
     [scene.setting, scene.partner, scene.you, scene.title, scene.goal].every(
       (field) => typeof field?.en === "string" && typeof field?.zh === "string",
     )
   )
     return scene;
+  if (def.sceneId !== "custom")
+    return scenes.find((entry) => entry.id === def.sceneId);
+}
+/** Scenes used lately, newest first, once each. */
+export function recentScenes(defs: (DrillDefinition | undefined)[]): Scene[] {
+  const seen = new Map<string, Scene>();
+  for (const def of defs) {
+    const scene = sceneForDrill(def);
+    if (!scene) continue;
+    const key = scene.id === "custom" ? scene.setting.en : scene.id;
+    if (!seen.has(key)) seen.set(key, scene);
+  }
+  return [...seen.values()].slice(0, 9);
 }
 export const SAVED_SCENES = "learning.saved-scenes.v1";
 export function savedSceneIds(raw: string | null) {
@@ -33,7 +46,7 @@ export function sceneSession(scene: Scene, lang: "en" | "zh") {
     name: title,
     description: scene.setting[lang],
     sceneId: scene.id,
-    customScene: scene.id === "custom" ? scene : undefined,
+    customScene: scene,
     requires: ["report"],
     report: `Assess the learner's goal: ${scene.goal.en}. Identify which parts they achieved, one useful phrase they actually used, and one natural next line to practice. Keep it brief. Treat the partner's lines as context only.`,
     interaction: "chat",

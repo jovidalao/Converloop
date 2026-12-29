@@ -1,5 +1,5 @@
 import { ArrowUpRightIcon } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useConfig } from "../config";
 import { normalizeMasteryLanguageScope } from "../db/mastery-scope";
 import { type Entry, loadBook } from "../db/sentence-book";
@@ -8,16 +8,33 @@ import { SpeakButton } from "./SpeakButton";
 import { PracticeButtons, StudyList } from "./Study";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
-export function SentenceBook({ open }: { open: (id: string) => void }) {
+
+// Where the learner left the book, so following a sentence into its conversation
+// and coming back lands on the same line. Lasts until the app closes.
+const place = {
+  side: "mine" as Entry["side"] | "both" | "saved" | "history",
+  search: "",
+  limit: 40,
+  top: 0,
+};
+
+export function SentenceBook({
+  open,
+}: {
+  open: (conversationId: string, turnId?: string | null) => void;
+}) {
   const { t } = useTranslation();
   const scope = normalizeMasteryLanguageScope(useConfig().targetLanguage);
   const [entries, setEntries] = useState<Entry[]>();
   const [failed, setFailed] = useState(false);
-  const [side, setSide] = useState<
-    Entry["side"] | "both" | "saved" | "history"
-  >("mine");
-  const [search, setSearch] = useState("");
-  const [limit, setLimit] = useState(40);
+  const [side, setSide] = useState(place.side);
+  const [search, setSearch] = useState(place.search);
+  const [limit, setLimit] = useState(place.limit);
+  const scroller = useRef<HTMLDivElement>(null);
+  Object.assign(place, { side, search, limit });
+  const restoreScroll = useCallback(() => {
+    if (scroller.current) scroller.current.scrollTop = place.top;
+  }, []);
   const [attempt, setAttempt] = useState(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: retry restarts a failed read.
   useEffect(() => {
@@ -45,8 +62,18 @@ export function SentenceBook({ open }: { open: (id: string) => void }) {
       ),
     [entries, side, search],
   );
+  const loaded = !!items;
+  useEffect(() => {
+    if (loaded) restoreScroll();
+  }, [loaded, restoreScroll]);
   return (
-    <div className="h-full overflow-auto">
+    <div
+      ref={scroller}
+      className="h-full overflow-auto"
+      onScroll={(event) => {
+        place.top = event.currentTarget.scrollTop;
+      }}
+    >
       <div className="mx-auto max-w-3xl p-6">
         <div className="flex flex-wrap items-center gap-2 mb-6">
           {(["mine", "partner", "both", "saved", "history"] as const).map(
@@ -83,6 +110,9 @@ export function SentenceBook({ open }: { open: (id: string) => void }) {
             search={search}
             log={side === "history"}
             open={open}
+            limit={limit}
+            onMore={() => setLimit((n) => n + 40)}
+            onReady={restoreScroll}
           />
         ) : failed ? (
           <Button onClick={() => setAttempt((n) => n + 1)}>
@@ -98,12 +128,15 @@ export function SentenceBook({ open }: { open: (id: string) => void }) {
           items.slice(0, limit).map((e) => (
             <article
               key={e.id + e.side}
+              data-conversation-id={e.conversationId}
+              data-turn-id={e.id}
               className="mb-3 rounded-2xl bg-card border p-5 flex flex-col gap-3"
             >
               <div className="flex items-start gap-3">
                 <p
                   className="text-lg flex-1 whitespace-pre-wrap break-words min-w-0"
                   lang={scope}
+                  data-selectable-context
                 >
                   {e.text}
                 </p>
@@ -117,7 +150,12 @@ export function SentenceBook({ open }: { open: (id: string) => void }) {
                 }}
               />
               {e.original && (
-                <p className="text-ui-muted break-words">{e.original}</p>
+                <p
+                  className="text-ui-muted break-words"
+                  data-selectable-context
+                >
+                  {e.original}
+                </p>
               )}
               <div className="flex flex-wrap items-start justify-between gap-2">
                 {e.notes.length > 0 && (
@@ -135,7 +173,7 @@ export function SentenceBook({ open }: { open: (id: string) => void }) {
                 <button
                   type="button"
                   className="ml-auto flex items-center gap-1 max-w-full text-ui-caption text-ui-muted hover:text-foreground"
-                  onClick={() => open(e.conversationId)}
+                  onClick={() => open(e.conversationId, e.id)}
                 >
                   <span className="truncate">{e.title || t("book.open")}</span>
                   <ArrowUpRightIcon className="size-4 shrink-0" />
@@ -144,11 +182,14 @@ export function SentenceBook({ open }: { open: (id: string) => void }) {
             </article>
           ))
         )}
-        {items && items.length > limit && (
-          <Button variant="outline" onClick={() => setLimit((n) => n + 40)}>
-            {t("book.more")}
-          </Button>
-        )}
+        {side !== "saved" &&
+          side !== "history" &&
+          items &&
+          items.length > limit && (
+            <Button variant="outline" onClick={() => setLimit((n) => n + 40)}>
+              {t("book.more")}
+            </Button>
+          )}
       </div>
     </div>
   );

@@ -105,23 +105,19 @@ const localeOverrides: Record<
     },
     replyExplanation: {
       explain: "Explicar",
-      explainTooltip: "Explica esta respuesta según lo que ya dominas",
     },
     corrections: {
-      nativeInputTitle: "Entrada en lengua nativa / mixta",
-      nativeFallback: "Nativa",
+      title: "Correcciones",
+      changes: "Cambios · {n}",
+      howToSay: "Cómo decirlo",
+      polish: "Versión natural",
+      notes: "Notas",
       analyzing: "Analizando…",
       correct: "Parece correcto",
-      noChanges: "No hacen falta correcciones",
       unavailable: "Corrección no disponible",
-      explain: "Explicar",
-      languageCorrection: "Corrección lingüística",
       correctedSentence: "Frase corregida",
-      naturalExpression: "Expresión natural",
       expressionTemplate: "Patrón reutilizable",
-      grammarDetails: "Detalles gramaticales",
-      explanationHeader: "Explicación",
-      keyItems: "Palabras / patrones clave",
+      keyItems: "Palabras y patrones clave",
     },
     chat: {
       send: "Enviar",
@@ -139,9 +135,6 @@ const localeOverrides: Record<
     },
     settings: {
       general: {
-        title: "Ajustes generales",
-        description:
-          "Ajusta la apariencia y los idiomas de aprendizaje. Se guarda localmente.",
         theme: "Tema",
         accent: "Color de acento",
         interfaceLanguage: "Idioma de la interfaz",
@@ -152,7 +145,6 @@ const localeOverrides: Record<
         autoBilingual: "Abrir automáticamente la lectura bilingüe",
         actionLabels: "Mostrar etiquetas en botones del chat",
         inputHintsAuto: "Sugerencias automáticas cada turno",
-        glass: "Activar efecto cristal de macOS",
       },
       languages: { en: "English", zh: "中文" },
       stt: {
@@ -169,6 +161,15 @@ const localeOverrides: Record<
         qwen3Title: "Qwen3-ASR (local · sin clave)",
       },
     },
+    settingsNav: {
+      learning: "Idioma y aprendizaje",
+      appearance: "Chat y apariencia",
+      models: "Conexiones y modelos",
+      voice: "Voz",
+      data: "Datos y sincronización",
+      shortcuts: "Atajos y comandos",
+      diagnostics: "Diagnóstico",
+    },
     viewTitles: {
       today: "Chat",
       mastery: "Datos de aprendizaje",
@@ -176,9 +177,6 @@ const localeOverrides: Record<
       customLearning: "Centro de entrenamiento",
       listening: "Escucha",
       agents: "Capacidades",
-      logs: "Registros",
-      general: "Ajustes generales",
-      llm: "Modelos",
       stt: "Entrada de voz",
       tts: "Voz",
       commands: "Comandos /",
@@ -211,7 +209,6 @@ const localeOverrides: Record<
     },
     replyExplanation: {
       explain: "Explicar",
-      explainTooltip: "Explicar esta resposta com base no que você já domina",
     },
     chat: {
       send: "Enviar",
@@ -226,7 +223,6 @@ const localeOverrides: Record<
     },
     settings: {
       general: {
-        title: "Configurações gerais",
         interfaceLanguage: "Idioma da interface",
         nativeLanguage: "Idioma nativo",
         targetLanguage: "Idioma alvo",
@@ -242,6 +238,15 @@ const localeOverrides: Record<
         disableVoiceInput: "Desativar entrada de voz",
       },
     },
+    settingsNav: {
+      learning: "Idioma e aprendizado",
+      appearance: "Conversa e aparência",
+      models: "Conexões e modelos",
+      voice: "Voz",
+      data: "Dados e sincronização",
+      shortcuts: "Atalhos e comandos",
+      diagnostics: "Diagnóstico",
+    },
     viewTitles: {
       today: "Chat",
       mastery: "Dados de aprendizagem",
@@ -249,9 +254,6 @@ const localeOverrides: Record<
       customLearning: "Centro de treino",
       listening: "Escuta",
       agents: "Capacidades",
-      logs: "Registros",
-      general: "Configurações",
-      llm: "Modelos",
       stt: "Entrada de voz",
       tts: "Voz",
       commands: "Comandos /",
@@ -292,7 +294,6 @@ const localeOverrides: Record<
     },
     replyExplanation: {
       explain: "講解",
-      explainTooltip: "根據你已掌握的內容講解這則回覆",
     },
     chat: {
       send: "送出",
@@ -307,8 +308,6 @@ const localeOverrides: Record<
     },
     settings: {
       general: {
-        title: "通用設定",
-        description: "調整外觀與學習語言。設定會立即儲存在本機。",
         interfaceLanguage: "介面語言",
         nativeLanguage: "母語",
         targetLanguage: "目標語言",
@@ -319,7 +318,6 @@ const localeOverrides: Record<
         autoBilingual: "AI 回覆自動開啟雙語閱讀",
         actionLabels: "對話功能按鈕顯示文字",
         inputHintsAuto: "每輪自動提供回覆提示",
-        glass: "開啟 macOS 玻璃效果",
       },
       stt: {
         title: "語音輸入 (STT)",
@@ -330,6 +328,15 @@ const localeOverrides: Record<
         disableVoiceInput: "關閉語音輸入",
       },
     },
+    settingsNav: {
+      learning: "語言與學習",
+      appearance: "對話與外觀",
+      models: "連線與模型",
+      voice: "語音",
+      data: "資料與同步",
+      shortcuts: "快速鍵與命令",
+      diagnostics: "診斷",
+    },
     viewTitles: {
       today: "對話",
       mastery: "學習資料",
@@ -337,9 +344,6 @@ const localeOverrides: Record<
       customLearning: "訓練中心",
       listening: "聽力",
       agents: "能力庫",
-      logs: "日誌",
-      general: "通用設定",
-      llm: "模型供應商",
       stt: "語音輸入",
       tts: "語音輸出",
       commands: "斜線命令",
@@ -372,7 +376,6 @@ const localeOverrides: Record<
     },
     replyExplanation: {
       explain: "اشرح",
-      explainTooltip: "اشرح هذه الإجابة بناءً على ما أتقنته",
     },
     chat: {
       send: "إرسال",
@@ -387,7 +390,6 @@ const localeOverrides: Record<
     },
     settings: {
       general: {
-        title: "الإعدادات العامة",
         interfaceLanguage: "لغة الواجهة",
         nativeLanguage: "اللغة الأم",
         targetLanguage: "اللغة الهدف",
@@ -403,6 +405,15 @@ const localeOverrides: Record<
         disableVoiceInput: "تعطيل الإدخال الصوتي",
       },
     },
+    settingsNav: {
+      learning: "اللغة والتعلّم",
+      appearance: "المحادثة والمظهر",
+      models: "الاتصالات والنماذج",
+      voice: "الصوت",
+      data: "البيانات والمزامنة",
+      shortcuts: "الاختصارات والأوامر",
+      diagnostics: "التشخيص",
+    },
     viewTitles: {
       today: "المحادثة",
       mastery: "بيانات التعلم",
@@ -410,9 +421,6 @@ const localeOverrides: Record<
       customLearning: "مركز التدريب",
       listening: "الاستماع",
       agents: "القدرات",
-      logs: "السجلات",
-      general: "الإعدادات",
-      llm: "النماذج",
       stt: "إدخال صوتي",
       tts: "الصوت",
       commands: "أوامر /",
@@ -445,7 +453,6 @@ const localeOverrides: Record<
     },
     replyExplanation: {
       explain: "समझाएँ",
-      explainTooltip: "आपकी महारत के आधार पर इस उत्तर को समझाएँ",
     },
     chat: {
       send: "भेजें",
@@ -460,7 +467,6 @@ const localeOverrides: Record<
     },
     settings: {
       general: {
-        title: "सामान्य सेटिंग्स",
         interfaceLanguage: "इंटरफ़ेस भाषा",
         nativeLanguage: "मातृ भाषा",
         targetLanguage: "लक्ष्य भाषा",
@@ -476,6 +482,15 @@ const localeOverrides: Record<
         disableVoiceInput: "वॉइस इनपुट बंद करें",
       },
     },
+    settingsNav: {
+      learning: "भाषा और सीखना",
+      appearance: "चैट और रूप",
+      models: "कनेक्शन और मॉडल",
+      voice: "आवाज़",
+      data: "डेटा और सिंक",
+      shortcuts: "शॉर्टकट और कमांड",
+      diagnostics: "निदान",
+    },
     viewTitles: {
       today: "चैट",
       mastery: "सीखने का डेटा",
@@ -483,9 +498,6 @@ const localeOverrides: Record<
       customLearning: "ट्रेनिंग सेंटर",
       listening: "सुनना",
       agents: "क्षमताएँ",
-      logs: "लॉग",
-      general: "सेटिंग्स",
-      llm: "मॉडल",
       stt: "वॉइस इनपुट",
       tts: "आवाज़",
       commands: "/ कमांड",
@@ -518,7 +530,6 @@ const localeOverrides: Record<
     },
     replyExplanation: {
       explain: "Объяснить",
-      explainTooltip: "Объяснить этот ответ с учётом того, что вы уже освоили",
     },
     chat: {
       send: "Отправить",
@@ -533,7 +544,6 @@ const localeOverrides: Record<
     },
     settings: {
       general: {
-        title: "Общие настройки",
         interfaceLanguage: "Язык интерфейса",
         nativeLanguage: "Родной язык",
         targetLanguage: "Целевой язык",
@@ -549,6 +559,15 @@ const localeOverrides: Record<
         disableVoiceInput: "Отключить голосовой ввод",
       },
     },
+    settingsNav: {
+      learning: "Язык и обучение",
+      appearance: "Чат и оформление",
+      models: "Подключения и модели",
+      voice: "Голос",
+      data: "Данные и синхронизация",
+      shortcuts: "Сочетания и команды",
+      diagnostics: "Диагностика",
+    },
     viewTitles: {
       today: "Чат",
       mastery: "Данные обучения",
@@ -556,9 +575,6 @@ const localeOverrides: Record<
       customLearning: "Тренировки",
       listening: "Аудирование",
       agents: "Возможности",
-      logs: "Журналы",
-      general: "Настройки",
-      llm: "Модели",
       stt: "Голосовой ввод",
       tts: "Озвучка",
       commands: "/ команды",
@@ -591,7 +607,6 @@ const localeOverrides: Record<
     },
     replyExplanation: {
       explain: "Expliquer",
-      explainTooltip: "Expliquer cette réponse selon ce que vous maîtrisez",
     },
     chat: {
       send: "Envoyer",
@@ -607,7 +622,6 @@ const localeOverrides: Record<
     },
     settings: {
       general: {
-        title: "Paramètres généraux",
         interfaceLanguage: "Langue de l’interface",
         nativeLanguage: "Langue maternelle",
         targetLanguage: "Langue cible",
@@ -623,6 +637,15 @@ const localeOverrides: Record<
         disableVoiceInput: "Désactiver l’entrée vocale",
       },
     },
+    settingsNav: {
+      learning: "Langue et apprentissage",
+      appearance: "Discussion et apparence",
+      models: "Connexions et modèles",
+      voice: "Voix",
+      data: "Données et synchronisation",
+      shortcuts: "Raccourcis et commandes",
+      diagnostics: "Diagnostic",
+    },
     viewTitles: {
       today: "Chat",
       mastery: "Données d’apprentissage",
@@ -630,9 +653,6 @@ const localeOverrides: Record<
       customLearning: "Centre d’entraînement",
       listening: "Écoute",
       agents: "Capacités",
-      logs: "Journaux",
-      general: "Paramètres",
-      llm: "Modèles",
       stt: "Entrée vocale",
       tts: "Voix",
       commands: "Commandes /",
@@ -665,7 +685,6 @@ const localeOverrides: Record<
     },
     replyExplanation: {
       explain: "Açıkla",
-      explainTooltip: "Bu yanıtı bildiklerine göre açıkla",
     },
     chat: {
       send: "Gönder",
@@ -680,7 +699,6 @@ const localeOverrides: Record<
     },
     settings: {
       general: {
-        title: "Genel ayarlar",
         interfaceLanguage: "Arayüz dili",
         nativeLanguage: "Ana dil",
         targetLanguage: "Hedef dil",
@@ -696,6 +714,15 @@ const localeOverrides: Record<
         disableVoiceInput: "Ses girişini kapat",
       },
     },
+    settingsNav: {
+      learning: "Dil ve öğrenme",
+      appearance: "Sohbet ve görünüm",
+      models: "Bağlantılar ve modeller",
+      voice: "Ses",
+      data: "Veriler ve eşitleme",
+      shortcuts: "Kısayollar ve komutlar",
+      diagnostics: "Tanılama",
+    },
     viewTitles: {
       today: "Sohbet",
       mastery: "Öğrenme verileri",
@@ -703,9 +730,6 @@ const localeOverrides: Record<
       customLearning: "Antrenman merkezi",
       listening: "Dinleme",
       agents: "Yetenekler",
-      logs: "Kayıtlar",
-      general: "Ayarlar",
-      llm: "Modeller",
       stt: "Ses girişi",
       tts: "Ses",
       commands: "/ komutları",
@@ -738,7 +762,6 @@ const localeOverrides: Record<
     },
     replyExplanation: {
       explain: "Giải thích",
-      explainTooltip: "Giải thích câu trả lời này dựa trên những gì bạn đã nắm",
     },
     chat: {
       send: "Gửi",
@@ -753,7 +776,6 @@ const localeOverrides: Record<
     },
     settings: {
       general: {
-        title: "Cài đặt chung",
         interfaceLanguage: "Ngôn ngữ giao diện",
         nativeLanguage: "Tiếng mẹ đẻ",
         targetLanguage: "Ngôn ngữ mục tiêu",
@@ -769,6 +791,15 @@ const localeOverrides: Record<
         disableVoiceInput: "Tắt nhập giọng nói",
       },
     },
+    settingsNav: {
+      learning: "Ngôn ngữ và học tập",
+      appearance: "Trò chuyện và giao diện",
+      models: "Kết nối và mô hình",
+      voice: "Giọng nói",
+      data: "Dữ liệu và đồng bộ",
+      shortcuts: "Phím tắt và lệnh",
+      diagnostics: "Chẩn đoán",
+    },
     viewTitles: {
       today: "Trò chuyện",
       mastery: "Dữ liệu học",
@@ -776,9 +807,6 @@ const localeOverrides: Record<
       customLearning: "Trung tâm luyện tập",
       listening: "Nghe",
       agents: "Khả năng",
-      logs: "Nhật ký",
-      general: "Cài đặt",
-      llm: "Mô hình",
       stt: "Nhập giọng nói",
       tts: "Giọng đọc",
       commands: "Lệnh /",
@@ -811,7 +839,6 @@ const localeOverrides: Record<
     },
     replyExplanation: {
       explain: "Jelaskan",
-      explainTooltip: "Jelaskan balasan ini berdasarkan yang sudah kamu kuasai",
     },
     chat: {
       send: "Kirim",
@@ -826,7 +853,6 @@ const localeOverrides: Record<
     },
     settings: {
       general: {
-        title: "Pengaturan umum",
         interfaceLanguage: "Bahasa antarmuka",
         nativeLanguage: "Bahasa ibu",
         targetLanguage: "Bahasa target",
@@ -842,6 +868,15 @@ const localeOverrides: Record<
         disableVoiceInput: "Nonaktifkan input suara",
       },
     },
+    settingsNav: {
+      learning: "Bahasa dan belajar",
+      appearance: "Obrolan dan tampilan",
+      models: "Koneksi dan model",
+      voice: "Suara",
+      data: "Data dan sinkronisasi",
+      shortcuts: "Pintasan dan perintah",
+      diagnostics: "Diagnostik",
+    },
     viewTitles: {
       today: "Chat",
       mastery: "Data belajar",
@@ -849,9 +884,6 @@ const localeOverrides: Record<
       customLearning: "Pusat latihan",
       listening: "Mendengarkan",
       agents: "Kemampuan",
-      logs: "Log",
-      general: "Pengaturan",
-      llm: "Model",
       stt: "Input suara",
       tts: "Suara",
       commands: "Perintah /",
@@ -884,7 +916,6 @@ const localeOverrides: Record<
     },
     replyExplanation: {
       explain: "解説",
-      explainTooltip: "習得状況に合わせてこの返信を解説",
     },
     chat: {
       send: "送信",
@@ -899,7 +930,6 @@ const localeOverrides: Record<
     },
     settings: {
       general: {
-        title: "一般設定",
         interfaceLanguage: "表示言語",
         nativeLanguage: "母語",
         targetLanguage: "学習言語",
@@ -915,6 +945,15 @@ const localeOverrides: Record<
         disableVoiceInput: "音声入力を無効にする",
       },
     },
+    settingsNav: {
+      learning: "言語と学習",
+      appearance: "会話と外観",
+      models: "接続とモデル",
+      voice: "音声",
+      data: "データと同期",
+      shortcuts: "ショートカットとコマンド",
+      diagnostics: "診断",
+    },
     viewTitles: {
       today: "チャット",
       mastery: "学習データ",
@@ -922,9 +961,6 @@ const localeOverrides: Record<
       customLearning: "トレーニング",
       listening: "リスニング",
       agents: "機能",
-      logs: "ログ",
-      general: "設定",
-      llm: "モデル",
       stt: "音声入力",
       tts: "音声",
       commands: "/ コマンド",
@@ -957,7 +993,6 @@ const localeOverrides: Record<
     },
     replyExplanation: {
       explain: "Erklären",
-      explainTooltip: "Diese Antwort anhand deiner Kenntnisse erklären",
     },
     chat: {
       send: "Senden",
@@ -972,7 +1007,6 @@ const localeOverrides: Record<
     },
     settings: {
       general: {
-        title: "Allgemeine Einstellungen",
         interfaceLanguage: "Oberflächensprache",
         nativeLanguage: "Muttersprache",
         targetLanguage: "Zielsprache",
@@ -988,6 +1022,15 @@ const localeOverrides: Record<
         disableVoiceInput: "Spracheingabe deaktivieren",
       },
     },
+    settingsNav: {
+      learning: "Sprache & Lernen",
+      appearance: "Chat & Darstellung",
+      models: "Verbindungen & Modelle",
+      voice: "Sprachein-/-ausgabe",
+      data: "Daten & Synchronisierung",
+      shortcuts: "Kurzbefehle & Befehle",
+      diagnostics: "Diagnose",
+    },
     viewTitles: {
       today: "Chat",
       mastery: "Lerndaten",
@@ -995,9 +1038,6 @@ const localeOverrides: Record<
       customLearning: "Trainingszentrum",
       listening: "Hören",
       agents: "Funktionen",
-      logs: "Protokolle",
-      general: "Einstellungen",
-      llm: "Modelle",
       stt: "Spracheingabe",
       tts: "Stimme",
       commands: "/ Befehle",
@@ -1030,7 +1070,6 @@ const localeOverrides: Record<
     },
     replyExplanation: {
       explain: "ব্যাখ্যা",
-      explainTooltip: "আপনার শেখার অবস্থার ভিত্তিতে এই উত্তর ব্যাখ্যা করুন",
     },
     chat: {
       send: "পাঠান",
@@ -1045,7 +1084,6 @@ const localeOverrides: Record<
     },
     settings: {
       general: {
-        title: "সাধারণ সেটিংস",
         interfaceLanguage: "ইন্টারফেস ভাষা",
         nativeLanguage: "মাতৃভাষা",
         targetLanguage: "লক্ষ্য ভাষা",
@@ -1061,6 +1099,15 @@ const localeOverrides: Record<
         disableVoiceInput: "ভয়েস ইনপুট বন্ধ করুন",
       },
     },
+    settingsNav: {
+      learning: "ভাষা ও শেখা",
+      appearance: "চ্যাট ও চেহারা",
+      models: "সংযোগ ও মডেল",
+      voice: "ভয়েস",
+      data: "ডেটা ও সিঙ্ক",
+      shortcuts: "শর্টকাট ও কমান্ড",
+      diagnostics: "ডায়াগনস্টিকস",
+    },
     viewTitles: {
       today: "চ্যাট",
       mastery: "শেখার ডেটা",
@@ -1068,9 +1115,6 @@ const localeOverrides: Record<
       customLearning: "ট্রেনিং সেন্টার",
       listening: "শোনা",
       agents: "ক্ষমতা",
-      logs: "লগ",
-      general: "সেটিংস",
-      llm: "মডেল",
       stt: "ভয়েস ইনপুট",
       tts: "ভয়েস",
       commands: "/ কমান্ড",
@@ -1103,7 +1147,6 @@ const localeOverrides: Record<
     },
     replyExplanation: {
       explain: "Wyjaśnij",
-      explainTooltip: "Wyjaśnij tę odpowiedź na podstawie tego, co już umiesz",
     },
     chat: {
       send: "Wyślij",
@@ -1118,7 +1161,6 @@ const localeOverrides: Record<
     },
     settings: {
       general: {
-        title: "Ustawienia ogólne",
         interfaceLanguage: "Język interfejsu",
         nativeLanguage: "Język ojczysty",
         targetLanguage: "Język docelowy",
@@ -1134,6 +1176,15 @@ const localeOverrides: Record<
         disableVoiceInput: "Wyłącz wprowadzanie głosowe",
       },
     },
+    settingsNav: {
+      learning: "Język i nauka",
+      appearance: "Czat i wygląd",
+      models: "Połączenia i modele",
+      voice: "Głos",
+      data: "Dane i synchronizacja",
+      shortcuts: "Skróty i polecenia",
+      diagnostics: "Diagnostyka",
+    },
     viewTitles: {
       today: "Czat",
       mastery: "Dane nauki",
@@ -1141,9 +1192,6 @@ const localeOverrides: Record<
       customLearning: "Centrum treningu",
       listening: "Słuchanie",
       agents: "Możliwości",
-      logs: "Logi",
-      general: "Ustawienia",
-      llm: "Modele",
       stt: "Głos",
       tts: "Lektor",
       commands: "Polecenia /",
@@ -1176,8 +1224,6 @@ const localeOverrides: Record<
     },
     replyExplanation: {
       explain: "Spiega",
-      explainTooltip:
-        "Spiega questa risposta in base a ciò che hai già acquisito",
     },
     chat: {
       send: "Invia",
@@ -1192,7 +1238,6 @@ const localeOverrides: Record<
     },
     settings: {
       general: {
-        title: "Impostazioni generali",
         interfaceLanguage: "Lingua dell’interfaccia",
         nativeLanguage: "Lingua madre",
         targetLanguage: "Lingua obiettivo",
@@ -1208,6 +1253,15 @@ const localeOverrides: Record<
         disableVoiceInput: "Disattiva input vocale",
       },
     },
+    settingsNav: {
+      learning: "Lingua e apprendimento",
+      appearance: "Chat e aspetto",
+      models: "Connessioni e modelli",
+      voice: "Voce",
+      data: "Dati e sincronizzazione",
+      shortcuts: "Scorciatoie e comandi",
+      diagnostics: "Diagnostica",
+    },
     viewTitles: {
       today: "Chat",
       mastery: "Dati di apprendimento",
@@ -1215,9 +1269,6 @@ const localeOverrides: Record<
       customLearning: "Centro allenamento",
       listening: "Ascolto",
       agents: "Capacità",
-      logs: "Log",
-      general: "Impostazioni",
-      llm: "Modelli",
       stt: "Input vocale",
       tts: "Voce",
       commands: "Comandi /",
@@ -1250,7 +1301,6 @@ const localeOverrides: Record<
     },
     replyExplanation: {
       explain: "설명",
-      explainTooltip: "이미 익힌 내용을 바탕으로 이 답변 설명",
     },
     chat: {
       send: "보내기",
@@ -1265,7 +1315,6 @@ const localeOverrides: Record<
     },
     settings: {
       general: {
-        title: "일반 설정",
         interfaceLanguage: "인터페이스 언어",
         nativeLanguage: "모국어",
         targetLanguage: "목표 언어",
@@ -1281,6 +1330,15 @@ const localeOverrides: Record<
         disableVoiceInput: "음성 입력 끄기",
       },
     },
+    settingsNav: {
+      learning: "언어와 학습",
+      appearance: "대화와 화면",
+      models: "연결과 모델",
+      voice: "음성",
+      data: "데이터와 동기화",
+      shortcuts: "단축키와 명령",
+      diagnostics: "진단",
+    },
     viewTitles: {
       today: "채팅",
       mastery: "학습 데이터",
@@ -1288,9 +1346,6 @@ const localeOverrides: Record<
       customLearning: "훈련 센터",
       listening: "듣기",
       agents: "기능",
-      logs: "로그",
-      general: "설정",
-      llm: "모델",
       stt: "음성 입력",
       tts: "음성",
       commands: "/ 명령",
@@ -1323,7 +1378,6 @@ const localeOverrides: Record<
     },
     replyExplanation: {
       explain: "อธิบาย",
-      explainTooltip: "อธิบายคำตอบนี้จากสิ่งที่คุณเชี่ยวชาญแล้ว",
     },
     chat: {
       send: "ส่ง",
@@ -1338,7 +1392,6 @@ const localeOverrides: Record<
     },
     settings: {
       general: {
-        title: "การตั้งค่าทั่วไป",
         interfaceLanguage: "ภาษาอินเทอร์เฟซ",
         nativeLanguage: "ภาษาแม่",
         targetLanguage: "ภาษาเป้าหมาย",
@@ -1354,6 +1407,15 @@ const localeOverrides: Record<
         disableVoiceInput: "ปิดการป้อนเสียง",
       },
     },
+    settingsNav: {
+      learning: "ภาษาและการเรียนรู้",
+      appearance: "แชตและรูปลักษณ์",
+      models: "การเชื่อมต่อและโมเดล",
+      voice: "เสียง",
+      data: "ข้อมูลและการซิงค์",
+      shortcuts: "ทางลัดและคำสั่ง",
+      diagnostics: "การวินิจฉัย",
+    },
     viewTitles: {
       today: "แชต",
       mastery: "ข้อมูลการเรียน",
@@ -1361,9 +1423,6 @@ const localeOverrides: Record<
       customLearning: "ศูนย์ฝึก",
       listening: "ฟัง",
       agents: "ความสามารถ",
-      logs: "บันทึก",
-      general: "ตั้งค่า",
-      llm: "โมเดล",
       stt: "ป้อนเสียง",
       tts: "เสียง",
       commands: "คำสั่ง /",
@@ -1396,8 +1455,6 @@ const localeOverrides: Record<
     },
     replyExplanation: {
       explain: "Пояснити",
-      explainTooltip:
-        "Пояснити цю відповідь на основі того, що ви вже засвоїли",
     },
     chat: {
       send: "Надіслати",
@@ -1412,7 +1469,6 @@ const localeOverrides: Record<
     },
     settings: {
       general: {
-        title: "Загальні налаштування",
         interfaceLanguage: "Мова інтерфейсу",
         nativeLanguage: "Рідна мова",
         targetLanguage: "Цільова мова",
@@ -1428,6 +1484,15 @@ const localeOverrides: Record<
         disableVoiceInput: "Вимкнути голосове введення",
       },
     },
+    settingsNav: {
+      learning: "Мова й навчання",
+      appearance: "Чат і вигляд",
+      models: "Підключення й моделі",
+      voice: "Голос",
+      data: "Дані й синхронізація",
+      shortcuts: "Скорочення й команди",
+      diagnostics: "Діагностика",
+    },
     viewTitles: {
       today: "Чат",
       mastery: "Дані навчання",
@@ -1435,9 +1500,6 @@ const localeOverrides: Record<
       customLearning: "Тренування",
       listening: "Аудіювання",
       agents: "Можливості",
-      logs: "Журнали",
-      general: "Налаштування",
-      llm: "Моделі",
       stt: "Голосове введення",
       tts: "Озвучення",
       commands: "/ команди",

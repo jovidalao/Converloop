@@ -4,16 +4,13 @@ import { type MessageKey, useTranslation } from "@/i18n";
 import { cn } from "@/lib/utils";
 import {
   activeProvider,
-  apiKeyAccount,
   isLocalServer,
-  isOAuthProvider,
-  oauthAccount,
+  providerConfigured,
   providerModelLabel,
   useConfig,
 } from "../config";
 import { credentialExists } from "../keychain";
-import { hasOAuthTokens } from "../oauth/store";
-import { cliInstalled, isCli } from "../providers/cli";
+import { isCli } from "../providers/cli";
 import {
   type CloudSttProvider,
   loadSttConfig,
@@ -120,13 +117,7 @@ export function ProviderStatus({
     });
     void (async () => {
       const [llmConnected, ttsConnected, sttConnected] = await Promise.all([
-        isCli(config.providerType)
-          ? cliInstalled(config.providerType)
-          : isLocalServer(config.providerType)
-            ? Promise.resolve(true)
-            : isOAuthProvider(config.providerType)
-              ? hasOAuthTokens(oauthAccount(config.providerType))
-              : credentialExists(apiKeyAccount(config.providerType)),
+        providerConfigured(config.providerType),
         tts.ttsProvider === "edge"
           ? Promise.resolve(true)
           : credentialExists(MIMO_TTS_KEY_ACCOUNT),
@@ -216,7 +207,7 @@ export function ProviderStatus({
   const shown = kinds ? items.filter((it) => kinds.includes(it.kind)) : items;
 
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-ui-caption text-ui-muted">
+    <div className="flex min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1 text-ui-caption text-ui-muted">
       {shown.map(({ icon: Icon, label, value, unset, warn, kind }) => {
         const connection = connections[kind];
         const connectionText =

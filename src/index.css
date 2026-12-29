@@ -101,10 +101,8 @@
 
   /* === app shell surfaces (desktop chrome / panels) === */
   --app-shell: color-mix(in oklab, var(--background) 96%, var(--brand) 4%);
-  --app-topbar: var(--app-shell);
   --app-sidebar: var(--app-shell);
   --app-main: var(--card);
-  --app-main-material: color-mix(in srgb, var(--app-main) 96%, transparent);
 
   /* === shadows === */
   --shadow-border-opacity: 0.08;
@@ -205,10 +203,9 @@
   --sidebar-border: var(--border);
   --sidebar-ring: var(--ring);
   --app-shell: color-mix(in oklab, var(--background) 92%, var(--brand) 8%);
-  --app-topbar: var(--app-shell);
-  --app-sidebar: var(--app-shell);
+  /* Dark sidebars sit slightly above the page, never on black. */
+  --app-sidebar: color-mix(in srgb, var(--app-main) 95%, var(--foreground));
   --app-main: var(--card);
-  --app-main-material: color-mix(in srgb, var(--app-main) 92%, transparent);
 
   /* === shadows (stronger in dark) === */
   --shadow-border-opacity: 0.15;
@@ -251,10 +248,8 @@
   --panel-gap: 6px;
   --panel-inset: 8px;
   --app-shell: oklch(0.953 0.003 96);
-  --app-topbar: var(--app-shell);
   --app-sidebar: var(--app-shell);
   --app-main: color-mix(in oklab, var(--card) 92%, white 8%);
-  --app-main-material: color-mix(in srgb, var(--app-main) 97%, transparent);
   --shadow-border-opacity: 0.1;
   --shadow-blur-opacity: 0.08;
 }
@@ -286,10 +281,8 @@
   --sidebar-border: oklch(0.3618 0.0101 106.8928);
   --sidebar-ring: oklch(0.7731 0 0);
   --app-shell: oklch(0.215 0.003 86);
-  --app-topbar: var(--app-shell);
   --app-sidebar: var(--app-shell);
   --app-main: var(--card);
-  --app-main-material: color-mix(in srgb, var(--app-main) 94%, transparent);
 }
 
 /* ============================================================
@@ -319,10 +312,8 @@
   --sidebar-foreground: var(--foreground);
   --sidebar-border: oklch(0.875 0.004 286);
   --app-shell: oklch(0.945 0.004 286);
-  --app-topbar: var(--app-shell);
   --app-sidebar: var(--app-shell);
   --app-main: var(--card);
-  --app-main-material: color-mix(in srgb, var(--app-main) 88%, transparent);
 }
 
 .dark[data-accent="gray"] {
@@ -343,10 +334,8 @@
   --sidebar-foreground: var(--foreground);
   --sidebar-border: oklch(0.29 0.007 286);
   --app-shell: oklch(0.105 0.004 286);
-  --app-topbar: var(--app-shell);
-  --app-sidebar: var(--app-shell);
+  --app-sidebar: color-mix(in srgb, var(--app-main) 95%, var(--foreground));
   --app-main: var(--card);
-  --app-main-material: color-mix(in srgb, var(--app-main) 82%, transparent);
 }
 
 :root[data-accent="purple"] {
@@ -367,10 +356,8 @@
   --sidebar-foreground: var(--foreground);
   --sidebar-border: oklch(0.872 0.006 286);
   --app-shell: oklch(0.943 0.006 286);
-  --app-topbar: var(--app-shell);
   --app-sidebar: var(--app-shell);
   --app-main: var(--card);
-  --app-main-material: color-mix(in srgb, var(--app-main) 88%, transparent);
 }
 
 .dark[data-accent="purple"] {
@@ -391,10 +378,8 @@
   --sidebar-foreground: var(--foreground);
   --sidebar-border: oklch(0.29 0.011 286);
   --app-shell: oklch(0.105 0.006 286);
-  --app-topbar: var(--app-shell);
-  --app-sidebar: var(--app-shell);
+  --app-sidebar: color-mix(in srgb, var(--app-main) 95%, var(--foreground));
   --app-main: var(--card);
-  --app-main-material: color-mix(in srgb, var(--app-main) 82%, transparent);
 }
 
 /* ============================================================
@@ -439,10 +424,8 @@
   --sidebar-ring: var(--ring);
   --radius-panel: 10px;
   --app-shell: #fafafa;
-  --app-topbar: var(--app-shell);
   --app-sidebar: var(--app-shell);
   --app-main: #ffffff;
-  --app-main-material: color-mix(in srgb, var(--app-main) 92%, transparent);
   --shadow-border-opacity: 0.06;
   --shadow-blur-opacity: 0.05;
 }
@@ -479,10 +462,8 @@
   --sidebar-border: #1f1f1f;
   --sidebar-ring: var(--ring);
   --app-shell: #000000;
-  --app-topbar: var(--app-shell);
-  --app-sidebar: var(--app-shell);
+  --app-sidebar: color-mix(in srgb, var(--app-main) 95%, var(--foreground));
   --app-main: #0a0a0a;
-  --app-main-material: color-mix(in srgb, var(--app-main) 90%, transparent);
   --shadow-border-opacity: 0.12;
   --shadow-blur-opacity: 0.1;
 }
@@ -568,8 +549,7 @@
     margin: 0;
     overflow: hidden;
     overscroll-behavior: none;
-    /* Transparent to expose NSVisualEffect vibrancy; panels own their fills and the main area stays opaque. */
-    background: transparent;
+    background: var(--app-main);
   }
   html {
     font-size: 15px;
@@ -707,6 +687,7 @@
 
 /* Native window-drag region; interactive children opt out. */
 *[data-drag-region] {
+  --app-region: drag;
   app-region: drag;
   -webkit-app-region: drag;
 }
@@ -716,6 +697,7 @@
 [data-drag-region] select,
 [data-drag-region] a,
 [data-drag-region] [data-no-window-drag] {
+  --app-region: no-drag;
   app-region: no-drag;
   -webkit-app-region: no-drag;
 }
@@ -726,22 +708,30 @@
 [data-selectable-context] {
   user-select: text;
   -webkit-user-select: text;
+  --app-region: no-drag;
   app-region: no-drag;
   -webkit-app-region: no-drag;
 }
 
-/* Desktop chrome. Native macOS traffic lights stay native; the topbar reserves
-   their space and the app content starts below it. Light uses :root shadcn
-   tokens for main content; dark overrides both chrome and semantic tokens. */
+/* Desktop chrome. Each pane is one surface from the window's top edge to its
+   bottom; the topbar is a transparent layer of controls over them. Painting a
+   separate strip here stacks translucent fills and shows as a band.
+   52px centers the controls on the native traffic lights. */
 .codex-shell {
-  --codex-topbar-h: 46px;
+  --codex-topbar-h: 52px;
+  /* Native controls on the left, then a gap. MyGo reports 0 in full screen. */
+  --window-controls: calc(var(--mygo-titlebar-inset-left, 79px) + 9px);
+  --topbar-controls: calc(var(--window-controls) + 98px);
+  --workspace-ease: cubic-bezier(0.2, 0.76, 0.24, 1);
+  --workspace-slide: 210ms var(--workspace-ease);
+  --workspace-line: color-mix(in srgb, var(--foreground) 9%, transparent);
+  --workspace-leading: calc(var(--topbar-controls) + 10px);
+  --workspace-trailing: 126px;
   --win-control-w: 46px;
   --codex-sidebar-width-current: var(--sidebar-width);
-  --codex-reply-ideas-width: var(--reply-ideas-width, 400px);
-  --codex-reply-ideas-width-current: 0px;
+  --codex-detail-width: var(--detail-width, 400px);
+  --codex-detail-width-current: 0px;
   --codex-main-bg: var(--app-main);
-  --codex-main-material: var(--app-main-material);
-  --codex-topbar-bg: var(--app-topbar);
   --codex-sidebar-bg: var(--app-sidebar);
   --codex-sidebar-fg: var(--sidebar-foreground);
   --codex-sidebar-muted: color-mix(
@@ -780,17 +770,16 @@
   display: grid;
   grid-template-columns:
     var(--codex-sidebar-width-current) minmax(0, 1fr)
-    var(--codex-reply-ideas-width-current);
+    var(--codex-detail-width-current);
   grid-template-rows: var(--codex-topbar-h) minmax(0, 1fr);
   height: 100%;
   min-height: 100vh;
   overflow: hidden;
   background: var(--app-shell);
   color: var(--foreground);
-  transition: grid-template-columns 0.22s cubic-bezier(0.2, 0, 0, 1);
+  transition: grid-template-columns var(--workspace-slide);
 }
 .dark .codex-shell {
-  --codex-main-material: var(--app-main-material);
   --codex-sidebar-active: color-mix(
     in srgb,
     var(--sidebar-foreground) 12%,
@@ -798,25 +787,25 @@
   );
   --codex-sidebar-edit-bg: color-mix(in srgb, var(--sidebar) 70%, transparent);
 }
-.codex-shell[data-sidebar-collapsed="true"] {
+.codex-shell[data-sidebar-collapsed="true"],
+.codex-shell[data-drawer="true"] {
   --codex-sidebar-width-current: 0px;
 }
-.codex-shell[data-reply-ideas-open="true"] {
-  --codex-reply-ideas-width-current: var(--codex-reply-ideas-width);
+.codex-shell[data-detail-open="true"] {
+  --codex-detail-width-current: var(--codex-detail-width);
 }
 /* Small-window mode: a compact, chat-only panel (Gemini-style). The OS window
    is shrunk in App.tsx; here the chrome collapses to just the topbar + a
    full-bleed chat column. */
 .codex-shell[data-compact="true"] {
   --codex-sidebar-width-current: 0px;
-  --codex-reply-ideas-width-current: 0px;
+  --codex-detail-width-current: 0px;
 }
-.codex-shell[data-compact="true"] .codex-sidebar,
-.codex-shell[data-compact="true"] .reply-ideas-panel {
+.codex-shell[data-compact="true"] .codex-sidebar {
   display: none;
 }
 .codex-shell[data-compact="true"] .codex-main {
-  grid-row: 1 / -1;
+  padding-top: 0;
   margin: 0;
   border: none;
   border-radius: 0;
@@ -834,7 +823,6 @@
   top: 0;
   left: 0;
   right: 0;
-  background: transparent;
 }
 .codex-shell[data-compact="true"] .codex-topbar::before {
   content: "";
@@ -878,38 +866,45 @@
   );
 }
 .codex-shell[data-sidebar-resizing="true"],
-.codex-shell[data-reply-ideas-resizing="true"] {
-  transition: none;
+.codex-shell[data-detail-resizing="true"] {
+  --workspace-slide: 0s;
 }
 .codex-topbar {
   grid-column: 1 / -1;
   grid-row: 1;
   position: relative;
-  z-index: 40;
+  /* Above the floating sidebar, whose top edge carries the same controls. */
+  z-index: 43;
   display: grid;
-  grid-template-columns: 132px minmax(0, 1fr) 132px;
+  grid-template-columns: subgrid;
+  user-select: none;
+  -webkit-user-select: none;
   align-items: center;
   height: var(--codex-topbar-h);
-  background: var(--codex-topbar-bg);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
 }
+/* Spans the sidebar: the toggle follows the window controls, back and forward
+   keep to the sidebar's edge and slide in with it. */
 .codex-topbar-left {
   position: absolute;
   display: flex;
   align-items: center;
-  top: 8px;
-  left: 92px;
-  z-index: 1;
-  gap: 0;
+  height: 100%;
+  width: var(--sidebar-width);
+  padding: 0 8px 0 var(--window-controls);
+  transition: width var(--workspace-slide);
+}
+.codex-topbar-left > :first-child {
+  margin-right: auto;
+}
+.codex-shell[data-sidebar-collapsed="true"] .codex-topbar-left {
+  width: var(--topbar-controls);
 }
 .codex-topbar-right {
   position: absolute;
   display: flex;
   align-items: center;
-  top: 8px;
+  height: 100%;
   right: 12px;
-  z-index: 1;
 }
 .codex-topbar-group {
   display: flex;
@@ -921,12 +916,11 @@
   margin: 0 6px;
   background: color-mix(in srgb, var(--codex-border) 70%, transparent);
 }
-/* Windows uses the native OS title bar (window controls live top-right, and
-   there are no macOS traffic lights top-left), so reclaim the left gap the
-   topbar reserved for them. Glass is also force-disabled on Windows
-   (see theme-provider) per the no-vibrancy decision. */
-:root[data-platform="windows"] .codex-topbar-left {
-  left: 12px;
+/* Keep clear of caption controls and leave a stable native drag area. */
+:root[data-platform="windows"] .codex-shell {
+  --codex-topbar-h: 48px;
+  --window-controls: 8px;
+  --workspace-trailing: calc(3 * var(--win-control-w) + 126px);
 }
 /* Frameless Windows window draws its own caption controls flush in the top-right
    corner (full chrome height); shift the app's own right-side actions left to
@@ -972,19 +966,22 @@
 }
 .codex-titlebar {
   grid-column: 1 / -1;
+  grid-row: 1;
   display: flex;
   height: var(--codex-topbar-h);
   min-width: 0;
   align-items: center;
-  justify-content: center;
-  padding: 0 136px;
+  padding-left: max(var(--workspace-leading), calc(var(--codex-sidebar-width-current) + 20px));
+  padding-right: var(--workspace-trailing);
+  transition: padding-left var(--workspace-slide);
   color: var(--codex-titlebar-fg);
-  font-size: var(--font-size-body);
-  font-weight: 650;
+  font-size: 14px;
+  font-weight: 600;
   pointer-events: none;
 }
 .codex-titlebar span {
   max-width: min(560px, 100%);
+  animation: workspace-title 140ms var(--workspace-ease);
 }
 .codex-chrome-button {
   width: 30px;
@@ -1006,11 +1003,13 @@
 }
 .codex-sidebar {
   grid-column: 1;
-  grid-row: 2;
+  grid-row: 1 / -1;
   position: relative;
+  padding-top: var(--codex-topbar-h);
   min-width: 0;
   overflow: hidden;
   background: var(--codex-sidebar-bg);
+  box-shadow: inset -1px 0 var(--workspace-line);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   color: var(--codex-sidebar-fg);
@@ -1021,11 +1020,11 @@
   height: 100%;
   min-height: 0;
   flex-direction: column;
-  padding: 4px 4px 8px;
+  padding: 2px 7px 10px;
   overflow: hidden;
   transition:
     opacity 0.18s ease,
-    transform 0.22s cubic-bezier(0.2, 0, 0, 1);
+    transform var(--workspace-slide);
 }
 .codex-sidebar-track {
   display: grid;
@@ -1033,7 +1032,7 @@
   min-height: 0;
   flex: 1;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  transition: transform 0.24s cubic-bezier(0.2, 0, 0, 1);
+  transition: transform var(--workspace-slide);
 }
 .codex-sidebar-track[data-mode="settings"] {
   transform: translateX(-50%);
@@ -1053,69 +1052,82 @@
 }
 .codex-main {
   grid-column: 2;
-  grid-row: 2;
+  grid-row: 1 / -1;
   min-width: 0;
-  margin: 0 var(--panel-inset) var(--panel-inset) var(--panel-gap);
-  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
-  border-radius: var(--radius-panel);
+  padding-top: var(--codex-topbar-h);
   background: var(--codex-main-bg);
-  box-shadow: var(--shadow-minimal);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
 }
 .codex-secondary-view {
   min-height: 0;
   flex: 1;
   /* A suspended WebView can hold the first animation frame indefinitely. */
 }
-.reply-ideas-panel {
+.detail-panel {
   grid-column: 3;
-  grid-row: 2;
+  grid-row: 1 / -1;
+  padding-top: var(--codex-topbar-h);
   position: relative;
   min-width: 0;
   overflow: hidden;
-  margin: 0 var(--panel-inset) var(--panel-inset) 0;
-  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
-  border-radius: var(--radius-panel);
+  border-left: 1px solid var(--workspace-line);
   background: var(--codex-main-bg);
-  box-shadow: var(--shadow-minimal);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   color: var(--codex-sidebar-fg);
 }
 
-:root[data-glass="on"] .codex-shell {
-  background: transparent;
-  /* One blur region spanning the whole chrome: the topbar and sidebar are
-     adjacent grid items, so blurring each separately leaves a seam at their
-     shared edge (each backdrop-filter can't sample across its own box). Blur
-     the shell once instead; topbar/sidebar just go transparent over it. */
-  backdrop-filter: saturate(160%) blur(22px);
-  -webkit-backdrop-filter: saturate(160%) blur(22px);
-}
-
-:root[data-glass="on"] .codex-topbar,
-:root[data-glass="on"] .codex-sidebar {
-  background: transparent;
-}
-
-:root[data-glass="on"] .codex-main,
-:root[data-glass="on"] .reply-ideas-panel {
-  background: var(--codex-main-material);
-  backdrop-filter: saturate(180%) blur(28px);
-  -webkit-backdrop-filter: saturate(180%) blur(28px);
-}
-.reply-ideas-panel-content {
-  width: 100%;
+.detail-slot {
   height: 100%;
-  animation: reply-ideas-content-in 0.24s cubic-bezier(0.2, 0, 0, 1) both;
+}
+.detail-content {
+  display: flex;
+  flex-direction: column;
+  width: var(--detail-width);
+  height: 100%;
+  animation: detail-content-in var(--workspace-slide);
+}
+.detail-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 20px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px 20px 32px;
+}
+.detail-body > * {
+  flex-shrink: 0;
+}
+.codex-sidebar-actions kbd {
+  margin-left: auto;
+  font: inherit;
+  color: var(--codex-sidebar-muted);
+  font-size: 12px;
+}
+.workspace-nav-rule {
+  margin: 7px 9px;
+  height: 1px;
+  background: var(--workspace-line);
+}
+.codex-sidebar-actions .codex-sidebar-list {
+  padding-bottom: 0;
+}
+.codex-sidebar-actions .codex-collapsible-inner {
+  padding-left: 18px;
+}
+.codex-sidebar-actions .codex-collapsible-inner::before {
+  left: 17px;
+}
+.codex-sidebar-actions .codex-collapsible-inner .codex-sidebar-action {
+  height: 31px;
 }
 .codex-sidebar-actions {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   flex: 0 0 auto;
-  gap: 3px;
-  padding: 0 4px 12px;
+  gap: 2px;
+  padding: 0 4px 8px;
 }
 .codex-sidebar-action,
 .codex-sidebar-row,
@@ -1143,11 +1155,18 @@
   align-items: center;
   width: 1rem;
 }
+.codex-sidebar :is(.codex-sidebar-action,.codex-section-heading,.codex-sidebar-row) {
+  border-radius: 9px;
+  transition: background-color 110ms ease-out;
+}
 .codex-sidebar-action:hover,
-.codex-sidebar-action[data-active="true"],
 .codex-section-heading:hover,
-.codex-sidebar-row:hover,
+.codex-sidebar-row:hover {
+  background: var(--codex-sidebar-hover);
+}
+.codex-sidebar-action[data-active="true"],
 .codex-sidebar-row[data-active="true"] {
+  font-weight: 560;
   background: var(--codex-sidebar-active);
   color: var(--codex-sidebar-fg);
 }
@@ -1160,9 +1179,8 @@
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 4px 48px;
-  mask-image: linear-gradient(to bottom, black calc(100% - 52px), transparent 100%);
-  -webkit-mask-image: linear-gradient(to bottom, black calc(100% - 52px), transparent 100%);
+  padding: 0 4px 10px;
+  scrollbar-width: thin;
 }
 .codex-sidebar-learning {
   flex: 0 0 auto;
@@ -1219,9 +1237,9 @@
 .codex-section-label {
   height: 28px;
   padding: 0 10px;
-  color: var(--codex-sidebar-fg);
-  font-size: var(--font-size-caption);
-  font-weight: 650;
+  color: var(--codex-sidebar-muted);
+  font-size: 12px;
+  font-weight: 550;
 }
 .codex-section-label {
   display: flex;
@@ -1297,8 +1315,9 @@
   position: absolute;
   inset: 0 0 0 auto;
   z-index: 2;
-  width: 4px;
+  width: 6px;
   cursor: col-resize;
+  touch-action: none;
 }
 .codex-sidebar-resizer::after {
   position: absolute;
@@ -1310,10 +1329,12 @@
   background: transparent;
   content: "";
 }
-.codex-sidebar-resizer:hover::after {
-  background: var(--codex-sidebar-resizer-hover);
+.codex-sidebar-resizer:hover::after,
+.codex-sidebar-resizer:focus-visible::after {
+  width: 2px;
+  background: var(--primary);
 }
-.reply-ideas-resizer {
+.detail-resizer {
   position: absolute;
   inset: 0 auto 0 -5px;
   z-index: 3;
@@ -1325,7 +1346,7 @@
   cursor: col-resize;
   touch-action: none;
 }
-.reply-ideas-resizer::after {
+.detail-resizer::after {
   position: absolute;
   top: 10px;
   bottom: 10px;
@@ -1335,13 +1356,53 @@
   background: transparent;
   content: "";
 }
-.reply-ideas-resizer:hover::after,
-.reply-ideas-resizer:focus-visible::after {
+.detail-resizer:hover::after,
+.detail-resizer:focus-visible::after {
   background: var(--codex-sidebar-resizer-hover);
 }
-.reply-ideas-resizer:focus-visible {
+.detail-resizer:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: -2px;
+}
+
+/* The learner's own words: a quiet neutral block, so the correction inside it is
+   the only thing with color. */
+.user-bubble {
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--foreground) 7%, transparent);
+}
+
+/* Message actions rest until the message is pointed at or focused. They keep
+   their space, so nothing moves, and stay in the accessibility tree. */
+.quiet-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 30px;
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+.message-row:hover > .quiet-actions,
+.message-row:hover > * > .quiet-actions,
+.message-row[data-latest="true"] > .quiet-actions,
+.quiet-actions:has(:focus-visible),
+.quiet-actions:has([data-active="true"], [data-state="open"], [aria-busy="true"]) {
+  opacity: 1;
+}
+@media (hover: none) {
+  .quiet-actions {
+    opacity: 1;
+  }
+}
+
+/* Arriving at one message from somewhere else: outline it once. */
+.turn-revealed {
+  border-radius: 14px;
+  animation: turn-revealed 1.6s ease-out;
+}
+@keyframes turn-revealed {
+  0%, 60% { box-shadow: 0 0 0 8px color-mix(in srgb, var(--primary) 12%, transparent); }
+  100% { box-shadow: 0 0 0 8px transparent; }
 }
 
 /* Speaking indicator: three bars pulsing like a sound wave (inherits color). */
@@ -1375,13 +1436,14 @@
   }
 }
 /* ============================================================
-   Animation (Layer 2). Zero dependency: CSS keyframes + native View Transitions.
+   Animation (Layer 2). Zero dependency: CSS keyframes and Web Animations.
    All of it degrades to no animation under reduced motion.
    ============================================================ */
 
 /* Chat scroll mask: fades content at the top/bottom edges instead of hard clipping.
    The viewport-relative mask keeps stable fade edges while content scrolls. */
 .chat-scroll-mask {
+  padding-inline: max(16px, calc((100% - 780px) / 2));
   --chat-fade: 12px;
   -webkit-mask-image: linear-gradient(
     to bottom,
@@ -1422,22 +1484,80 @@
   animation: hint-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-@keyframes reply-ideas-content-in {
+@keyframes detail-content-in {
   from {
     transform: translateX(10px);
     opacity: 0.72;
   }
 }
 
+/* The same navigation tree floats over small workspaces. Hidden controls
+   are inert immediately even when the exit transition is still visible. */
+.codex-shell[data-drawer="true"] .codex-sidebar {
+  position: absolute;
+  grid-column: 1 / -1;
+  inset: 0 auto 0 0;
+  z-index: 42;
+  width: var(--sidebar-width);
+  background: var(--app-sidebar);
+  transition: transform var(--workspace-slide), box-shadow var(--workspace-slide);
+}
+.codex-shell[data-drawer="true"][data-sidebar-collapsed="true"] .codex-sidebar {
+  transform: translateX(-100%);
+}
+.codex-shell[data-floating="true"] .codex-sidebar {
+  box-shadow: 6px 10px 35px rgb(0 0 0 / 13%);
+}
+.codex-shell[data-floating="true"] {
+  --workspace-leading: calc(var(--sidebar-width) + 20px);
+}
+.workspace-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 41;
+  background: rgb(15 22 36 / 12%);
+  animation: workspace-dim 150ms ease;
+}
+.codex-shell[data-inspector-page="true"] .detail-panel {
+  grid-column: 1 / -1;
+  z-index: 39;
+  border: none;
+}
+.codex-shell[data-inspector-page="true"] {
+  --codex-detail-width-current: 0px;
+}
+.codex-shell[data-inspector-page="true"] .detail-content {
+  width: 100%;
+  max-width: 680px;
+  margin-inline: auto;
+}
+.codex-shell[data-inspector-page="true"] .codex-main {
+  visibility: hidden;
+}
+.workspace-search {
+  animation: workspace-dim 120ms ease-out;
+}
+.workspace-search > div {
+  animation: workspace-dialog 175ms cubic-bezier(.2,.78,.25,1);
+}
+@keyframes workspace-dialog {
+  from { opacity: .75; transform: translateY(-7px) scale(.985); }
+}
+@keyframes workspace-dim {
+  from { opacity: 0; }
+}
+@keyframes workspace-title {
+  from { opacity: .65; transform: translateY(2px); }
+}
 @media (prefers-reduced-transparency: reduce) {
-  :root[data-glass="on"] .reply-ideas-panel {
-    background: var(--codex-main-bg);
+  .codex-shell[data-compact="true"] .codex-topbar::before {
+    background: var(--app-main);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
+    mask-image: none;
+    -webkit-mask-image: none;
   }
 }
-
-/* Chat routes still switch directly; settings/profile subpages get a subtle drill-down entry. */
 
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -1450,24 +1570,143 @@
   }
 }
 
-/* Keep window chrome continuous around the three workspace surfaces. */
-[data-drag-region] { --app-region: drag; }
-[data-drag-region] :is(button,input,textarea,select,a,[data-no-window-drag]) { --app-region: no-drag; }
-:root .codex-shell[data-compact="false"] {
-  --radius-panel: 20px;
-  --panel-gap: 12px;
-  --panel-inset: 12px;
-  --codex-topbar-bg: transparent;
-  --codex-sidebar-active: color-mix(in srgb,var(--foreground) 8%, transparent);
-  background: linear-gradient(160deg,var(--muted),color-mix(in srgb,var(--muted) 93%,#749cc6));
+/* Use the actual conversation editor on the start page. No second draft
+   field or focus hand-off is needed when the first turn is submitted. */
+.chat-workspace {
+  container-type: inline-size;
 }
-:root .codex-shell[data-sidebar-collapsed="false"] .codex-sidebar {
-  margin: 0 0 var(--panel-inset) var(--panel-inset);
-  border-radius: var(--radius-panel);
-  background: color-mix(in srgb,var(--card) 78%,transparent);
-  box-shadow:var(--shadow-minimal);
+.chat-compose-wrap {
+  width: 100%;
+  max-width: 804px;
+  align-self: center;
 }
-.codex-sidebar .codex-sidebar-content { width:100%; padding:10px 7px; }
+.chat-compose {
+  border-radius: 19px;
+  box-shadow: 0 3px 11px rgb(0 0 0 / 4%);
+}
+.chat-compose:focus-within {
+  border-color: color-mix(in srgb, var(--primary) 58%, var(--border));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 7%, transparent);
+}
+.chat-compose textarea::placeholder {
+  color: var(--foreground-70);
+}
+.chat-compose-wrap .text-ui-chat {
+  font-size: 16px;
+}
+.chat-workspace[data-start="true"] {
+  overflow-y: auto;
+  padding: 24px 0 38px;
+  scroll-padding-block: 16px;
+}
+.chat-workspace[data-start="true"] .chat-transcript {
+  display: none;
+}
+.chat-workspace[data-start="true"] .chat-compose-wrap {
+  max-width: 704px;
+  padding-bottom: 0;
+}
+.chat-workspace[data-start="true"] .chat-compose-wrap .bottom-full {
+  bottom: auto;
+  top: 100%;
+  margin-top: 5px;
+}
+.chat-workspace[data-start="true"] .chat-compose-wrap [role="listbox"] {
+  max-height: min(28vh, 200px);
+}
+.start-prompt {
+  display: flex;
+  flex: none;
+  margin: auto 20px 17px;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  font-size: clamp(21px, 4cqw, 28px);
+  line-height: 1.28;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+.start-suggestions {
+  margin: 16px auto auto;
+  padding: 0 16px 5vh;
+  max-width: 704px;
+  width: 100%;
+  flex: none;
+}
+.start-shortcuts {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+.start-scenes { display: contents; }
+.start-shortcut {
+  display: inline-flex;
+  max-width: min(100%, 230px);
+  padding: 8px 14px;
+  gap: 7px;
+  align-items: center;
+  font-size: var(--font-size-body);
+  line-height: 18px;
+  font-weight: 500;
+  border: 1px solid var(--workspace-line);
+  border-radius: 24px;
+  transition: background-color 110ms;
+}
+.start-shortcut svg { flex: none; }
+.start-shortcut:hover, .start-more summary:hover { background: var(--muted); }
+.start-shortcut:active { background: var(--codex-sidebar-active); }
+.start-more { margin-top: 12px; }
+.start-more summary {
+  list-style: none;
+  cursor: pointer;
+  width: fit-content;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  color: var(--foreground-70);
+  font-size: 12px;
+  margin: 0 auto;
+}
+.start-more summary::-webkit-details-marker { display: none; }
+.start-more[open] summary svg { transform: rotate(180deg); }
+.start-more[open] > div { animation: workspace-title 150ms ease-out; }
+.start-more[open] > div:first-of-type { gap: 0; margin-bottom: 18px; }
+.codex-shell[data-compact="true"] .chat-workspace[data-start="true"] {
+  padding-top: calc(var(--codex-topbar-h) + 16px);
+}
+@container (max-width: 490px) {
+  .start-prompt { margin-inline: 18px; gap: 6px; }
+  .start-shortcuts { gap: 7px; }
+  .start-shortcut { padding: 7px 11px; }
+  .start-suggestions { padding-bottom: 0; }
+  .start-prompt img { width: 34px; height: 34px; }
+}
+.practice-row { display: flex; align-items: center; margin-inline: -10px; border-radius: 10px; }
+.practice-row:hover { background: var(--muted); }
+.practice-row-main {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  gap: 12px;
+  align-items: center;
+  padding: 9px 10px;
+  text-align: start;
+  border-radius: inherit;
+}
+.practice-row-main > svg { color: var(--foreground-70); }
+.practice-row-actions { display: flex; padding-inline-end: 6px; opacity: 0; transition: opacity 110ms; }
+.practice-row:hover .practice-row-actions,
+.practice-row:focus-within .practice-row-actions { opacity: 1; }
+@media (hover: none) { .practice-row-actions { opacity: 1; } }
+
+.scene-dialog[open] { animation: workspace-dialog 170ms var(--workspace-ease); }
+
 .scene-dialog {
   margin:auto; width:min(620px,92vw); max-height:85vh; overflow:auto;
   color:var(--foreground); background:var(--card); border-radius:22px;
@@ -1487,23 +1726,65 @@
 .scene-tile[data-category="campus"],.scene-tile[data-category="life"] {--tint:#2b967a}
 .scene-tile[data-category="work"] {--tint:#7a72cf}
 .scene-tile:hover {background:color-mix(in srgb,var(--tint) 22%,var(--card))}
-@media(max-width:540px){.scene-grid{grid-template-columns:1fr}.scene-tile{flex-direction:row;align-items:center;padding:10px}}
-
-.welcome-layout {
-  display:grid; grid-template-columns: minmax(210px, 28%) minmax(0,1fr);
-  margin:auto; min-height:100%; max-width:1320px;
+@media (max-width: 540px) {
+  .scene-grid { grid-template-columns: 1fr; }
+  .scene-tile { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 2px 12px; padding: 10px 14px; }
+  .scene-tile > :first-child { grid-row: span 2; }
+  .scene-tile > :nth-child(2):last-child { grid-row: span 2; }
 }
-.welcome-side {padding:clamp(24px,4vw,64px);background:linear-gradient(155deg,color-mix(in srgb,var(--primary) 9%,var(--card)),var(--muted));display:flex;flex-direction:column;justify-content:space-between;gap:36px}
-.welcome-side li {display:flex;align-items:center;gap:12px;color:var(--muted-foreground)}
-.welcome-side li span {border-radius:100%;display:grid;place-items:center;width:28px;height:28px;background:var(--background);font-size:13px}
-.welcome-side li[aria-current] {color:var(--foreground);font-weight:600}
-.welcome-side li[aria-current] span {color:var(--primary-foreground);background:var(--primary)}
-.welcome-body {margin:auto;display:flex;flex-direction:column;gap:28px;padding:48px 32px;width:min(100%,580px);min-width:0}
-.welcome-dialogue {display:flex;align-items:center;gap:16px;padding:24px;border-radius:20px;background:color-mix(in srgb,#d59c55 14%,var(--card))}
-.welcome-dialogue strong {font-size:12px;color:var(--muted-foreground)}
-.welcome-dialogue p {font-size:18px;margin-top:4px}
-.welcome-answer {text-align:start;border-radius:14px;border:1px solid var(--border);padding:16px 20px;font-size:16px}
-.welcome-answer:hover {background:var(--muted)}
-.welcome-answer[data-answer="right"] {border-color:#209c74;background:#209c7415}
-.welcome-answer[data-answer="wrong"] {border-color:#cd7845;background:#cd784515}
-@media(max-width:680px){.welcome-layout{display:block}.welcome-side{padding:44px 22px 16px;display:grid;grid-template-columns:1fr 1fr;gap:16px}.welcome-side ol{display:none}.welcome-body{padding:24px}}
+
+.welcome-body {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  width: min(100%, 580px);
+  min-width: 0;
+  min-height: min(100%, 720px);
+  margin: auto;
+  padding: 56px 32px 28px;
+}
+/* Takes the spare height, so the buttons stay put between steps. */
+.welcome-step {
+  flex: 1;
+}
+.welcome-choice {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 11px 14px;
+  text-align: start;
+}
+.welcome-choice:hover,
+.welcome-choice[aria-expanded="true"] {
+  background: var(--foreground-5);
+}
+.welcome-level {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  border-radius: 10px;
+  padding: 9px 12px;
+  cursor: pointer;
+}
+.welcome-level:hover {
+  background: var(--foreground-3);
+}
+.welcome-level:has(:checked) {
+  background: color-mix(in srgb, var(--primary) 18%, transparent);
+}
+.welcome-level:has(:focus-visible) {
+  outline: 2px solid var(--ring);
+}
+.welcome-progress {
+  display: flex;
+  gap: 8px;
+}
+.welcome-progress li {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--foreground-20);
+}
+.welcome-progress li[aria-current] {
+  background: var(--foreground);
+}

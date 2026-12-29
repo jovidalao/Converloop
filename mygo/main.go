@@ -39,12 +39,14 @@ type message struct {
 var stream = mygo.NewEvent[message]("converloop-stream")
 
 type Desktop struct {
-	window  *mygo.Window
-	input   io.WriteCloser
-	write   sync.Mutex
-	seq     atomic.Uint64
-	pending sync.Map
-	done    chan struct{}
+	window           *mygo.Window
+	mainFrame        *mygo.Rectangle
+	restoreMaximized bool
+	input            io.WriteCloser
+	write            sync.Mutex
+	seq              atomic.Uint64
+	pending          sync.Map
+	done             chan struct{}
 }
 
 func (d *Desktop) start() (func(), error) {
@@ -161,15 +163,18 @@ func (d *Desktop) Invoke(ctx context.Context, command, args string) (string, err
 func (d *Desktop) chrome(command, args string) (any, error) {
 	w := d.window
 	var a struct {
-		Size     struct{ Width, Height int }
-		Position struct{ X, Y int }
-		Theme    mygo.ThemeSource
-		URL      string
+		Size             struct{ Width, Height int }
+		Position         struct{ X, Y int }
+		Theme            mygo.ThemeSource
+		Compact, Animate bool
+		URL              string
 	}
 	if err := json.Unmarshal([]byte(args), &a); err != nil {
 		return nil, err
 	}
 	switch command {
+	case "window_set_compact":
+		return d.setCompact(a.Compact, a.Animate), nil
 	case "window_minimize":
 		w.Minimize()
 	case "window_close":

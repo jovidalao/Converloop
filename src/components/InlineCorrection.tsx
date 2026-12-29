@@ -1,30 +1,11 @@
-import {
-  BookOpenIcon,
-  CheckIcon,
-  InfoIcon,
-  LanguagesIcon,
-  RefreshCwIcon,
-  SparklesIcon,
-} from "lucide-react";
-import {
-  type Dispatch,
-  type ReactNode,
-  type SetStateAction,
-  useState,
-} from "react";
-import { useTranslation } from "@/i18n";
-import { cn } from "@/lib/utils";
+import { CheckIcon, RefreshCwIcon } from "lucide-react";
+import type { MouseEvent, ReactNode } from "react";
+import { type TFunction, useTranslation } from "@/i18n";
 import type { Issue, TutorAnalysis } from "../agents/schema";
-import { useConfig } from "../config";
+import { DetailBody, DetailQuote, DetailSection } from "./Detail";
 import { SpeakableText } from "./SpeakButton";
 import { Button } from "./ui/button";
 import { Spinner } from "./ui/spinner";
-
-export const SEVERITY_COLOR: Record<Issue["severity"], string> = {
-  minor: "text-ui-muted",
-  moderate: "text-warning",
-  major: "text-destructive",
-};
 
 type DiffSegment =
   | { kind: "same"; text: string }
@@ -54,7 +35,7 @@ function indexOfWord(hay: string, needle: string, from: number): number {
 
 // Rebuild the original sentence into an inline diff from the issues: wrong spans
 // get a red strikethrough followed by the green correction. Issues that can't be
-// located are skipped (they still appear under "Grammar details"), so it always
+// located are skipped (they still appear in the correction detail), so it always
 // renders.
 export function buildDiffSegments(
   original: string,
@@ -210,30 +191,12 @@ function DiffView({ segments }: { segments: DiffSegment[] }) {
 export function UserSentence({
   text,
   analysis,
-  nativeLanguage,
 }: {
   text: string;
   analysis: TutorAnalysis | null;
-  nativeLanguage?: string;
 }) {
-  const { t } = useTranslation();
-  // Native-language / mixed turn: show as-is + a badge (with the native language
-  // name), without the red/green diff.
-  if (analysis?.expression_gap) {
-    return (
-      <span className="align-middle">
-        <span
-          className="mr-1.5 inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-accent px-1.5 py-0.5 align-middle text-ui-caption font-semibold leading-none text-primary"
-          title={t("corrections.nativeInputTitle")}
-        >
-          <LanguagesIcon size={12} />
-          {nativeLanguage?.trim() || t("corrections.nativeFallback")}
-        </span>
-        {text}
-      </span>
-    );
-  }
-  if (!analysis) return <>{text}</>;
+  // Native-language and mixed turns have no target sentence to compare with.
+  if (!analysis || analysis.expression_gap) return <>{text}</>;
 
   // Precise issue-span diff takes priority.
   if (analysis.issues.length > 0) {
@@ -257,372 +220,242 @@ export function UserSentence({
   return <>{text}</>;
 }
 
-export function InlineCorrection({
-  analysis,
-  proseFeedback,
-  pending,
-  error,
-  diagnostic,
-  leading,
-  activePanelId,
-  setActivePanelId,
-  panelIds,
-  correction,
-  natural,
-  onRetry,
-}: {
+interface Feedback {
+  text: string;
   analysis: TutorAnalysis | null;
   proseFeedback?: string | null;
+  // Developer diagnostic for a degraded correction (failure chain, raw output
+  // previews). Kept behind a disclosure — never shown as the error line.
+  diagnostic?: string | null;
+  /** The idiomatic rewrite, when it differs from the corrected sentence. */
+  natural?: string | null;
+}
+
+/** Names what the detail holds, so the entry needs no icon to decode. Null: nothing to open. */
+export function correctionEntryLabel(
+  { text, analysis, proseFeedback, diagnostic, natural }: Feedback,
+  t: TFunction,
+): string | null {
+  if (analysis?.expression_gap) return t("corrections.howToSay");
+  if (analysis?.issues.length)
+    return t("corrections.changes", { n: analysis.issues.length });
+  if (hasCorrectedSentenceChange(text, analysis))
+    return t("corrections.correctedSentence");
+  if (natural) return t("corrections.polish");
+  if ((!analysis && proseFeedback?.trim()) || diagnostic?.trim())
+    return t("corrections.notes");
+  return null;
+}
+
+// The part of the action row that carries content, so it never hides: the entry
+// into the correction, "looks right", or a way to try again.
+export function CorrectionEntry({
+  feedback,
+  pending,
+  error,
+  open,
+  onOpen,
+  onRetry,
+}: {
+  feedback: Feedback;
   pending: boolean;
   error?: string | null;
-  // Developer diagnostic for a degraded correction (failure chain, raw output
-  // previews). Rendered behind a collapsed toggle — never as the error line.
-  diagnostic?: string | null;
-  // Other actions rendered earlier on the same row (play, redo, edit), to the left of
-  // the toggle buttons.
-  leading?: ReactNode;
-  activePanelId: string | null;
-  setActivePanelId: Dispatch<SetStateAction<string | null>>;
-  panelIds: {
-    gap?: string;
-    grammar?: string;
-  };
-  // Whole-sentence correction fallback: the bubble already shows an inline diff,
-  // but the action row still needs a concrete correction affordance instead of
-  // falling through to "no changes".
-  correction?: { text: string; open: boolean; onToggle: () => void };
-  // "Natural expression" toggle: the content shows inside the user's bubble (see
-  // ChatView); here we only provide the toggle button.
-  natural?: { open: boolean; onToggle: () => void };
-  /** Retry generating correction when no structured/prose feedback exists. */
+  open: boolean;
+  onOpen: (event: MouseEvent) => void;
   onRetry?: () => void;
 }) {
   const { t } = useTranslation();
-  const { actionLabels } = useConfig();
-  const [diagnosticOpen, setDiagnosticOpen] = useState(false);
-
-  const gap = analysis?.expression_gap ?? null;
-  const hasIssues = !!analysis && analysis.issues.length > 0;
-  const gapOpen = !!panelIds.gap && activePanelId === panelIds.gap;
-  const grammarOpen = !!panelIds.grammar && activePanelId === panelIds.grammar;
-  const togglePanel = (panelId: string | undefined) => {
-    if (!panelId) return;
-    setActivePanelId((current) => (current === panelId ? null : panelId));
-  };
-  const allCorrect = !!analysis && !gap && analysis.is_correct && !hasIssues;
-  const showPending = pending && !analysis && !proseFeedback;
-  const showProse = !analysis && !!proseFeedback?.trim();
-  // Catch-all so the row is never silently blank. Two real states fall through
-  // the cases above: analysis arrived with nothing actionable (no issues, gap,
-  // or natural rewrite — a model sometimes returns is_correct=false yet lists no
-  // issues), or no analysis came back at all without an error. Surface each.
-  const showFallback =
-    !showPending &&
-    !allCorrect &&
-    !gap &&
-    !hasIssues &&
-    !correction &&
-    !natural &&
-    !showProse &&
-    !error;
-  const showDiagnosticRetry = !!onRetry && !pending && !!diagnostic?.trim();
-  const showRetry =
-    !!onRetry && !pending && !analysis && !showProse && !showDiagnosticRetry;
-  const showUnavailableRetry = showRetry && showFallback && !analysis;
-
+  const { analysis } = feedback;
+  const label = correctionEntryLabel(feedback, t);
+  const praise = analysis?.is_correct ? analysis.highlight?.trim() : "";
+  if (pending && !analysis && !feedback.proseFeedback)
+    return (
+      <span
+        className="inline-flex items-center gap-1.5 px-1.5 text-ui-meta text-ui-muted"
+        aria-live="polite"
+      >
+        <Spinner className="size-3" />
+        {t("corrections.analyzing")}
+      </span>
+    );
   return (
-    <div
-      className="flex w-full flex-col items-end gap-1.5"
-      data-selectable-context
-    >
-      <div className="-mr-1 flex flex-wrap items-center justify-end gap-0.5">
-        {leading}
-        {showPending && (
-          <span
-            className="inline-flex items-center gap-1.5 px-0.5 py-0.5 text-ui-body text-ui-muted"
-            aria-live="polite"
-          >
-            <Spinner />
-            {t("corrections.analyzing")}
-          </span>
-        )}
-        {allCorrect && (
-          <span className="inline-flex items-center gap-1 px-1.5 py-1 text-ui-caption text-success">
-            <CheckIcon size={14} className="shrink-0" />
-            {/* Specific praise when the tutor spotted something notable; the plain check otherwise. */}
-            {analysis?.highlight?.trim() || t("corrections.correct")}
-          </span>
-        )}
-        {showDiagnosticRetry ? (
-          <Button
-            type="button"
-            variant="action"
-            size="action"
-            className="gap-1 px-1.5 py-1 text-ui-caption"
-            title={t("corrections.retry")}
-            aria-label={t("corrections.retry")}
-            onClick={onRetry}
-          >
-            <RefreshCwIcon className="size-3.5" />
-            <span>{t("corrections.retry")}</span>
-          </Button>
-        ) : showUnavailableRetry ? (
-          <Button
-            type="button"
-            variant="action"
-            size="action"
-            className="gap-1 px-1.5 py-1 text-ui-caption text-ui-muted"
-            title={t("corrections.retry")}
-            aria-label={t("corrections.retry")}
-            onClick={onRetry}
-          >
-            <InfoIcon size={14} />
-            <span>{t("corrections.unavailable")}</span>
-            <RefreshCwIcon className="size-3.5" />
-          </Button>
-        ) : showRetry ? (
-          <Button
-            type="button"
-            variant="action"
-            size="action"
-            title={t("corrections.retry")}
-            aria-label={t("corrections.retry")}
-            onClick={onRetry}
-          >
-            <RefreshCwIcon />
-            {actionLabels && (
-              <span data-compact-label>{t("corrections.retry")}</span>
-            )}
-          </Button>
-        ) : null}
-        {showFallback && !showUnavailableRetry && (
-          <span className="inline-flex items-center gap-1 px-1.5 py-1 text-ui-caption text-ui-muted">
-            {analysis ? <CheckIcon size={14} /> : <InfoIcon size={14} />}
-            {analysis
-              ? t("corrections.noChanges")
-              : t("corrections.unavailable")}
-          </span>
-        )}
-        {gap && (
-          <Button
-            type="button"
-            variant="action"
-            size="action"
-            data-active={gapOpen}
-            aria-expanded={gapOpen}
-            title={t("corrections.explain")}
-            onClick={() => togglePanel(panelIds.gap)}
-          >
-            <LanguagesIcon />
-            {actionLabels && (
-              <span data-compact-label>{t("corrections.explain")}</span>
-            )}
-          </Button>
-        )}
-        {correction && (
-          <Button
-            type="button"
-            variant="action"
-            size="action"
-            data-active={correction.open}
-            aria-expanded={correction.open}
-            title={t("corrections.languageCorrection")}
-            onClick={correction.onToggle}
-          >
-            <BookOpenIcon />
-            {actionLabels && (
-              <span data-compact-label>
-                {t("corrections.languageCorrection")}
-              </span>
-            )}
-          </Button>
-        )}
-        {natural && (
-          <Button
-            type="button"
-            variant="action"
-            size="action"
-            data-active={natural.open}
-            aria-expanded={natural.open}
-            title={t("corrections.naturalExpression")}
-            onClick={natural.onToggle}
-          >
-            <SparklesIcon />
-            {actionLabels && (
-              <span data-compact-label>
-                {t("corrections.naturalExpression")}
-              </span>
-            )}
-          </Button>
-        )}
-        {hasIssues && (
-          <Button
-            type="button"
-            variant="action"
-            size="action"
-            data-active={grammarOpen}
-            aria-expanded={grammarOpen}
-            title={t("corrections.grammarDetails")}
-            onClick={() => togglePanel(panelIds.grammar)}
-          >
-            <BookOpenIcon />
-            {actionLabels && (
-              <span data-compact-label>{t("corrections.grammarDetails")}</span>
-            )}
-            <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-background px-1 text-ui-caption font-bold text-ui-muted">
-              {analysis?.issues.length ?? 0}
+    <>
+      {analysis && !label && (
+        <span
+          className="inline-flex items-center gap-1 px-1.5 text-ui-meta text-success-text"
+          title={praise ? undefined : t("corrections.correct")}
+        >
+          <CheckIcon size={14} className="shrink-0" />
+          {praise || (
+            <span className="sr-only">{t("corrections.correct")}</span>
+          )}
+        </span>
+      )}
+      {!analysis && !pending && (
+        <span
+          className="flex min-w-0 items-center gap-1 text-ui-meta text-ui-muted"
+          role={error ? "alert" : undefined}
+        >
+          {!label && (
+            <span className="line-clamp-2 px-1.5" title={error ?? undefined}>
+              {error || t("corrections.unavailable")}
             </span>
-          </Button>
-        )}
-      </div>
+          )}
+          {onRetry && (
+            <Button
+              type="button"
+              variant="action"
+              size="action"
+              title={t("corrections.retry")}
+              aria-label={t("corrections.retry")}
+              onClick={onRetry}
+            >
+              <RefreshCwIcon className="size-3.5" />
+            </Button>
+          )}
+        </span>
+      )}
+      {label && (
+        <Button
+          type="button"
+          variant="action"
+          size="action"
+          className="text-ui-muted hover:text-foreground"
+          data-active={open}
+          aria-expanded={open}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={onOpen}
+        >
+          {label}
+        </Button>
+      )}
+    </>
+  );
+}
 
-      {gap && gapOpen && (
-        <div className="flex w-full animate-in flex-col gap-2.5 rounded-lg border bg-card p-3 text-ui-body leading-normal shadow-sm fade-in-0 slide-in-from-bottom-1 duration-200">
-          <div className="flex flex-col gap-1">
-            <span className="text-ui-caption font-semibold uppercase tracking-wide text-ui-muted">
-              {t("corrections.naturalExpression")}
+function IssueList({ issues }: { issues: Issue[] }) {
+  const { t } = useTranslation();
+  return (
+    <ul className="m-0 flex list-none flex-col divide-y p-0">
+      {issues.map((issue, index) => (
+        <li key={index} className="flex flex-col gap-1.5 py-3.5 first:pt-0">
+          <div className="flex items-baseline gap-3">
+            <p
+              className="m-0 min-w-0 flex-1 text-ui-chat leading-snug"
+              data-selectable-context
+            >
+              <del className="text-destructive line-through decoration-destructive">
+                {issue.span_original}
+              </del>{" "}
+              <ins className="font-semibold text-success no-underline">
+                {issue.span_corrected}
+              </ins>
+            </p>
+            <span className="shrink-0 text-ui-caption text-ui-muted">
+              {t(`corrections.category.${issue.category}`)}
             </span>
-            <SpeakableText text={gap.target_expression} />
           </div>
-          {gap.template?.trim() &&
-            gap.template.trim() !== gap.target_expression.trim() && (
-              <div className="flex flex-col gap-1">
-                <span className="text-ui-caption font-semibold uppercase tracking-wide text-ui-muted">
-                  {t("corrections.expressionTemplate")}
-                </span>
-                <p className="m-0 font-mono text-ui-body text-foreground">
-                  {gap.template.trim()}
-                </p>
-              </div>
-            )}
-          <div className="flex flex-col gap-1">
-            <span className="text-ui-caption font-semibold uppercase tracking-wide text-ui-muted">
-              {t("corrections.explanationHeader")}
-            </span>
-            <p className="m-0 leading-relaxed text-foreground">
+          <p
+            className="m-0 text-ui-body leading-relaxed text-foreground-80"
+            data-selectable-context
+          >
+            {issue.explanation}
+          </p>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function CorrectionDetail({
+  turnId,
+  feedback: { text, analysis, proseFeedback, diagnostic, natural },
+  footer,
+}: {
+  turnId: string;
+  feedback: Feedback;
+  footer?: ReactNode;
+}) {
+  const { t } = useTranslation();
+  const gap = analysis?.expression_gap;
+  const corrected = analysis?.corrected?.trim();
+  const template = gap?.template?.trim();
+  return (
+    <DetailBody>
+      <DetailQuote text={text} turnId={turnId} />
+      {gap && (
+        <>
+          <DetailSection label={t("corrections.howToSay")}>
+            <SpeakableText text={gap.target_expression} />
+          </DetailSection>
+          <DetailSection>
+            <p className="m-0 text-ui-body leading-relaxed">
               {gap.explanation}
             </p>
-          </div>
+            {gap.usage_note?.trim() && (
+              <p className="m-0 text-ui-body leading-relaxed text-ui-muted">
+                {gap.usage_note.trim()}
+              </p>
+            )}
+          </DetailSection>
+          {template && template !== gap.target_expression.trim() && (
+            <DetailSection label={t("corrections.expressionTemplate")}>
+              <p className="m-0 text-ui-chat leading-snug">{template}</p>
+            </DetailSection>
+          )}
           {gap.key_items.length > 0 && (
-            <div className="flex flex-col gap-1">
-              <span className="text-ui-caption font-semibold uppercase tracking-wide text-ui-muted">
-                {t("corrections.keyItems")}
-              </span>
-              <div className="flex flex-wrap gap-1.5">
-                {gap.key_items.map((it, i) => (
-                  <span
-                    key={i}
-                    className="inline-flex items-baseline gap-1.5 rounded-md border bg-background px-2 py-1"
-                    title={it.gloss}
-                  >
-                    <span className="font-semibold text-foreground">
-                      {it.text}
-                    </span>
-                    <span className="text-ui-caption text-ui-muted">
-                      {it.gloss}
-                    </span>
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-          {gap.usage_note?.trim() && (
-            <p className="m-0 text-ui-body leading-snug text-ui-muted">
-              {gap.usage_note.trim()}
-            </p>
-          )}
-        </div>
-      )}
-
-      {correction?.open && (
-        <div className="flex w-full animate-in flex-col gap-1.5 rounded-lg border bg-card p-3 text-ui-body shadow-sm fade-in-0 slide-in-from-bottom-1 duration-200">
-          <span className="text-ui-caption font-semibold uppercase tracking-wide text-ui-muted">
-            {t("corrections.correctedSentence")}
-          </span>
-          <SpeakableText text={correction.text} />
-        </div>
-      )}
-
-      {hasIssues && grammarOpen && analysis && (
-        <div className="w-full animate-in rounded-lg border bg-card p-3 text-ui-body shadow-sm fade-in-0 slide-in-from-bottom-1 duration-200">
-          <ul className="m-0 flex list-none flex-col p-0">
-            {analysis.issues.map((iss, i) => (
-              <li
-                key={i}
-                className="border-t py-2.5 first:border-t-0 first:pt-0 last:pb-0"
-              >
-                <div className="mb-1.5 flex items-center gap-1.5">
-                  <span className="rounded bg-accent px-1.5 py-0.5 text-ui-caption font-semibold uppercase tracking-wide text-primary">
-                    {t(`corrections.category.${iss.category}`)}
-                  </span>
-                  <span
-                    className={cn(
-                      "text-ui-caption uppercase",
-                      SEVERITY_COLOR[iss.severity],
-                    )}
-                  >
-                    {t(`corrections.severity.${iss.severity}`)}
-                  </span>
-                </div>
-                <p className="m-0 text-ui-body">
-                  <del className="text-destructive line-through decoration-destructive">
-                    {iss.span_original}
-                  </del>
-                  <span
-                    className="mx-1.5 text-ui-caption text-ui-muted"
-                    aria-hidden
-                  >
-                    →
-                  </span>
-                  <ins className="font-medium text-success no-underline">
-                    {iss.span_corrected}
-                  </ins>
+            <DetailSection label={t("corrections.keyItems")}>
+              {gap.key_items.map((item) => (
+                <p key={item.text} className="m-0 text-ui-body leading-relaxed">
+                  <span className="font-semibold">{item.text}</span>{" "}
+                  <span className="text-ui-muted">{item.gloss}</span>
                 </p>
-                <p className="mt-1.5 mb-0 text-ui-body leading-snug text-ui-muted">
-                  {iss.explanation}
-                </p>
-              </li>
-            ))}
-          </ul>
-        </div>
+              ))}
+            </DetailSection>
+          )}
+        </>
       )}
-
-      {showProse && (
-        <div className="w-full animate-in rounded-lg border bg-card p-3 text-ui-body shadow-sm fade-in-0 slide-in-from-bottom-1 duration-200">
-          <pre className="m-0 whitespace-pre-wrap break-words font-sans text-foreground">
-            {proseFeedback!.trim()}
-          </pre>
-        </div>
+      {!gap &&
+        corrected &&
+        !analysis?.is_correct &&
+        corrected !== text.trim() && (
+          <DetailSection label={t("corrections.correctedSentence")}>
+            <SpeakableText text={corrected} />
+          </DetailSection>
+        )}
+      {natural && (
+        <DetailSection label={t("corrections.polish")}>
+          <SpeakableText text={natural} />
+        </DetailSection>
       )}
-
-      {error && (
-        <pre
-          className="m-0 max-w-full whitespace-pre-wrap break-words font-sans text-ui-body leading-snug text-destructive"
-          role="alert"
+      {!!analysis?.issues.length && (
+        <DetailSection
+          label={t("corrections.changes", { n: analysis.issues.length })}
         >
-          {error}
-        </pre>
+          <IssueList issues={analysis.issues} />
+        </DetailSection>
       )}
-
-      {diagnostic && (
-        <div className="flex w-full flex-col items-end gap-1">
-          <button
-            type="button"
-            onClick={() => setDiagnosticOpen((open) => !open)}
-            className="text-ui-caption text-ui-subtle transition-colors hover:text-ui-muted"
-          >
-            {showProse ? `${t("corrections.degraded")} · ` : ""}
-            {diagnosticOpen
-              ? t("corrections.hideDiagnostic")
-              : t("corrections.showDiagnostic")}
-          </button>
-          {diagnosticOpen && (
-            <pre className="m-0 max-w-full whitespace-pre-wrap break-words rounded-lg border bg-card p-3 text-ui-caption leading-snug text-ui-muted">
-              {diagnostic}
-            </pre>
-          )}
-        </div>
+      {!analysis && proseFeedback?.trim() && (
+        <DetailSection>
+          <p className="m-0 whitespace-pre-wrap break-words text-ui-body leading-relaxed">
+            {proseFeedback.trim()}
+          </p>
+          <p className="m-0 text-ui-caption text-ui-muted">
+            {t("corrections.degraded")}
+          </p>
+        </DetailSection>
       )}
-    </div>
+      {footer}
+      {diagnostic?.trim() && (
+        <details className="text-ui-caption text-ui-muted">
+          <summary className="w-fit cursor-pointer select-none">
+            {t("corrections.showDiagnostic")}
+          </summary>
+          <pre className="mt-2 whitespace-pre-wrap break-words font-mono leading-snug">
+            {diagnostic.trim()}
+          </pre>
+        </details>
+      )}
+    </DetailBody>
   );
 }

@@ -42,7 +42,10 @@ import {
   type ListeningSide,
   resolveListeningItemSpeech,
 } from "../tts/listening";
-import { loadConversationListeningItems } from "../tts/listening-source";
+import {
+  loadConversationListeningItems,
+  recentConversationIds,
+} from "../tts/listening-source";
 import {
   pauseSpeech,
   playSpeech,
@@ -90,8 +93,6 @@ import { Switch } from "./ui/switch";
 import { applyDictationHint, WordSlotsInput } from "./WordSlotsInput";
 
 const STORAGE_KEY = "lang-agent.dictation-review";
-// How many recent conversations to pre-select the first time, so the page is usable on open.
-const DEFAULT_RECENT = 20;
 const MEANING_PREFETCH_COUNT = 6;
 
 interface PersistedState {
@@ -584,11 +585,7 @@ export function DictationReviewView({
 
   // The most recently active conversations — the default selection until the learner picks their own.
   const recentIds = useMemo(
-    () =>
-      [...scopedConversations]
-        .sort((a, b) => b.updatedAt - a.updatedAt)
-        .slice(0, DEFAULT_RECENT)
-        .map((c) => c.id),
+    () => recentConversationIds(scopedConversations),
     [scopedConversations],
   );
 
@@ -1099,10 +1096,7 @@ export function DictationReviewView({
           <ProviderStatus onOpen={onOpenProviderSettings} kinds={["tts"]} />
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex min-w-0 items-center gap-4">
-              <h2 className="m-0 flex shrink-0 items-center gap-2.5 text-ui-title font-semibold">
-                <Repeat2Icon className="size-6 shrink-0 text-primary" />
-                {t("dictationReview.title")}
-              </h2>
+              <h2 className="sr-only">{t("dictationReview.title")}</h2>
               <div className="inline-flex shrink-0 rounded-md bg-muted p-0.5 text-ui-caption">
                 {(["audio", "meaning"] as const).map((m) => {
                   const ModeIcon = m === "audio" ? EarIcon : LanguagesIcon;

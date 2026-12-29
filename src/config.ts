@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { z } from "zod";
+import { staticT } from "./i18n";
 import { credentialExists } from "./keychain";
 import { createAnthropicProvider } from "./providers/anthropic";
 import { catalogEndpoints, mPlanModels } from "./providers/catalog";
@@ -247,6 +248,16 @@ interface ProviderPreset {
   jsonObjectFallback?: boolean;
 }
 
+// The CLI picks the model itself, following whatever it is set to in the terminal.
+const CLI_MODELS: ProviderModelOption[] = [
+  {
+    get label() {
+      return staticT("setup.cliDefault");
+    },
+    model: "default",
+  },
+];
+
 // Presets shared between the settings page and chat input when switching providers (baseUrl + optional model list).
 export const PROVIDER_PRESETS: Record<ProviderType, ProviderPreset> = {
   "codex-cli": {
@@ -254,21 +265,21 @@ export const PROVIDER_PRESETS: Record<ProviderType, ProviderPreset> = {
     shortLabel: "Codex CLI",
     baseUrl: "",
     model: "default",
-    models: [{ label: "CLI default", model: "default" }],
+    models: CLI_MODELS,
   },
   "claude-cli": {
     label: "Claude Code",
     shortLabel: "Claude Code",
     baseUrl: "",
     model: "default",
-    models: [{ label: "CLI default", model: "default" }],
+    models: CLI_MODELS,
   },
   "agy-cli": {
     label: "Antigravity CLI (agy)",
     shortLabel: "Antigravity",
     baseUrl: "",
     model: "default",
-    models: [{ label: "CLI default", model: "default" }],
+    models: CLI_MODELS,
   },
   ollama: {
     label: "Ollama",
@@ -704,6 +715,13 @@ function providerCredential(type: ProviderType): NativeCredential {
     return { account: apiKeyAccount(type), scheme: "gemini_api_key" };
   }
   return { account: apiKeyAccount(type), scheme: "bearer" };
+}
+
+/** Installed, keyed or signed in, so a message could be tried. Sends nothing. */
+export async function providerConfigured(type: ProviderType): Promise<boolean> {
+  if (isCli(type)) return cliInstalled(type);
+  if (isLocalServer(type)) return true;
+  return credentialExists(providerCredential(type).account);
 }
 
 // Build a provider from the given provider type's config + keychain. Returns null when there is no key or the user is not logged in.

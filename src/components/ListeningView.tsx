@@ -36,7 +36,10 @@ import {
   reconcileListeningQueueIndex,
   resolveListeningItemSpeech,
 } from "../tts/listening";
-import { loadConversationListeningItems } from "../tts/listening-source";
+import {
+  loadConversationListeningItems,
+  recentConversationIds,
+} from "../tts/listening-source";
 import {
   pauseSpeech,
   playSpeech,
@@ -73,6 +76,8 @@ const GAP_OPTIONS_MS = [0, 500, 1000, 2000];
 
 interface PersistedState {
   selectedIds: string[];
+  /** False until the learner picks conversations — while false the page follows the recent ones. */
+  customized: boolean;
   repeat: number;
   rate: number;
   gapMs: number;
@@ -85,6 +90,7 @@ interface PersistedState {
 
 const DEFAULTS: PersistedState = {
   selectedIds: [],
+  customized: false,
   repeat: 2,
   rate: 1,
   gapMs: 800,
@@ -103,7 +109,13 @@ function loadPersisted(): PersistedState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return { ...DEFAULTS };
-    return { ...DEFAULTS, ...(JSON.parse(raw) as Partial<PersistedState>) };
+    const saved = JSON.parse(raw) as Partial<PersistedState>;
+    return {
+      ...DEFAULTS,
+      ...saved,
+      // Lists saved before this flag existed were picked by hand.
+      customized: saved.customized ?? Boolean(saved.selectedIds?.length),
+    };
   } catch {
     return { ...DEFAULTS };
   }
@@ -621,6 +633,7 @@ export function ListeningView({
     [activeScope, conversations],
   );
   const initial = useRef(loadPersisted()).current;
+  const [customized, setCustomized] = useState(initial.customized);
   const [selectedIds, setSelectedIds] = useState<string[]>(initial.selectedIds);
   const [repeat, setRepeat] = useState(initial.repeat);
   const [rate, setRate] = useState(initial.rate);
@@ -651,6 +664,7 @@ export function ListeningView({
   useEffect(() => {
     const state: PersistedState = {
       selectedIds,
+      customized,
       repeat,
       rate,
       gapMs,
@@ -660,7 +674,25 @@ export function ListeningView({
       aiVoice,
     };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  }, [selectedIds, repeat, rate, gapMs, loop, hideText, userVoice, aiVoice]);
+  }, [
+    selectedIds,
+    customized,
+    repeat,
+    rate,
+    gapMs,
+    loop,
+    hideText,
+    userVoice,
+    aiVoice,
+  ]);
+
+  // Until the learner picks, follow the recent conversations, as dictation does.
+  useEffect(() => {
+    if (customized) return;
+    const recent = recentConversationIds(scopedConversations);
+    // Same list, same array: a new one would restart the player.
+    setSelectedIds((prev) => (prev.join() === recent.join() ? prev : recent));
+  }, [customized, scopedConversations]);
 
   // Drop selections whose conversation has since been deleted.
   useEffect(() => {
@@ -760,12 +792,14 @@ export function ListeningView({
   );
 
   function toggleConv(id: string) {
+    setCustomized(true);
     setSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
     );
   }
 
-  function selectAll(ids: string[]) {
+  function pickConversations(ids: string[]) {
+    setCustomized(true);
     setSelectedIds(ids);
   }
 
@@ -836,14 +870,11 @@ export function ListeningView({
   return (
     <div className="flex h-full flex-col overflow-hidden px-6 pt-4 pb-6">
       <div className="mx-auto flex min-h-0 w-full max-w-2xl flex-1 flex-col">
-        {/* Provider status (listening only synthesizes speech → TTS), then the title + source picker / settings row. */}
+        {/* Provider status (listening only synthesizes speech → TTS), then the title + source picker / settings row. The top bar names the page. */}
         <div className="mb-5 flex shrink-0 flex-col gap-4">
-          <ProviderStatus onOpen={onOpenProviderSettings} kinds={["tts"]} />
+          <h2 className="sr-only">{t("listening.title")}</h2>
           <div className="flex items-center justify-between gap-3">
-            <h2 className="m-0 flex items-center gap-2.5 text-ui-title font-semibold">
-              <HeadphonesIcon className="size-6 shrink-0 text-primary" />
-              {t("listening.title")}
-            </h2>
+            <ProviderStatus onOpen={onOpenProviderSettings} kinds={["tts"]} />
             <div className="flex items-center gap-2">
               {onOpenDictation && (
                 <button
@@ -862,8 +893,8 @@ export function ListeningView({
                 itemsByConv={queueItemsByConv}
                 loadingIds={loadingIds}
                 onToggle={toggleConv}
-                onSelectAll={selectAll}
-                onClear={() => setSelectedIds([])}
+                onSelectAll={pickConversations}
+                onClear={() => pickConversations([])}
               />
               {showSettings && (
                 <SettingsPopover

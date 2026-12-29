@@ -1,7 +1,14 @@
-import { ArrowRightIcon, BookmarkIcon, XIcon } from "lucide-react";
+import {
+  ArrowRightIcon,
+  BookmarkIcon,
+  LayoutGridIcon,
+  XIcon,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { getAppState, setAppState } from "../db/app-state";
+import { listConversations, parseAgentModifiers } from "../db/conversations";
 import {
+  recentScenes,
   SAVED_SCENES,
   type Scene,
   savedSceneIds,
@@ -15,7 +22,14 @@ export function SceneShelf({
   onStart,
   recent,
   onResume,
+  inline = false,
+  preview,
+  onPreviewed,
 }: {
+  /** Open this scene's preview once, e.g. from search. */
+  preview?: Scene | null;
+  onPreviewed?: () => void;
+  inline?: boolean;
   busy: boolean;
   onStart: (scene: Scene) => void;
   recent?: { id: string; title: string };
@@ -32,6 +46,7 @@ export function SceneShelf({
   });
   const [selected, select] = useState<Scene>();
   const [saved, setSaved] = useState<Set<string>>();
+  const [recents, setRecents] = useState<Scene[]>([]);
   const [failed, fail] = useState(false);
   const [saving, save] = useState(false);
   const [category, filter] = useState("daily");
@@ -40,7 +55,22 @@ export function SceneShelf({
       .then(savedSceneIds)
       .then(setSaved)
       .catch(() => fail(true));
+    void listConversations().then((rows) =>
+      setRecents(
+        recentScenes(
+          rows
+            .sort((a, b) => b.updatedAt - a.updatedAt)
+            .map((c) => parseAgentModifiers(c.agentModifiersJson).drill?.def),
+        ),
+      ),
+    );
   }, []);
+  useEffect(() => {
+    if (!preview) return;
+    select(preview);
+    if (!modal.current?.open) modal.current?.showModal();
+    onPreviewed?.();
+  }, [preview, onPreviewed]);
   async function toggle(scene: Scene) {
     if (!saved || saving) return;
     const next = new Set(saved);
@@ -58,6 +88,7 @@ export function SceneShelf({
     }
   }
   const categories = [
+    ...(recents.length ? (["used"] as const) : []),
     "saved",
     "custom",
     "daily",
@@ -78,14 +109,16 @@ export function SceneShelf({
   ];
   const shown = selected
     ? [selected]
-    : scenes.filter((s) =>
-        category === "saved" ? saved?.has(s.id) : s.category === category,
-      );
+    : category === "used"
+      ? recents
+      : scenes.filter((s) =>
+          category === "saved" ? saved?.has(s.id) : s.category === category,
+        );
   function tile(s: Scene, featuredTile = false) {
     return (
       <button
         type="button"
-        key={s.id}
+        key={s.id === "custom" ? s.setting.en : s.id}
         disabled={busy}
         className="scene-tile"
         data-category={s.category}
@@ -107,35 +140,70 @@ export function SceneShelf({
     );
   }
   return (
-    <section className="flex flex-col gap-3">
-      {recent && onResume && (
-        <button
-          type="button"
-          disabled={busy}
-          className="flex items-center gap-3 rounded-xl bg-muted/60 px-4 py-3 hover:bg-muted"
-          onClick={() => onResume(recent.id)}
-        >
-          <span className="text-ui-muted">{t("scene.resume")}</span>
-          <strong className="truncate">{recent.title}</strong>
-          <ArrowRightIcon className="ml-auto size-4 shrink-0" />
-        </button>
+    <section className={inline ? "start-scenes" : "flex flex-col gap-3"}>
+      {inline ? (
+        <>
+          {recent && onResume ? (
+            <button
+              type="button"
+              className="start-shortcut"
+              title={recent.title}
+              disabled={busy}
+              onClick={() => onResume(recent.id)}
+            >
+              <ArrowRightIcon size={15} />
+              <span className="truncate">
+                {t("scene.resume")} · {recent.title}
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="start-shortcut"
+              disabled={busy}
+              onClick={() => {
+                select(featured[0]);
+                modal.current?.showModal();
+              }}
+            >
+              <span aria-hidden>{featured[0].emoji}</span>
+              <span className="truncate">{featured[0].title[lang]}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className="start-shortcut"
+            disabled={busy}
+            onClick={() => {
+              select(undefined);
+              modal.current?.showModal();
+            }}
+          >
+            <LayoutGridIcon size={15} />
+            {t("scene.library")}
+          </button>
+        </>
+      ) : (
+        <>
+          <div className="flex items-center justify-between">
+            <h2 className="font-semibold">{t("scene.startFrom")}</h2>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="-mr-2 text-ui-muted"
+              onClick={() => {
+                select(undefined);
+                modal.current?.showModal();
+              }}
+            >
+              {t("scene.all")} <ArrowRightIcon className="size-4" />
+            </Button>
+          </div>
+          <div className="scene-grid">
+            {[...new Set(featured)].slice(0, 3).map((s) => tile(s, true))}
+          </div>
+        </>
       )}
-      <div className="flex items-center justify-between">
-        <h2 className="font-semibold">{t("scene.library")}</h2>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => {
-            select(undefined);
-            modal.current?.showModal();
-          }}
-        >
-          {t("scene.all")} <ArrowRightIcon className="size-4" />
-        </Button>
-      </div>
-      <div className="scene-grid">
-        {[...new Set(featured)].slice(0, 3).map((s) => tile(s, true))}
-      </div>
       <dialog
         className="scene-dialog"
         ref={modal}
@@ -168,7 +236,9 @@ export function SceneShelf({
             <dl className="grid grid-cols-[auto_1fr] gap-3">
               {(["you", "partner", "goal"] as const).map((key) => (
                 <div key={key} className="contents">
-                  <dt className="text-ui-muted">{t(`scene.${key}`)}</dt>
+                  <dt className="text-ui-muted">
+                    {t(key === "partner" ? "scene.opens" : `scene.${key}`)}
+                  </dt>
                   <dd>{selected[key][lang]}</dd>
                 </div>
               ))}
@@ -204,7 +274,7 @@ export function SceneShelf({
                 <Button
                   key={key}
                   size="sm"
-                  variant={category === key ? "default" : "ghost"}
+                  variant={category === key ? "secondary" : "ghost"}
                   aria-pressed={category === key}
                   onClick={() => filter(key)}
                 >

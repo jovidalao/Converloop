@@ -1,4 +1,4 @@
-import { BrowserWindow, nativeTheme, shell } from "electron";
+import { BrowserWindow, nativeTheme, screen, shell } from "electron";
 import type { CommandArgs, CommandContext } from "../ipc";
 
 // Window chrome commands for the Electron preload bridge. The app draws its own
@@ -36,7 +36,41 @@ function position(args: CommandArgs): { x: number; y: number } {
   return { x, y };
 }
 
+const mainFrames = new WeakMap<
+  BrowserWindow,
+  { bounds: Electron.Rectangle; maximized: boolean }
+>();
 export const windowCommands = {
+  window_set_compact: (args: CommandArgs, context: CommandContext) => {
+    const win = windowFor(context);
+    const saved = mainFrames.get(win);
+    if (win.isFullScreen() || !!saved === args.compact) return !!saved;
+    const bounds = saved?.bounds ?? win.getNormalBounds();
+    if (!saved) mainFrames.set(win, { bounds, maximized: win.isMaximized() });
+    if (win.isMaximized()) win.unmaximize();
+    const { workArea: work } = screen.getDisplayMatching(bounds);
+    const width = Math.min(saved ? bounds.width : 420, work.width);
+    const height = Math.min(saved ? bounds.height : 600, work.height);
+    const x = Math.round(bounds.x + (bounds.width - width) / 2);
+    const y = Math.round(bounds.y + (bounds.height - height) / 2);
+    if (!saved) win.setMinimumSize(360, 480);
+    win.setBounds(
+      {
+        x: Math.max(work.x, Math.min(x, work.x + work.width - width)),
+        y: Math.max(work.y, Math.min(y, work.y + work.height - height)),
+        width,
+        height,
+      },
+      process.platform === "darwin" && args.animate === true,
+    );
+    if (saved) {
+      win.setMinimumSize(720, 520);
+      mainFrames.delete(win);
+      if (saved.maximized) win.maximize();
+    }
+    return !saved;
+  },
+
   window_minimize: (_args: CommandArgs, context: CommandContext) => {
     windowFor(context).minimize();
   },

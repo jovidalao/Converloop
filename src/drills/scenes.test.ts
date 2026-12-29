@@ -3,7 +3,13 @@ import {
   foldMasteryAccounting,
   type MasteryEventLike,
 } from "../db/mastery-logic";
-import { savedSceneIds, sceneForDrill, sceneSession, scenes } from "./scenes";
+import {
+  recentScenes,
+  savedSceneIds,
+  sceneForDrill,
+  sceneSession,
+  scenes,
+} from "./scenes";
 
 describe("scene library", () => {
   it("keeps a unique bilingual library and snapshots the roles and goal", () => {
@@ -73,4 +79,15 @@ it("reopens a custom scene from its snapshot and ignores incomplete imported sna
   expect(sceneForDrill(sceneSession(scenes[0], "en").drill.def)).toEqual(
     scenes[0],
   );
+});
+
+it("keeps the goal a scene was started with, and lists recent scenes once", () => {
+  const [a, b] = scenes;
+  const old = sceneSession({ ...a, goal: { en: "Old", zh: "旧目标" } }, "zh");
+  expect(sceneForDrill(old.drill.def)?.goal.zh).toBe("旧目标");
+  const defs = [b, a, b].map((scene) => sceneSession(scene, "zh").drill.def);
+  expect(recentScenes([undefined, ...defs]).map((s) => s.id)).toEqual([
+    b.id,
+    a.id,
+  ]);
 });

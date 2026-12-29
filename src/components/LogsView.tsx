@@ -120,10 +120,8 @@ export function LogsView() {
   const hasNext = page + 1 < pageCount;
 
   return (
-    <div className="flex h-full max-w-5xl flex-col overflow-y-auto px-6 pt-14 pb-6">
-      <h2 className="mt-0 mb-1 text-ui-title font-semibold">
-        {t("logs.title")}
-      </h2>
+    <div className="flex h-full max-w-5xl flex-col overflow-y-auto px-6 pt-4 pb-6">
+      <h2 className="sr-only">{t("logs.title")}</h2>
       <p className="mt-0 mb-4 text-ui-body text-ui-muted">
         {t("logs.description")}
       </p>

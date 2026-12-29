@@ -168,11 +168,7 @@ function createWindow(): BrowserWindow {
     frame: !isWindows,
     titleBarStyle: isMac ? "hiddenInset" : "default",
     trafficLightPosition: isMac ? { x: 21, y: 24 } : undefined,
-    // Native vibrancy behind the translucent sidebar/titlebar, replacing the
-    // window-vibrancy crate. The chat surface stays opaque for readability.
-    vibrancy: isMac ? "sidebar" : undefined,
-    visualEffectState: isMac ? "followWindow" : undefined,
-    backgroundColor: isMac ? "#00000000" : "#1c1c1e",
+    backgroundColor: "#1c1c1e",
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,

@@ -84,7 +84,7 @@ describe("i18n locale resources", () => {
   });
 
   it("labels the reply-ideas entry in English and Chinese", () => {
-    expect(en.replyIdeas.open).toBe("Reply ideas");
-    expect(zh.replyIdeas.open).toBe("回复思路");
+    expect(en.replyIdeas.title).toBe("Reply ideas");
+    expect(zh.replyIdeas.title).toBe("回复思路");
   });
 });
