@@ -2,6 +2,11 @@ name: CI
 
 on:
   workflow_dispatch:
+    inputs:
+      signed:
+        description: Sign and notarize macOS installers on main without publishing
+        type: boolean
+        default: false
   push:
     branches: [main]
     tags: ["v*"]
@@ -12,16 +17,21 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   check:
     name: Lint & test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           version: 11
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24
           cache: pnpm
@@ -41,11 +51,13 @@ jobs:
         os: [macos-15, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           version: 11
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24
           cache: pnpm
@@ -69,7 +81,7 @@ jobs:
   package-macos:
     name: Package macOS (${{ matrix.arch }})
     needs: check
-    if: github.event_name != 'pull_request'
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.ref == 'refs/heads/main' && inputs.signed)
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -82,89 +94,62 @@ jobs:
             runner: macos-15-intel
             builder-arch: --x64
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           version: 11
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Select macOS signing mode
-        id: signing
-        env:
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          required=(
-            APPLE_CERTIFICATE
-            APPLE_CERTIFICATE_PASSWORD
-            APPLE_ID
-            APPLE_PASSWORD
-            APPLE_TEAM_ID
-          )
-
-          missing=()
-          present=0
-          for name in "${required[@]}"; do
-            if [ -n "${!name}" ]; then
-              present=$((present + 1))
-            else
-              missing+=("$name")
-            fi
-          done
-
-          if [ "$present" -eq 0 ]; then
-            echo "mode=adhoc" >> "$GITHUB_OUTPUT"
-            echo "macOS signing mode: unsigned" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-
-          if [ "${#missing[@]}" -gt 0 ]; then
-            printf 'Missing Apple signing secrets: %s\n' "${missing[*]}" >&2
-            exit 1
-          fi
-
-          echo "mode=developer-id" >> "$GITHUB_OUTPUT"
-          echo "macOS signing mode: Developer ID signing and notarization" >> "$GITHUB_STEP_SUMMARY"
       - run: pnpm build
-      # electron-builder reads the certificate straight from CSC_LINK (the base64
-      # .p12), so the runner needs no manual keychain import.
-      - name: Build unsigned macOS DMG
-        if: steps.signing.outputs.mode == 'adhoc'
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: "false"
-        run: pnpm exec electron-builder --mac dmg ${{ matrix.builder-arch }} -c.mac.notarize=false --publish never
       - name: Build signed and notarized macOS DMG
-        if: steps.signing.outputs.mode == 'developer-id'
         env:
           CSC_LINK: ${{ secrets.APPLE_CERTIFICATE }}
           CSC_KEY_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY_BASE64: ${{ secrets.APPLE_API_KEY_BASE64 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: pnpm exec electron-builder --mac dmg ${{ matrix.builder-arch }} -c.mac.notarize=true --publish never
+        run: |
+          set -euo pipefail
+          : "${CSC_LINK:?Missing Apple certificate}" "${CSC_KEY_PASSWORD:?Missing certificate password}"
+          if [[ -n "$APPLE_API_KEY_BASE64$APPLE_API_KEY_ID$APPLE_API_ISSUER" ]]; then
+            : "${APPLE_API_KEY_BASE64:?Missing key}" "${APPLE_API_KEY_ID:?Missing key ID}" "${APPLE_API_ISSUER:?Missing issuer}"
+            unset APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
+            export APPLE_API_KEY="$RUNNER_TEMP/AuthKey_${APPLE_API_KEY_ID}.p8"
+            umask 077
+            trap 'rm -f "$APPLE_API_KEY"' EXIT
+            printf '%s' "$APPLE_API_KEY_BASE64" | base64 -D > "$APPLE_API_KEY"
+            unset APPLE_API_KEY_BASE64
+            xcrun notarytool history --key "$APPLE_API_KEY" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" >/dev/null
+          else
+            : "${APPLE_ID:?Missing Apple ID}" "${APPLE_APP_SPECIFIC_PASSWORD:?Missing app password}" "${APPLE_TEAM_ID:?Missing team}"
+            xcrun notarytool history --apple-id "$APPLE_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" --team-id "$APPLE_TEAM_ID" >/dev/null
+          fi
+          pnpm exec electron-builder --mac dmg ${{ matrix.builder-arch }} -c.mac.notarize=true -c.forceCodeSigning=true --publish never
       - run: pnpm verify:package
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: converloop-macos-${{ matrix.arch }}
           path: release/*.dmg
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 3
 
   release:
     name: Publish GitHub Release
     needs: package-macos
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: dist-artifacts
       - name: Prepare release assets
