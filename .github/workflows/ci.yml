@@ -96,7 +96,7 @@ jobs:
             choco install nsis --no-progress --yes
           }
       - name: Package local test installer
-        if: env.SIGNED != 'true'
+        if: env.SIGNED != 'true' && runner.os == 'macOS'
         run: pnpm package:mygo
       - name: Sign and notarize MyGo app and DMG
         if: env.SIGNED == 'true' && runner.os == 'macOS'
@@ -110,6 +110,12 @@ jobs:
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: bash scripts/package-ci-macos.sh
+      - name: Self-sign and test Windows installer
+        if: runner.os == 'Windows' && env.SIGNED != 'true'
+        env:
+          WINDOWS_CERTIFICATE: ${{ github.ref == 'refs/heads/main' && secrets.WINDOWS_TEST_CERTIFICATE || '' }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.WINDOWS_TEST_CERTIFICATE_PASSWORD || '' }}
+        run: ./scripts/package-windows-test.ps1
       - name: Sign Windows app and setup
         if: env.SIGNED == 'true' && runner.os == 'Windows'
         env:
@@ -117,7 +123,7 @@ jobs:
           WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
         run: node scripts/package-mygo.mjs --signed
       - name: Install, upgrade and uninstall
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && env.SIGNED == 'true'
         run: ./scripts/package-smoke.ps1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: github.actor != 'dependabot[bot]' || github.event_name != 'pull_request'

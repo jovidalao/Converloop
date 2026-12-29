@@ -76,7 +76,7 @@ Run `pnpm dist` for a local test installer in `release/mygo`. The Electron fallb
 
 Desktop versions use `YY.M.N`. The last number counts public builds in that month, starting at 1. For example, `26.12.1` is the first public build of December 2026. Local rebuilds keep the same version. Set the version in `package.json` before tagging the release as `vYY.M.N`.
 
-GitHub Actions builds test installers on pull requests and pushes to main. Pushing a matching version tag publishes only the signed, notarized Apple silicon and Intel DMGs with SHA-256 checksums. Windows builds remain test artifacts until Windows signing is available.
+GitHub Actions builds test installers on pull requests and pushes to main. Pushing a matching version tag publishes only the signed, notarized Apple silicon and Intel DMGs with SHA-256 checksums. Windows CI builds are self-signed test artifacts. Main uses a stable test certificate and pull requests use disposable certificates. Windows does not trust these signatures by default. The installer never adds a trusted certificate.
 
 ## Contributing and licensing
 
