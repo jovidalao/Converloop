@@ -1754,7 +1754,7 @@ export const en = {
         body: "Observers, actions, reply transformers, custom drills, package import/export, and auditable agent jobs.",
       },
     },
-    meta: "Built with Electron and local SQLite. Free and open source under AGPL-3.0; model requests go only to the provider you configure.",
+    meta: "Built with MyGo and local SQLite. Free and open source under AGPL-3.0; model requests go only to the provider you configure.",
     websiteLink: "Website",
     githubLink: "GitHub",
     designLink: "Design notes",

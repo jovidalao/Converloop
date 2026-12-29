@@ -8,11 +8,11 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
-import { app, net, shell } from "electron";
+import { app, net, shell } from "../host";
 import type { CommandArgs } from "../ipc";
 import { installUpdate } from "./install-update";
 
-const APP_VERSION = process.env.APP_VERSION ?? app.getVersion();
+const APP_VERSION = process.env.APP_VERSION ?? "0.0.0";
 const repo = "jovidalao/Converloop";
 const base = `https://github.com/${repo}/releases`;
 type Asset = {

@@ -23,9 +23,9 @@ Converloop 是一个本地优先的 AI 语言学习桌面端。它让用户先�
 
 ## MyGo 桌面端
 
-用 Node.js 24 或更新版本、pnpm 和 mygo/go.mod 指定的 Go 工具链构建。首次运行先执行 `pnpm install --frozen-lockfile`。在 macOS 或 Windows 上使用 `pnpm start` 构建并启动 MyGo。仅构建使用 `pnpm build:mygo`，产物在 `release/mygo`。构建之后运行 `pnpm verify:mygo` 和 `cd mygo && go test ./...`。原有 `pnpm dev` 和 `pnpm build` 保留 Electron 的热更新与兼容构建。
+用 Node.js 24 或更新版本、pnpm 和 mygo/go.mod 指定的 Go 工具链构建。首次运行先执行 `pnpm install --frozen-lockfile`。在 macOS 或 Windows 上使用 `pnpm start` 构建并启动 MyGo。仅构建使用 `pnpm build:mygo`，产物在 `release/mygo`。构建之后运行 `pnpm verify:mygo` 和 `cd mygo && go test ./...`。日常开发使用 `pnpm dev`：界面通过 Vite 热更新，改动 `backend/` 自动重启应用，改动 Go 代码需重新运行。
 
-MyGo 管理窗口、系统 WebView、原生保存对话框和权限。前端打进 Go 程序。随包的 Node 进程通过标准输入输出复用原桌面的 SQLite 迁移、凭据库、模型和语音模块。应用不监听本地服务端口。预览版与原桌面共用学习目录，切换前先备份并退出原程序。
+MyGo 管理窗口、系统 WebView、原生保存对话框和权限。前端打进 Go 程序。随包的 Node 进程通过标准输入输出运行 `backend/` 中的 SQLite 迁移、凭据库、模型和语音模块。应用不监听本地服务端口。预览版与原桌面共用学习目录，切换前先备份并退出原程序。
 
 桌面练习无需购买。Codex CLI 与 Claude Code 只检测本机可执行文件，测试时使用命令行工具自己的登录。对话和学习上下文可能发到云端，一轮可能产生多次调用。Windows 只接收原生 exe。Ollama 和 LM Studio 仅访问回环地址，用户主动查找模型时请求 models 接口。备份可保存到用户选择的本地同步文件夹，JSON 未加密，另一台设备需要手动导入。加密文件夹同步由用户单独发起。桌面端不验证移动购买凭证。
 
@@ -294,7 +294,7 @@ WebView 只能提交新凭据、删除凭据或查询某个 account 是否存在
 
 ## 安装与更新
 
-`pnpm dist` 构建并检查 MyGo 安装包，`pnpm dist:electron` 保留原有打包路径。正式标签必须与 package.json 版本相同。CI 仅在 Apple 芯片、Intel 和 Windows x64 三个安装包全部通过签名及平台检查后发布。普通提交使用本地测试签名或未签名安装包。
+`pnpm dist` 构建并检查 MyGo 安装包。正式标签必须与 package.json 版本相同。CI 仅在 Apple 芯片、Intel 和 Windows x64 三个安装包全部通过签名及平台检查后发布。普通提交使用本地测试签名或未签名安装包。
 
 在关于页面可主动检查 GitHub Releases，或选择每天自动下载一次。下载使用固定仓库、稳定版本、平台文件名、大小和 SHA-256 校验。用户确认退出后才替换程序。macOS 校验同一开发团队的签名要求、版本及系统安全检查，Windows 要求有效且相同的签名证书。无法验证或安装目录不可写时提供手动安装入口。
 

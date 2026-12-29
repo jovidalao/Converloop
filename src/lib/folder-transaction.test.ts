@@ -2,12 +2,12 @@ import { copyFileSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { closeDatabase, getDatabase } from "../../electron/modules/db";
-import { syncCommands as sync } from "../../electron/modules/folder-sync";
-import { publish } from "../../electron/modules/sync-log";
+import { closeDatabase, getDatabase } from "../../backend/modules/db";
+import { syncCommands as sync } from "../../backend/modules/folder-sync";
+import { publish } from "../../backend/modules/sync-log";
 import { decodeSync } from "./backup";
 
-vi.mock("electron", () => ({ app: { getPath: () => directory } }));
+vi.mock("../../backend/host", () => ({ app: { getPath: () => directory } }));
 const directory = mkdtempSync(join(tmpdir(), "sync-test-"));
 const secret = "ab".repeat(32);
 it("commits the Swift log into SQLite, prevents races, and sends only edits", () => {

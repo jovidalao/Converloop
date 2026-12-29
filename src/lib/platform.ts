@@ -1,5 +1,5 @@
 // Lightweight platform detection for window-chrome / styling decisions.
-// Electron's Chromium UA carries the host OS on every target. This stays
+// The system WebView's UA carries the host OS on every target. This stays
 // synchronous so it can run before first paint and avoid chrome flicker, with a
 // guard for test/SSR contexts where navigator is undefined.
 function ua(): string {

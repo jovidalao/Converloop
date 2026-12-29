@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { app, shell } from "electron";
+import { app, shell } from "../host";
 import type { CommandArgs } from "../ipc";
 import { appConfigDir } from "../paths";
 
