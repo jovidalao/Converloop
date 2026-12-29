@@ -5,7 +5,7 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hoste
 }
 
 $publicFile = Join-Path $env:RUNNER_TEMP 'Converloop-Test.cer'
-if ($env:GITHUB_REF -eq 'refs/heads/main') {
+if ($env:GITHUB_REF -eq 'refs/heads/main' -or $env:GITHUB_REF -like 'refs/tags/v*') {
     if (!$env:WINDOWS_CERTIFICATE -or !$env:WINDOWS_CERTIFICATE_PASSWORD) {
         throw 'Missing Windows test signing secrets'
     }

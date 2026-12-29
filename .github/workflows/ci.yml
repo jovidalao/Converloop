@@ -51,15 +51,12 @@ jobs:
     env:
       TARGET: ${{ matrix.runner == 'macos-15' && 'apple-silicon' || matrix.runner == 'macos-15-intel' && 'intel' || 'windows-x64' }}
       EXTENSION: ${{ matrix.runner == 'windows-latest' && 'exe' || 'dmg' }}
-      SIGNED: ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.ref == 'refs/heads/main' && inputs.signed && (matrix.runner != 'windows-latest' || inputs.sign_windows)) }}
+      # Tags notarize macOS; Windows releases use the self-signed test certificate.
+      SIGNED: ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && matrix.runner != 'windows-latest') || (github.ref == 'refs/heads/main' && inputs.signed && (matrix.runner != 'windows-latest' || inputs.sign_windows)) }}
     strategy:
       fail-fast: false
       matrix:
-        # Windows stays in PR and main checks until it has a trusted release signer.
-        runner: >-
-          ${{ fromJSON(startsWith(github.ref, 'refs/tags/v')
-            && '["macos-15","macos-15-intel"]'
-            || '["macos-15","macos-15-intel","windows-latest"]') }}
+        runner: [macos-15, macos-15-intel, windows-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -104,8 +101,8 @@ jobs:
       - name: Self-sign and test Windows installer
         if: runner.os == 'Windows' && env.SIGNED != 'true'
         env:
-          WINDOWS_CERTIFICATE: ${{ github.ref == 'refs/heads/main' && secrets.WINDOWS_TEST_CERTIFICATE || '' }}
-          WINDOWS_CERTIFICATE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.WINDOWS_TEST_CERTIFICATE_PASSWORD || '' }}
+          WINDOWS_CERTIFICATE: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && secrets.WINDOWS_TEST_CERTIFICATE || '' }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && secrets.WINDOWS_TEST_CERTIFICATE_PASSWORD || '' }}
         run: ./scripts/package-windows-test.ps1
       - name: Sign Windows app and setup
         if: env.SIGNED == 'true' && runner.os == 'Windows'
@@ -125,7 +122,7 @@ jobs:
           retention-days: 3
 
   release:
-    name: Publish signed macOS installers
+    name: Publish installers
     needs: build
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
@@ -143,8 +140,9 @@ jobs:
         run: |
           set -euo pipefail
           cd installers
-          files=("Converloop-$GITHUB_REF_NAME-apple-silicon.dmg" "Converloop-$GITHUB_REF_NAME-intel.dmg")
+          files=("Converloop-$GITHUB_REF_NAME-apple-silicon.dmg" "Converloop-$GITHUB_REF_NAME-intel.dmg" "Converloop-$GITHUB_REF_NAME-windows-x64.exe")
           for file in "${files[@]}"; do test -s "$file"; done
           sha256sum "${files[@]}" > SHA256SUMS
           gh release create "$GITHUB_REF_NAME" "${files[@]}" SHA256SUMS \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --title "Converloop $GITHUB_REF_NAME" --generate-notes
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "Converloop $GITHUB_REF_NAME" --generate-notes \
+            --notes "**Windows:** the installer is self-signed, so SmartScreen may warn that the publisher is unknown. Install updates manually from this page. / Windows 安装包为自签名，SmartScreen 可能提示发布者未知；更新请在此页手动下载安装。"
