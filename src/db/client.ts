@@ -3,7 +3,7 @@ import { invoke } from "../native";
 import * as schema from "./schema";
 
 // Drizzle sqlite-proxy bridge: SQLite lives in the native service (see
-// electron/modules/db.ts, which also runs the migrations), so Drizzle-generated
+// backend/modules/db.ts, which also runs the migrations), so Drizzle-generated
 // SQL is handed across IPC for execution there.
 //
 // Contract (drizzle-orm/sqlite-proxy): the callback returns { rows }.

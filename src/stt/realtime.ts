@@ -9,7 +9,7 @@ import {
   SONIOX_STT_KEY_ACCOUNT,
 } from "./config";
 
-// The renderer captures PCM, while the Electron main process owns the Soniox
+// The renderer captures PCM, while the Node backend owns the Soniox
 // WebSocket and injects the Keychain credential. Stored secrets never cross the
 // native IPC boundary.
 const FINALIZE_TIMEOUT_MS = 10_000;

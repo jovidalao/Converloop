@@ -1,9 +1,9 @@
-// Renderer half of the Electron preload bridge.
+// Renderer half of the desktop bridge (mygo/preload.js).
 //
 // The preload script exposes exactly one object on window; everything the app can
 // ask the Node side to do goes through `invoke`, and streaming replies come back
 // over a `Channel`. Both keep the shapes the app already used, so command names
-// and argument objects did not change when the native layer moved to Electron.
+// and argument objects did not change when the native layer changed.
 
 interface ConverloopBridge {
   supportsSaveAs?: boolean;
@@ -47,7 +47,7 @@ export function onWindowResized(handler: () => void): () => void {
  * `onProgress`) and set `onmessage` before invoking.
  */
 export class Channel<T> {
-  /** Correlates this channel with the sender the main process binds to it. */
+  /** Correlates this channel with the sender the backend binds to it. */
   readonly id = crypto.randomUUID();
   private handler: (message: T) => void = () => {};
   private unsubscribe: (() => void) | null = null;
@@ -72,7 +72,7 @@ export class Channel<T> {
   }
 
   /**
-   * Attach to the bridge and return the marker the main process swaps for a live
+   * Attach to the bridge and return the marker the backend swaps for a live
    * sender. Called by `invoke` while serializing arguments.
    */
   register(): { __converloopChannel: string } {

@@ -36,6 +36,14 @@ type message struct {
 	Reveal  string          `json:"reveal,omitempty"`
 }
 
+// Set through -ldflags by `pnpm dev` only; empty in every shipped build.
+var devOrigin string
+
+// trustedOrigin reports whether origin serves the app's own frontend.
+func trustedOrigin(origin string) bool {
+	return origin == "mygo://localhost" || origin == "http://mygo.localhost" || devOrigin != "" && origin == devOrigin
+}
+
 var stream = mygo.NewEvent[message]("converloop-stream")
 
 type Desktop struct {
@@ -280,13 +288,13 @@ func main() {
 		}
 		w.Page().OnWillNavigate(func(e *mygo.NavigateEvent) {
 			u, err := url.Parse(e.URL)
-			if err != nil || u.User != nil || !(u.Scheme == "mygo" && u.Host == "localhost" || u.Scheme == "http" && u.Host == "mygo.localhost") {
+			if err != nil || u.User != nil || !trustedOrigin(u.Scheme+"://"+u.Host) {
 				e.PreventDefault()
 			}
 		})
 		w.Page().SetWindowOpenHandler(func(mygo.WindowOpenRequest) *mygo.WindowOptions { return nil })
 		w.Page().SetPermissionHandler(func(r mygo.PermissionRequest) bool {
-			return (r.Origin == "mygo://localhost" || r.Origin == "http://mygo.localhost") && len(r.Permissions) == 1 && r.Permissions[0] == mygo.PermissionMicrophone
+			return trustedOrigin(r.Origin) && len(r.Permissions) == 1 && r.Permissions[0] == mygo.PermissionMicrophone
 		})
 		w.OnClosed(func() { mygo.App.Quit() })
 	})

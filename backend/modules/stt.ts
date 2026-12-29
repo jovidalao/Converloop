@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { net } from "electron";
 import WebSocket from "ws";
+import { net } from "../host";
 import type { CommandArgs, CommandChannel } from "../ipc";
 import { readSecret } from "./secrets";
 

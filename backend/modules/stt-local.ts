@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { net } from "electron";
+import { net } from "../host";
 import type { CommandArgs, CommandChannel } from "../ipc";
 import { configPath } from "../paths";
 

@@ -284,33 +284,4 @@ describe("Desktop app icon assets", () => {
 
     expect(existsSync(repositoryFile("public/icon.svg"))).toBe(false);
   });
-
-  it("binds the Electron packages to the migrated native icon resources", () => {
-    const manifest = JSON.parse(
-      readFileSync(repositoryFile("package.json"), "utf8"),
-    ) as {
-      main?: string;
-      build?: {
-        directories?: { buildResources?: string };
-        mac?: { icon?: string };
-        win?: { icon?: string };
-      };
-    };
-
-    expect(manifest.main).toBe("dist-electron/main.cjs");
-    expect(manifest.build?.directories?.buildResources).toBe("assets");
-    expect(manifest.build?.mac?.icon).toBe("icon.icns");
-    expect(manifest.build?.win?.icon).toBe("icon.ico");
-    expect(existsSync(repositoryFile("src-tauri"))).toBe(false);
-  });
-
-  it("uses the Converloop artwork for native windows and the macOS Dock", () => {
-    const main = readFileSync(repositoryFile("electron/main.ts"), "utf8");
-
-    expect(main).toContain("nativeImage.createFromBuffer");
-    expect(main).toContain("icon: appIcon");
-    expect(main).toContain("app.dock.setIcon(appIcon)");
-    expect(main).toContain('app.setAppUserModelId("com.langagent.app")');
-    expect(main).toContain('path.join(RENDERER_DIR, "icon.png")');
-  });
 });

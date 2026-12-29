@@ -3,18 +3,18 @@ import {
   argumentsFor,
   catalogIds,
   finalAnswer,
-} from "../../electron/modules/cli";
-import { llmCommands } from "../../electron/modules/llm";
+} from "../../backend/modules/cli";
+import { llmCommands } from "../../backend/modules/llm";
 import { providerModels } from "../config";
 import { catalogEndpoints, chatModelIds } from "./catalog";
 import { buildBody } from "./openai";
 
 const http = vi.hoisted(() => vi.fn());
-vi.mock("electron", () => ({ net: { fetch: http } }));
-vi.mock("../../electron/modules/secrets", () => ({
+vi.mock("../../backend/host", () => ({ net: { fetch: http } }));
+vi.mock("../../backend/modules/secrets", () => ({
   readSecret: async (account: string) => account,
 }));
-vi.mock("../../electron/modules/oauth", () => ({
+vi.mock("../../backend/modules/oauth", () => ({
   resolveOAuthAccess: async () => ({
     access: "chatgpt-token",
     accountId: "selected",
