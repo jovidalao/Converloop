@@ -72,7 +72,7 @@ pnpm test
 pnpm start
 ```
 
-`pnpm dist` 在 `release/mygo` 生成本地测试安装包。`pnpm dev` 和 `pnpm dist:electron` 保留 Electron 兼容路径。可在「关于」开启 GitHub 自动下载更新，验证签名并确认后重启安装。
+`pnpm dist` 在 `release/mygo` 生成本地测试安装包。日常开发使用 `pnpm dev`，界面会热更新，改动 `backend/` 会自动重启应用。可在「关于」开启 GitHub 自动下载更新，验证签名并确认后重启安装。
 
 桌面版采用 `年.月.当月公开构建序号`。年份取后两位，月份不补零，序号每月从 1 开始。例如 `26.12.1` 表示 2026 年 12 月的第一个公开构建。本地重打包不递增。发布前更新 `package.json`，Git 标签加上 `v` 前缀。
 

@@ -3,8 +3,8 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { configDefaults, defineConfig } from "vitest/config";
 
-// Renderer build, and the vitest config. The Electron main and preload entries
-// are bundled separately by scripts/build-electron.mjs.
+// Renderer build, and the vitest config. The Node backend is bundled separately
+// by scripts/build-mygo.mjs.
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), tailwindcss()],
@@ -33,15 +33,15 @@ export default defineConfig({
     entries: ["index.html"],
   },
 
-  // Keep the dev runner's output readable: clearing hides main-process errors.
+  // Keep the dev runner's output readable: clearing hides backend errors.
   clearScreen: false,
 
   server: {
     port: 1420,
+    strictPort: true,
     headers: {
-      // Mirror of the production CSP in electron/main.ts, which the app:// handler
-      // attaches to every response. Dev-only differences: script-src
-      // 'unsafe-inline' for the react-refresh preamble, and ws: plus
+      // Mirror of the production CSP in scripts/build-mygo.mjs. Dev-only
+      // differences: script-src 'unsafe-inline' for the react-refresh preamble, and ws: plus
       // worker-src blob: for the Vite HMR client and its ping worker.
       "Content-Security-Policy":
         "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; worker-src blob:; connect-src 'self' ws://localhost:1420",

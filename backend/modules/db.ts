@@ -4,7 +4,7 @@ import type { CommandArgs } from "../ipc";
 import { configPath } from "../paths";
 import { MIGRATIONS } from "./migrations";
 
-// SQLite access through Node's built-in driver. Electron 43 ships Node 24, whose
+// SQLite access through Node's built-in driver. The app bundles Node 24 or newer, whose
 // built-in node:sqlite covers everything the plugin did, so the app keeps a
 // zero-native-dependency database layer.
 //

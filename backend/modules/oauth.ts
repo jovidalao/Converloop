@@ -1,5 +1,5 @@
 import http from "node:http";
-import { net } from "electron";
+import { net } from "../host";
 import type { CommandArgs } from "../ipc";
 import { readSecret, writeSecret } from "./secrets";
 

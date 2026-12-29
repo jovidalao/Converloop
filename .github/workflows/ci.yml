@@ -80,15 +80,6 @@ jobs:
       - run: pnpm verify:mygo
       - run: go test ./...
         working-directory: mygo
-      - name: Verify Electron fallback
-        run: pnpm build
-      - name: Package Electron fallback
-        if: env.TARGET != 'intel'
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: "false"
-        run: pnpm exec electron-builder --dir --publish never
-      - if: env.TARGET != 'intel'
-        run: pnpm verify:package
       - name: Ensure NSIS is available
         if: runner.os == 'Windows'
         run: |

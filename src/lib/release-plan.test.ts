@@ -6,13 +6,13 @@ import { expect, it, vi } from "vitest";
 import {
   releasePlan,
   updateCheckCommands,
-} from "../../electron/modules/update-check";
+} from "../../backend/modules/update-check";
 
 const downloads = mkdtempSync(join(tmpdir(), "cl-release-"));
 const request = vi.fn(),
   reveal = vi.fn();
-vi.mock("electron", () => ({
-  app: { getPath: () => downloads, getVersion: () => "0.1.1" },
+vi.mock("../../backend/host", () => ({
+  app: { getPath: () => downloads },
   net: { fetch: (url: string) => request(url) },
   shell: { showItemInFolder: (file: string) => reveal(file) },
 }));
@@ -90,7 +90,7 @@ it.runIf(process.platform === "darwin")(
     const { execFileSync } = await import("node:child_process");
     const { mkdirSync, writeFileSync } = await import("node:fs");
     const { replaceMacApp } = await import(
-      "../../electron/modules/install-update"
+      "../../backend/modules/install-update"
     );
     for (const launch of ["true", "false"]) {
       const root = mkdtempSync(join(tmpdir(), "cl-updater-"));

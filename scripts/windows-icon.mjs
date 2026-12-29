@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { Data, NtExecutable, NtExecutableResource, Resource } from "resedit";
 
-// The Go linker doesn't consume the ICO configured for Electron Builder.
+// The Go linker doesn't embed an ICO.
 // Add the icon group before any code signing and verify the actual PE resources.
 export function embedWindowsIcon(file) {
   const exe = NtExecutable.from(readFileSync(file));

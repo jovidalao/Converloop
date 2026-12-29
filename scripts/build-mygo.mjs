@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import {
   copyFileSync,
   cpSync,
@@ -12,15 +12,17 @@ import {
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { build } from "esbuild";
-import { build as vite } from "vite";
-import { sharedOptions } from "./build-electron.mjs";
+import { build, context } from "esbuild";
+import { createServer, build as vite } from "vite";
 import { stageVCRuntime } from "./package-vc-runtime.mjs";
 import { embedWindowsIcon } from "./windows-icon.mjs";
 
 const { version } = JSON.parse(readFileSync("package.json", "utf8"));
 const mac = process.platform === "darwin";
 const win = process.platform === "win32";
+const dev = process.argv.includes("--dev");
+// Port and strictPort are fixed in vite.config.ts, whose CSP names the same URL.
+const devUrl = "http://localhost:1420";
 const base = path.resolve(
   "release/mygo",
   mac ? "Converloop.app/Contents" : "Converloop",
@@ -42,14 +44,18 @@ writeFileSync(
     `<head><meta http-equiv="Content-Security-Policy" content="${policy}">`,
   ),
 );
-await build({
-  ...sharedOptions,
-  sourcemap: false,
-  entryPoints: ["electron/mygo-worker.ts"],
+const workerOptions = {
+  bundle: true,
+  platform: "node",
+  target: "node24",
+  format: "cjs",
+  entryPoints: ["backend/worker.ts"],
   outfile: path.join(resources, "worker.cjs"),
-  alias: { electron: path.resolve("electron/mygo-host.ts") },
+  // Native addons load a platform binary from their own package directory.
   external: ["@napi-rs/keyring", "sherpa-onnx-node", "pdfjs-dist"],
-});
+  define: { "process.env.APP_VERSION": JSON.stringify(version) },
+};
+await build({ ...workerOptions, logLevel: "info" });
 if (win) stageVCRuntime(resources);
 const target = `${process.platform}-${process.arch}`;
 for (const name of [
@@ -86,7 +92,12 @@ execFileSync(
   [
     "build",
     "-trimpath",
-    ...(win ? ["-ldflags=-s -w -H=windowsgui"] : []),
+    `-ldflags=${[
+      win && "-s -w -H=windowsgui",
+      dev && `-X main.devOrigin=${devUrl}`,
+    ]
+      .filter(Boolean)
+      .join(" ")}`,
     "-o",
     path.join(bin, win ? "Converloop.exe" : "Converloop"),
     ".",
@@ -147,7 +158,54 @@ ${iconName}
   });
 }
 
+const executable = path.join(bin, win ? "Converloop.exe" : "Converloop");
 if (process.argv.includes("--run")) {
-  const executable = path.join(bin, win ? "Converloop.exe" : "Converloop");
   execFileSync(executable, [], { stdio: "inherit" });
+}
+
+// The page hot-reloads through Vite and backend edits restart the app. Go edits
+// need `pnpm dev` run again.
+if (dev) {
+  process.env.NODE_ENV = "development"; // The Vite build above set production.
+  const server = await createServer();
+  await server.listen();
+  let app;
+  const start = () => {
+    const child = spawn(executable, [], {
+      stdio: "inherit",
+      env: { ...process.env, MYGO_DEV_URL: devUrl },
+    });
+    app = child;
+    child.once("exit", (code) => {
+      if (child.restarting) start();
+      else process.exit(code ?? 0);
+    });
+  };
+  let first = true;
+  const worker = await context({
+    ...workerOptions,
+    logLevel: "warning",
+    plugins: [
+      {
+        name: "restart",
+        setup: ({ onEnd }) =>
+          onEnd(({ errors }) => {
+            if (errors.length) return;
+            if (first) {
+              first = false;
+              start();
+              return;
+            }
+            app.restarting = true;
+            app.kill();
+          }),
+      },
+    ],
+  });
+  for (const signal of ["SIGINT", "SIGTERM"])
+    process.once(signal, () => {
+      app?.kill();
+      process.exit(0);
+    });
+  await worker.watch();
 }

@@ -30,7 +30,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("Electron renderer channels", () => {
+describe("renderer channels", () => {
   it("releases a command-scoped channel when invoke settles", async () => {
     const native = installBridge();
     const channel = new Channel<string>();

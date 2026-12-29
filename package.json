@@ -5,19 +5,13 @@
   "description": "A local-first AI language tutor that turns every conversation into better practice next time.",
   "license": "AGPL-3.0-or-later",
   "type": "module",
-  "main": "dist-electron/main.cjs",
   "scripts": {
     "start": "node scripts/build-mygo.mjs --run",
-    "dev": "node scripts/dev.mjs",
-    "dev:renderer": "vite",
-    "build": "tsc && tsc -p tsconfig.electron.json && vite build && node scripts/build-electron.mjs",
+    "dev": "node scripts/build-mygo.mjs --dev",
     "dist": "pnpm build:mygo && pnpm verify:mygo && pnpm package:mygo",
     "package:mygo": "node scripts/package-mygo.mjs",
-    "dist:electron": "pnpm build && electron-builder --publish never && pnpm verify:package",
-    "verify:package": "node scripts/verify-package.mjs",
-    "preview": "vite preview",
     "test": "vitest run",
-    "check": "biome check && tsc --noEmit && tsc -p tsconfig.electron.json --noEmit",
+    "check": "biome check && tsc --noEmit && tsc -p tsconfig.backend.json --noEmit",
     "format": "biome check --write",
     "verify:mygo": "node scripts/verify-mygo.mjs",
     "build:mygo": "node scripts/build-mygo.mjs"
@@ -51,55 +45,6 @@
     "yaml": "^2.9.0",
     "zod": "^4.6.6"
   },
-  "build": {
-    "appId": "com.langagent.app",
-    "productName": "Converloop",
-    "directories": {
-      "output": "release",
-      "buildResources": "assets"
-    },
-    "files": [
-      "dist/**",
-      "dist-electron/**",
-      "package.json",
-      "!node_modules/**",
-      "node_modules/@napi-rs/keyring/**",
-      "node_modules/@napi-rs/keyring-*/**",
-      "node_modules/sherpa-onnx-node/**",
-      "node_modules/sherpa-onnx-*/**",
-      "node_modules/pdfjs-dist/**"
-    ],
-    "asarUnpack": [
-      "node_modules/@napi-rs/keyring/**",
-      "node_modules/@napi-rs/keyring-*/**",
-      "node_modules/sherpa-onnx-node/**",
-      "node_modules/sherpa-onnx-*/**"
-    ],
-    "mac": {
-      "category": "public.app-category.education",
-      "icon": "icon.icns",
-      "extendInfo": {
-        "NSMicrophoneUsageDescription": "Voice input: record your speech to transcribe it into the chat box. Audio is sent only to the speech-to-text provider you configured."
-      },
-      "target": [
-        "dmg",
-        "zip"
-      ]
-    },
-    "win": {
-      "icon": "icon.ico",
-      "target": [
-        "nsis"
-      ]
-    },
-    "linux": {
-      "category": "Education",
-      "target": [
-        "AppImage",
-        "deb"
-      ]
-    }
-  },
   "devDependencies": {
     "@biomejs/biome": "2.4.16",
     "@types/node": "^24.13.3",
@@ -107,8 +52,6 @@
     "@types/react-dom": "^19.1.6",
     "@types/ws": "^8.18.1",
     "@vitejs/plugin-react": "^4.6.0",
-    "electron": "^43.8.1",
-    "electron-builder": "^26.15.3",
     "esbuild": "^0.25.0",
     "resedit": "1.7.2",
     "typescript": "~5.8.3",

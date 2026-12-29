@@ -19,7 +19,7 @@ export const TURN_ORIGIN_VALUES = [
 
 export type TurnOrigin = (typeof TURN_ORIGIN_VALUES)[number];
 
-// Mirrors the native migration history in electron/modules/migrations.ts. The
+// Mirrors the native migration history in backend/modules/migrations.ts. The
 // schema sync test keeps both sides aligned.
 export const masteryItem = sqliteTable(
   "mastery_item",

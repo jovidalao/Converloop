@@ -8,7 +8,7 @@ import {
   type Snapshot,
   seal,
   unseal,
-} from "../../electron/modules/sync-log";
+} from "../../backend/modules/sync-log";
 import { lookupIdentity, schedule } from "../db/study";
 import { decodeSync } from "./backup";
 

@@ -1,5 +1,5 @@
-// Microphone capture via MediaRecorder in Electron's Chromium renderer.
-// electron/main.ts restricts media permission to this renderer, and package.json
+// Microphone capture via MediaRecorder in the system WebView.
+// mygo/main.go restricts media permission to this renderer, and build-mygo.mjs
 // supplies macOS NSMicrophoneUsageDescription. Whisper-style endpoints accept
 // the preferred webm/opus container.
 const MIME_CANDIDATES = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm"];

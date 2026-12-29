@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { net } from "electron";
 import {
   catalogEndpoints,
   chatModelIds,
@@ -9,6 +8,7 @@ import {
   validPlanResponse,
 } from "../../src/providers/catalog";
 import { localEndpoint, modelIds } from "../../src/providers/local";
+import { net } from "../host";
 import type { CommandArgs, CommandChannel } from "../ipc";
 import { resolveOAuthAccess } from "./oauth";
 import { readSecret } from "./secrets";
@@ -21,10 +21,6 @@ import { readSecret } from "./secrets";
 // the page cannot reach provider origins under its
 // CSP, and stored credentials are never handed to renderer JavaScript — they are
 // resolved in this process and written straight into an outbound header.
-//
-// Electron's net.fetch is used instead of global fetch: it goes through
-// Chromium's network stack, so system proxy settings apply, and it imposes no
-// body timeout on responses that stream for minutes.
 
 export type CredentialScheme =
   | "bearer"

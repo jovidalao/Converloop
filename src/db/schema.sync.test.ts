@@ -1,11 +1,11 @@
-// Guards the fact stated at the top of schema.ts: Electron's migration history
+// Guards the fact stated at the top of schema.ts: the backend's migration history
 // and this file's Drizzle tables are kept in sync manually, with no shared source
-// of truth. The test parses the SQL values the main process actually executes and
+// of truth. The test parses the SQL values the backend actually executes and
 // diffs their columns against each Drizzle table, so a one-sided edit fails CI
 // instead of surfacing later as a runtime write error.
 import { getTableColumns, type Table } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { MIGRATIONS } from "../../electron/modules/migrations";
+import { MIGRATIONS } from "../../backend/modules/migrations";
 import {
   agentJob,
   appState,
@@ -85,7 +85,7 @@ function migration(version: number) {
   return found!;
 }
 
-describe("schema.ts stays in sync with Electron migrations", () => {
+describe("schema.ts stays in sync with backend migrations", () => {
   const migrationColumns = migrationColumnsByTable(MIGRATION_SQL);
 
   it("keeps the shipped migrations append-only and contiguous", () => {

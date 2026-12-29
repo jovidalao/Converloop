@@ -3,7 +3,7 @@ import {
   argumentsFor,
   cliCommands,
   finalAnswer,
-} from "../../electron/modules/cli";
+} from "../../backend/modules/cli";
 import { cliPrompt } from "./cli";
 import { localEndpoint, modelIds } from "./local";
 

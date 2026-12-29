@@ -1660,7 +1660,7 @@ export const zh: Messages = {
         body: "观察者、动作、回复变换器、自定义训练、package 导入导出和可审计运行记录。",
       },
     },
-    meta: "基于 Electron 与本地 SQLite 构建。基于 AGPL-3.0 免费开源;模型请求只发往你配置的 provider。",
+    meta: "基于 MyGo 与本地 SQLite 构建。基于 AGPL-3.0 免费开源;模型请求只发往你配置的 provider。",
     websiteLink: "官网",
     githubLink: "GitHub",
     designLink: "设计说明",

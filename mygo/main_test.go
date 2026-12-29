@@ -33,3 +33,15 @@ func TestExternalLinks(t *testing.T) {
 		}
 	}
 }
+
+func TestTrustedOrigin(t *testing.T) {
+	const dev = "http://localhost:1420"
+	if !trustedOrigin("mygo://localhost") || trustedOrigin("") || trustedOrigin("https://example.com") || trustedOrigin(dev) {
+		t.Fatal("shipped builds must trust only the embedded frontend")
+	}
+	devOrigin = dev
+	defer func() { devOrigin = "" }()
+	if !trustedOrigin(dev) || trustedOrigin("http://localhost:1421") {
+		t.Fatal("dev builds must trust only their own server")
+	}
+}

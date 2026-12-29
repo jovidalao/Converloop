@@ -1,4 +1,4 @@
-// Build-time adapter for the shared Node services. No listening socket, URLs
+// Connects the Node services to the Go host over stdio. No listening socket, URLs
 // or filesystem paths supplied by the webview are used to locate the worker.
 import { createInterface } from "node:readline";
 import type { CommandResult } from "./ipc";
@@ -18,27 +18,19 @@ export const shell = {
     write({ reveal: path });
   },
 };
-const sender = {
+export const sender = {
   isDestroyed: () => process.stdout.destroyed,
   send(channel: string, payload: unknown) {
     write({ channel, payload });
   },
 };
-export const ipcMain = {
-  handle(
-    _name: string,
-    invoke: (
-      event: { sender: typeof sender },
-      command: string,
-      args: unknown,
-    ) => Promise<CommandResult>,
-  ) {
-    const input = createInterface({ input: process.stdin });
-    input.on("line", async (line) => {
-      const { id, command, args } = JSON.parse(line);
-      const result = await invoke({ sender }, command, args);
-      write({ id, result });
-    });
-    input.once("close", () => process.exit(0));
-  },
-};
+export function serve(
+  invoke: (command: unknown, args: unknown) => Promise<CommandResult>,
+) {
+  const input = createInterface({ input: process.stdin });
+  input.on("line", async (line) => {
+    const { id, command, args } = JSON.parse(line);
+    write({ id, result: await invoke(command, args) });
+  });
+  input.once("close", () => process.exit(0));
+}

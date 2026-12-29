@@ -4,7 +4,7 @@
   "files": {
     "includes": [
       "src/**/*.{ts,tsx}",
-      "electron/**/*.ts",
+      "backend/**/*.ts",
       "scripts/**/*.mjs",
       "vite.config.ts"
     ]
