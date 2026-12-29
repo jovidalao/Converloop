@@ -2,6 +2,11 @@ name: CI
 
 on:
   workflow_dispatch:
+    inputs:
+      signed:
+        description: Sign and notarize installers on main without publishing
+        type: boolean
+        default: false
   push:
     branches: [main]
     tags: ["v*"]
@@ -11,6 +16,9 @@ on:
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   check:
@@ -29,68 +37,30 @@ jobs:
       - run: pnpm check
       - run: pnpm test
 
-  # Build on both shipping desktop targets so a macOS-only change can't silently
-  # break the Windows build (or vice versa). This type-checks both TypeScript
-  # projects and bundles the renderer plus the Electron main/preload entries.
   build:
-    name: Build (${{ matrix.os }})
+    name: MyGo (${{ matrix.target }})
     needs: check
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, windows-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-        with:
-          version: 11
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: mygo/go.mod
-          cache-dependency-path: mygo/go.sum
-      - run: pnpm build:mygo
-      - run: pnpm verify:mygo
-      - run: go test ./...
-        working-directory: mygo
-      - run: pnpm build
-      - name: Verify Electron bundles before packaging
-        shell: bash
-        run: |
-          test -s dist-electron/main.cjs
-          test -s dist-electron/preload.cjs
-      - name: Package macOS application directory
-        if: runner.os == 'macOS'
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: "false"
-        run: pnpm exec electron-builder --mac dir --publish never
-      - name: Package Windows application directory
-        if: runner.os == 'Windows'
-        run: pnpm exec electron-builder --win dir --publish never
-      - run: pnpm verify:package
-
-  package-macos:
-    name: Package macOS (${{ matrix.arch }})
-    needs: check
-    if: github.event_name != 'pull_request'
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 100
+    env:
+      SIGNED: ${{ startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && inputs.signed) }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - arch: apple-silicon
-            runner: macos-15
-            builder-arch: --arm64
-          - arch: intel
-            runner: macos-15-intel
-            builder-arch: --x64
+          - runner: macos-15
+            target: apple-silicon
+            extension: dmg
+          - runner: macos-15-intel
+            target: intel
+            extension: dmg
+          - runner: windows-latest
+            target: windows-x64
+            extension: exe
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@v6
         with:
           version: 11
@@ -98,113 +68,82 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: mygo/go.mod
+          cache-dependency-path: mygo/go.sum
       - run: pnpm install --frozen-lockfile
-      - name: Select macOS signing mode
-        id: signing
+      - run: pnpm build:mygo
+      - run: pnpm verify:mygo
+      - run: go test ./...
+        working-directory: mygo
+      - name: Verify Electron fallback
+        run: pnpm build
+      - name: Package Electron fallback
+        if: matrix.target != 'intel'
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: pnpm exec electron-builder --dir --publish never
+      - if: matrix.target != 'intel'
+        run: pnpm verify:package
+      - name: Ensure NSIS is available
+        if: runner.os == 'Windows'
+        run: |
+          if (!(Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) {
+            choco install nsis --no-progress --yes
+          }
+      - name: Package local test installer
+        if: env.SIGNED != 'true'
+        run: pnpm package:mygo
+      - name: Sign and notarize MyGo app and DMG
+        if: env.SIGNED == 'true' && runner.os == 'macOS'
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY_BASE64: ${{ secrets.APPLE_API_KEY_BASE64 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          required=(
-            APPLE_CERTIFICATE
-            APPLE_CERTIFICATE_PASSWORD
-            APPLE_ID
-            APPLE_PASSWORD
-            APPLE_TEAM_ID
-          )
-
-          missing=()
-          present=0
-          for name in "${required[@]}"; do
-            if [ -n "${!name}" ]; then
-              present=$((present + 1))
-            else
-              missing+=("$name")
-            fi
-          done
-
-          if [ "$present" -eq 0 ]; then
-            echo "mode=adhoc" >> "$GITHUB_OUTPUT"
-            echo "macOS signing mode: unsigned" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-
-          if [ "${#missing[@]}" -gt 0 ]; then
-            printf 'Missing Apple signing secrets: %s\n' "${missing[*]}" >&2
-            exit 1
-          fi
-
-          echo "mode=developer-id" >> "$GITHUB_OUTPUT"
-          echo "macOS signing mode: Developer ID signing and notarization" >> "$GITHUB_STEP_SUMMARY"
-      - run: pnpm build
-      # electron-builder reads the certificate straight from CSC_LINK (the base64
-      # .p12), so the runner needs no manual keychain import.
-      - name: Build unsigned macOS DMG
-        if: steps.signing.outputs.mode == 'adhoc'
+        run: bash scripts/package-ci-macos.sh
+      - name: Sign Windows app and setup
+        if: env.SIGNED == 'true' && runner.os == 'Windows'
         env:
-          CSC_IDENTITY_AUTO_DISCOVERY: "false"
-        run: pnpm exec electron-builder --mac dmg ${{ matrix.builder-arch }} -c.mac.notarize=false --publish never
-      - name: Build signed and notarized macOS DMG
-        if: steps.signing.outputs.mode == 'developer-id'
-        env:
-          CSC_LINK: ${{ secrets.APPLE_CERTIFICATE }}
-          CSC_KEY_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: pnpm exec electron-builder --mac dmg ${{ matrix.builder-arch }} -c.mac.notarize=true --publish never
-      - run: pnpm verify:package
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: node scripts/package-mygo.mjs --signed
+      - name: Install, upgrade and uninstall
+        if: runner.os == 'Windows'
+        run: ./scripts/package-smoke.ps1
       - uses: actions/upload-artifact@v7
         with:
-          name: converloop-macos-${{ matrix.arch }}
-          path: release/*.dmg
+          name: converloop-${{ matrix.target }}
+          path: release/mygo/Converloop-v*-${{ matrix.target }}.${{ matrix.extension }}
           if-no-files-found: error
           retention-days: 30
 
   release:
-    name: Publish GitHub Release
-    needs: package-macos
-    if: startsWith(github.ref, 'refs/tags/v')
+    name: Publish signed installers
+    needs: build
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v8
         with:
-          path: dist-artifacts
-      - name: Prepare release assets
-        run: |
-          set -euo pipefail
-
-          mkdir -p release-assets
-          apple_silicon_dmg="$(find dist-artifacts/converloop-macos-apple-silicon -type f -name '*.dmg' | head -n 1)"
-          intel_dmg="$(find dist-artifacts/converloop-macos-intel -type f -name '*.dmg' | head -n 1)"
-
-          if [ -z "$apple_silicon_dmg" ] || [ -z "$intel_dmg" ]; then
-            find dist-artifacts -type f -print
-            echo "Expected both macOS DMG artifacts before publishing the release." >&2
-            exit 1
-          fi
-
-          cp "$apple_silicon_dmg" "release-assets/Converloop-${GITHUB_REF_NAME}-apple-silicon.dmg"
-          cp "$intel_dmg" "release-assets/Converloop-${GITHUB_REF_NAME}-intel.dmg"
-          ls -lh release-assets
-      - name: Create or update GitHub Release
+          pattern: converloop-*
+          path: installers
+          merge-multiple: true
+      - name: Verify release set and publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-
-          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" release-assets/*.dmg \
-              --repo "$GITHUB_REPOSITORY" \
-              --clobber
-          else
-            gh release create "$GITHUB_REF_NAME" release-assets/*.dmg \
-              --repo "$GITHUB_REPOSITORY" \
-              --title "Converloop ${GITHUB_REF_NAME}" \
-              --notes "Signed and notarized macOS builds for ${GITHUB_REF_NAME}."
-          fi
+          cd installers
+          files=("Converloop-$GITHUB_REF_NAME-apple-silicon.dmg" "Converloop-$GITHUB_REF_NAME-intel.dmg" "Converloop-$GITHUB_REF_NAME-windows-x64.exe")
+          for file in "${files[@]}"; do test -s "$file"; done
+          sha256sum "${files[@]}" > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" "${files[@]}" SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "Converloop $GITHUB_REF_NAME" --generate-notes

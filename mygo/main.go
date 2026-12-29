@@ -127,6 +127,17 @@ func (d *Desktop) Invoke(ctx context.Context, command, args string) (string, err
 		raw, err := json.Marshal(map[string]any{"ok": true, "value": v})
 		return string(raw), err
 	}
+	if command == "sync_begin" {
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: d.window, Directory: true, CreateDirectories: true})
+		if err != nil {
+			return "", err
+		}
+		if len(paths) != 1 {
+			return `{"ok":true,"value":null}`, nil
+		}
+		b, _ := json.Marshal(map[string]string{"directory": paths[0]})
+		args = string(b)
+	}
 	id := d.seq.Add(1)
 	ch := make(chan string, 1)
 	d.pending.Store(id, ch)

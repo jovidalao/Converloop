@@ -15,6 +15,7 @@ import path from "node:path";
 import { build } from "esbuild";
 import { build as vite } from "vite";
 import { sharedOptions } from "./build-electron.mjs";
+import { stageVCRuntime } from "./package-vc-runtime.mjs";
 import { embedWindowsIcon } from "./windows-icon.mjs";
 
 const { version } = JSON.parse(readFileSync("package.json", "utf8"));
@@ -26,6 +27,8 @@ const base = path.resolve(
 );
 const bin = mac ? path.join(base, "MacOS") : base;
 const resources = mac ? path.join(base, "Resources") : base;
+// A removed native dependency must not survive into a subsequent installer.
+rmSync(mac ? path.dirname(base) : base, { recursive: true, force: true });
 mkdirSync(bin, { recursive: true });
 mkdirSync(resources, { recursive: true });
 await vite({ build: { outDir: "mygo/dist", emptyOutDir: true } });
@@ -47,6 +50,7 @@ await build({
   alias: { electron: path.resolve("electron/mygo-host.ts") },
   external: ["@napi-rs/keyring", "sherpa-onnx-node", "pdfjs-dist"],
 });
+if (win) stageVCRuntime(resources);
 const target = `${process.platform}-${process.arch}`;
 for (const name of [
   "@napi-rs/keyring",
@@ -127,6 +131,7 @@ if (mac) {
     `<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>com.langagent.app.mygo</string>
+<key>LSApplicationCategoryType</key><string>public.app-category.education</string>
 <key>CFBundleName</key><string>Converloop</string>
 <key>CFBundleExecutable</key><string>Converloop</string>
 <key>CFBundlePackageType</key><string>APPL</string>

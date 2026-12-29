@@ -36,6 +36,7 @@ import { ReplyIdeasPanel } from "./components/ReplyIdeasPanel";
 import { SentenceBook } from "./components/SentenceBook";
 import { SettingsView } from "./components/SettingsView";
 import { type MainView, Sidebar } from "./components/Sidebar";
+import { UpdateNotice } from "./components/UpdateNotice";
 import { Button } from "./components/ui/button";
 import {
   Tooltip,
@@ -1273,6 +1274,7 @@ function App() {
       </header>
 
       <div className="contents" data-focus-zone="sidebar">
+        <UpdateNotice />
         <Sidebar
           conversations={conversations}
           activeId={activeId}

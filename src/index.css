@@ -1066,7 +1066,7 @@
 .codex-secondary-view {
   min-height: 0;
   flex: 1;
-  animation: codex-secondary-view-in 0.18s cubic-bezier(0.2, 0, 0, 1);
+  /* A suspended WebView can hold the first animation frame indefinitely. */
 }
 .reply-ideas-panel {
   grid-column: 3;
@@ -1374,17 +1374,6 @@
     transform: scaleY(1);
   }
 }
-@keyframes codex-secondary-view-in {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
 /* ============================================================
    Animation (Layer 2). Zero dependency: CSS keyframes + native View Transitions.
    All of it degrades to no animation under reduced motion.

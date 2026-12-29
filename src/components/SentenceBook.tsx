@@ -5,6 +5,7 @@ import { normalizeMasteryLanguageScope } from "../db/mastery-scope";
 import { type Entry, loadBook } from "../db/sentence-book";
 import { useTranslation } from "../i18n";
 import { SpeakButton } from "./SpeakButton";
+import { PracticeButtons, StudyList } from "./Study";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 export function SentenceBook({ open }: { open: (id: string) => void }) {
@@ -12,7 +13,9 @@ export function SentenceBook({ open }: { open: (id: string) => void }) {
   const scope = normalizeMasteryLanguageScope(useConfig().targetLanguage);
   const [entries, setEntries] = useState<Entry[]>();
   const [failed, setFailed] = useState(false);
-  const [side, setSide] = useState<Entry["side"] | "both">("mine");
+  const [side, setSide] = useState<
+    Entry["side"] | "both" | "saved" | "history"
+  >("mine");
   const [search, setSearch] = useState("");
   const [limit, setLimit] = useState(40);
   const [attempt, setAttempt] = useState(0);
@@ -46,20 +49,22 @@ export function SentenceBook({ open }: { open: (id: string) => void }) {
     <div className="h-full overflow-auto">
       <div className="mx-auto max-w-3xl p-6">
         <div className="flex flex-wrap items-center gap-2 mb-6">
-          {(["mine", "partner", "both"] as const).map((key) => (
-            <Button
-              key={key}
-              size="sm"
-              aria-pressed={key === side}
-              variant={key === side ? "default" : "ghost"}
-              onClick={() => {
-                setSide(key);
-                setLimit(40);
-              }}
-            >
-              {t(`book.${key}`)}
-            </Button>
-          ))}
+          {(["mine", "partner", "both", "saved", "history"] as const).map(
+            (key) => (
+              <Button
+                key={key}
+                size="sm"
+                aria-pressed={key === side}
+                variant={key === side ? "default" : "ghost"}
+                onClick={() => {
+                  setSide(key);
+                  setLimit(40);
+                }}
+              >
+                {t(`book.${key}`)}
+              </Button>
+            ),
+          )}
           <Input
             className="ml-auto w-52"
             aria-label={t("book.search")}
@@ -71,7 +76,15 @@ export function SentenceBook({ open }: { open: (id: string) => void }) {
             }}
           />
         </div>
-        {failed ? (
+        {side === "saved" || side === "history" ? (
+          <StudyList
+            key={scope + side}
+            scope={scope}
+            search={search}
+            log={side === "history"}
+            open={open}
+          />
+        ) : failed ? (
           <Button onClick={() => setAttempt((n) => n + 1)}>
             {t("common.retry")}
           </Button>
@@ -96,6 +109,13 @@ export function SentenceBook({ open }: { open: (id: string) => void }) {
                 </p>
                 <SpeakButton text={e.text} variant="round" />
               </div>
+              <PracticeButtons
+                source={{
+                  text: e.text,
+                  turnId: e.id,
+                  conversationId: e.conversationId,
+                }}
+              />
               {e.original && (
                 <p className="text-ui-muted break-words">{e.original}</p>
               )}

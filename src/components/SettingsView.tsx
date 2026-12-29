@@ -126,6 +126,7 @@ import { synthesizeMimo } from "../tts/mimo";
 import { playSpeech } from "../tts/playback";
 import { clearTtsCache, getTtsCacheCount } from "../tts/speak";
 import { useConfirm } from "./confirm";
+import { FolderSync } from "./FolderSync";
 import { LocalModels } from "./LocalModels";
 import { MicButton } from "./MicButton";
 import { PreferencesPanel } from "./PreferencesPanel";
@@ -939,6 +940,7 @@ function BackupSection() {
           <p className="mb-0 mt-1">{t("settings.backup.portableDesc")}</p>
         </div>
       </div>
+      {window.converloop?.supportsSaveAs && <FolderSync />}
       <div>
         <SettingRow label={t("settings.backup.exportLabel")}>
           <Button

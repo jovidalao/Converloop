@@ -53,6 +53,7 @@ import { ReplyExplanation } from "../ReplyExplanation";
 import { remarkBilingual } from "../remark-bilingual";
 import { remarkReadingGuide } from "../remark-reading-guide";
 import { SpeakButton } from "../SpeakButton";
+import { LookupButton } from "../Study";
 import { AiErrorNotice } from "../ui/ai-error-notice";
 import { AnchoredPopover } from "../ui/anchored-popover";
 import { Button } from "../ui/button";
@@ -586,6 +587,11 @@ export const PartnerReply = memo(function PartnerReply({
               }
               shortcutLabel={latestSpeakShortcut || undefined}
               ariaKeyShortcuts={latestSpeakAriaKeyShortcuts}
+            />
+            <LookupButton
+              text={text}
+              conversationId={conversationId}
+              turnId={turnId}
             />
             {onRegenerate && (
               <Button

@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://converloop.app/schemas/folder-sync-v1.json",
+  "title": "Converloop decrypted change set",
+  "type": "object",
+  "required": ["version", "changes"],
+  "properties": {
+    "version": { "const": 1 },
+    "changes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["collection", "id", "revision", "device", "value"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "revision": { "type": "integer", "minimum": 1, "maximum": 9007199254740990 },
+          "device": { "type": "string", "format": "uuid", "pattern": "^[a-f0-9-]{36}$" },
+          "value": { "type": ["object", "null"] }
+        },
+        "oneOf": [
+          { "properties": { "collection": { "const": "conversations" }, "value": { "anyOf": [{ "type": "null" }, { "$ref": "portable-backup-v1.json#/$defs/conversation", "required": ["targetLanguage"] }] } } },
+          { "properties": { "collection": { "const": "turns" }, "value": { "anyOf": [{ "type": "null" }, { "$ref": "portable-backup-v1.json#/$defs/turn" }] } } },
+          { "properties": { "collection": { "const": "masteryItems" }, "value": { "anyOf": [{ "type": "null" }, { "$ref": "portable-backup-v1.json#/$defs/masteryItem", "required": ["targetLanguage"] }] } } },
+          { "properties": { "collection": { "const": "masteryEvents" }, "value": { "anyOf": [{ "type": "null" }, { "$ref": "portable-backup-v1.json#/$defs/masteryEvent", "required": ["targetLanguage"] }] } } },
+          { "properties": { "collection": { "const": "savedLookups" }, "value": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/lookup" }] } } }
+        ]
+      }
+    }
+  },
+  "$defs": {
+    "lookup": {
+      "type": "object",
+      "required": ["id", "key", "createdAt", "updatedAt", "headword", "kind", "meaning", "lookupJSON", "selection", "sourceText", "targetLanguage", "nativeLanguage"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "key": { "type": "string", "minLength": 1 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "headword": { "type": "string", "minLength": 1 },
+        "meaning": { "type": "string", "minLength": 1 },
+        "kind": { "type": "string" },
+        "lookupJSON": { "type": "string" },
+        "selection": { "type": "string" },
+        "sourceText": { "type": "string" },
+        "nativeLanguage": { "type": "string" },
+        "targetLanguage": { "type": "string", "minLength": 1 },
+        "reading": { "type": ["string", "null"] },
+        "conversationID": { "type": ["string", "null"] },
+        "turnID": { "type": ["string", "null"] },
+        "masteryKey": { "type": ["string", "null"] }
+      }
+    }
+  }
+}

@@ -18,21 +18,25 @@ export interface ActiveRecording {
 
 export async function startRecording(): Promise<ActiveRecording> {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-  const mime = MIME_CANDIDATES.find((m) => MediaRecorder.isTypeSupported(m));
-  const recorder = new MediaRecorder(
-    stream,
-    mime ? { mimeType: mime } : undefined,
-  );
-  const chunks: Blob[] = [];
-  recorder.ondataavailable = (e) => {
-    if (e.data.size > 0) chunks.push(e.data);
-  };
-  recorder.start();
-
   const releaseMic = () => {
     for (const track of stream.getTracks()) track.stop();
   };
 
+  let recorder: MediaRecorder;
+  const chunks: Blob[] = [];
+  let mime: string | undefined;
+  try {
+    mime = MIME_CANDIDATES.find((m) => MediaRecorder.isTypeSupported(m));
+    recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+    recorder.ondataavailable = (e) => {
+      if (e.data.size > 0) chunks.push(e.data);
+    };
+    recorder.onerror = releaseMic;
+    recorder.start();
+  } catch (e) {
+    releaseMic();
+    throw e;
+  }
   return {
     stop() {
       return new Promise<FinishedRecording>((resolve, reject) => {
@@ -48,7 +52,12 @@ export async function startRecording(): Promise<ActiveRecording> {
           releaseMic();
           reject(new Error("Recording failed"));
         };
-        recorder.stop();
+        try {
+          recorder.stop();
+        } catch (e) {
+          releaseMic();
+          reject(e);
+        }
       });
     },
     cancel() {
