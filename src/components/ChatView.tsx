@@ -792,6 +792,19 @@ export function ChatView({
     el.scrollTo({ top: el.scrollHeight, behavior });
   }, []);
 
+  useEffect(() => {
+    const list = messagesRef.current;
+    if (!list || typeof ResizeObserver === "undefined") return;
+    // Shrinking the viewport can hide the latest reply without firing scroll.
+    // Keep the reader's position intact if they scrolled up intentionally.
+    const observer = new ResizeObserver(() => {
+      if (stickToBottomRef.current && !newChatDraftActive)
+        scrollToBottom("auto");
+    });
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [newChatDraftActive, scrollToBottom]);
+
   const jumpToLatest = useCallback(() => {
     stickToBottomRef.current = true;
     setShowJumpButton(false);

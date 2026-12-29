@@ -1,4 +1,4 @@
-import { BookOpenIcon, LanguagesIcon, MicIcon, XIcon } from "lucide-react";
+import { LanguagesIcon, MicIcon, TextSearchIcon, XIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { getProvider, useConfig } from "../config";
 import { normalizeMasteryLanguageScope } from "../db/mastery-scope";
@@ -60,9 +60,14 @@ function Sheet({
   );
 }
 type Source = { text: string; conversationId: string; turnId: string };
-export function LookupButton({ text, conversationId, turnId }: Source) {
+export function LookupButton({
+  text,
+  conversationId,
+  turnId,
+  labeled = false,
+}: Source & { labeled?: boolean }) {
   const { t } = useTranslation();
-  const { targetLanguage, nativeLanguage } = useConfig();
+  const { targetLanguage, nativeLanguage, actionLabels } = useConfig();
   const [word, setWord] = useState<string | null>(null);
   const [answer, setAnswer] = useState<Lookup>();
   const [error, setError] = useState(false),
@@ -162,7 +167,10 @@ export function LookupButton({ text, conversationId, turnId }: Source) {
           setError(false);
         }}
       >
-        <BookOpenIcon size={16} />
+        <TextSearchIcon size={16} />
+        {(labeled || actionLabels) && (
+          <span data-compact-label>{t("study.lookup")}</span>
+        )}
       </Button>
       {word !== null && (
         <Sheet title={t("study.lookup")} close={close}>
@@ -368,7 +376,7 @@ export function PracticeButtons({ source }: { source: Source }) {
     [mode, setMode] = useState<Mode>();
   return (
     <div className="flex items-center gap-1">
-      <LookupButton {...source} />
+      <LookupButton {...source} labeled />
       {(["shadow", "translate"] as const).map((m) => (
         <Button variant="ghost" size="sm" key={m} onClick={() => setMode(m)}>
           {m === "shadow" ? <MicIcon /> : <LanguagesIcon />}
