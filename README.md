@@ -15,9 +15,9 @@ Practice a conversation you actually need. See the correction next to what you s
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--or--later-lightgrey" alt="AGPL-3.0-or-later"></a>
 </p>
 
-**[Download for Mac](https://github.com/jovidalao/Converloop/releases/latest)** · **[Website](https://jovidalao.com/converloop)** · **[Design](docs/design.md)** · **[Issues](https://github.com/jovidalao/Converloop/issues)**
+**[Download](https://github.com/jovidalao/Converloop/releases/latest)** · **[Website](https://jovidalao.com/converloop)** · **[Design](docs/design.md)** · **[Issues](https://github.com/jovidalao/Converloop/issues)**
 
-**Desktop preview** · These screenshots use sample conversations in the MyGo development build. The macOS v0.1.1 download predates this preview. The Windows x64 installer is available from source.
+**Desktop preview** · These screenshots use sample conversations in the MyGo development build. Installers for macOS and Windows x64 are on the releases page. The Windows installer is self-signed, so SmartScreen may show a warning.
 
 <table>
   <tr>
@@ -76,7 +76,7 @@ Run `pnpm dist` for a local test installer in `release/mygo`. For development, `
 
 Desktop versions use `YY.M.N`. The last number counts public builds in that month, starting at 1. For example, `26.12.1` is the first public build of December 2026. Local rebuilds keep the same version. Set the version in `package.json` before tagging the release as `vYY.M.N`.
 
-GitHub Actions builds test installers on pull requests and pushes to main. Pushing a matching version tag publishes only the signed, notarized Apple silicon and Intel DMGs with SHA-256 checksums. Windows CI builds are self-signed test artifacts. Main uses a stable test certificate and pull requests use disposable certificates. Windows does not trust these signatures by default. The installer never adds a trusted certificate.
+GitHub Actions builds test installers on pull requests and pushes to main. Pushing a matching version tag publishes the signed, notarized Apple silicon and Intel DMGs and a self-signed Windows x64 installer with SHA-256 checksums. Main and release tags use a stable Windows test certificate and pull requests use disposable certificates. Windows does not trust these signatures by default, so Windows updates must be installed manually. The installer never adds a trusted certificate.
 
 ## Contributing and licensing
 

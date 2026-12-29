@@ -15,9 +15,9 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--or--later-lightgrey" alt="AGPL-3.0-or-later"></a>
 </p>
 
-**[下载 Mac 版](https://github.com/jovidalao/Converloop/releases/latest)** · **[官网](https://jovidalao.com/converloop)** · **[设计说明](docs/design.md)** · **[反馈问题](https://github.com/jovidalao/Converloop/issues)**
+**[下载](https://github.com/jovidalao/Converloop/releases/latest)** · **[官网](https://jovidalao.com/converloop)** · **[设计说明](docs/design.md)** · **[反馈问题](https://github.com/jovidalao/Converloop/issues)**
 
-**桌面开发预览** · 以下截图来自 MyGo 开发版，使用示例对话。当前可下载的 macOS v0.1.1 还不包含这次更新。Windows x64 安装包可从源码构建。
+**桌面开发预览** · 以下截图来自 MyGo 开发版，使用示例对话。macOS 和 Windows x64 安装包见发布页。Windows 安装包为自签名，SmartScreen 可能弹出警告。
 
 <table>
   <tr>
@@ -76,7 +76,7 @@ pnpm start
 
 桌面版采用 `年.月.当月公开构建序号`。年份取后两位，月份不补零，序号每月从 1 开始。例如 `26.12.1` 表示 2026 年 12 月的第一个公开构建。本地重打包不递增。发布前更新 `package.json`，Git 标签加上 `v` 前缀。
 
-GitHub Actions 在 PR 和 main 推送时生成测试安装包。推送匹配版本的标签后，自动发布已签名并通过公证的 Apple 芯片和 Intel 版 DMG 及 SHA-256 校验文件。Windows CI 仅生成自签名测试包。main 使用固定测试证书，PR 使用一次性证书。Windows 默认不信任这些证书，安装器不会添加信任。
+GitHub Actions 在 PR 和 main 推送时生成测试安装包。推送匹配版本的标签后，自动发布已签名并通过公证的 Apple 芯片和 Intel 版 DMG、自签名的 Windows x64 安装包及 SHA-256 校验文件。Windows 包在 main 和版本标签上使用固定测试证书，PR 使用一次性证书。Windows 默认不信任这些证书，安装器不会添加信任，因此 Windows 更新需手动安装。
 
 ## 贡献与许可
 
