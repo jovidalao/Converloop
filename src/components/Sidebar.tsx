@@ -4,20 +4,24 @@ import {
   BookOpenCheckIcon,
   BotIcon,
   ChevronRightIcon,
+  HardDriveIcon,
   HeadphonesIcon,
   InfoIcon,
+  KeyboardIcon,
+  LanguagesIcon,
+  LayersIcon,
   ListChecksIcon,
+  type LucideIcon,
   MessageSquareIcon,
-  MicIcon,
   MoreHorizontalIcon,
+  NotebookTextIcon,
   PencilIcon,
   PinIcon,
   PinOffIcon,
   ScrollTextIcon,
+  SearchIcon,
   SettingsIcon,
-  SlidersHorizontalIcon,
   SquarePenIcon,
-  SquareSlashIcon,
   TargetIcon,
   Trash2Icon,
   UserRoundIcon,
@@ -27,13 +31,15 @@ import {
 import {
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
+  useEffect,
   useState,
 } from "react";
-import { type Locale, staticT, useTranslation } from "@/i18n";
+import { type Locale, type MessageKey, staticT, useTranslation } from "@/i18n";
 import { actionAriaKeyshortcuts, actionShortcutLabel } from "@/lib/app-actions";
+import { SIDEBAR_DEFAULT, SIDEBAR_MIN } from "@/lib/detail-layout";
 import { type ConversationMeta, conversationType } from "../db/conversations";
 import { useConfirm } from "./confirm";
-import { EntityRow } from "./EntityRow";
+import { EntityRow, EntitySection } from "./EntityRow";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -42,18 +48,63 @@ import {
   DropdownMenuTrigger,
 } from "./ui/dropdown-menu";
 
+/** The settings menu, in order. `also` is a second page reached from inside the first. */
+export const SETTINGS_PAGES: {
+  view: MainView;
+  also?: MainView;
+  icon: LucideIcon;
+  label: MessageKey;
+}[] = [
+  {
+    view: "settings-general",
+    icon: LanguagesIcon,
+    label: "settingsNav.learning",
+  },
+  {
+    view: "settings-appearance",
+    icon: MessageSquareIcon,
+    label: "settingsNav.appearance",
+  },
+  { view: "settings-llm", icon: BotIcon, label: "settingsNav.models" },
+  {
+    view: "settings-tts",
+    also: "settings-stt",
+    icon: Volume2Icon,
+    label: "settingsNav.voice",
+  },
+  { view: "settings-data", icon: HardDriveIcon, label: "settingsNav.data" },
+  {
+    view: "settings-shortcuts",
+    also: "settings-commands",
+    icon: KeyboardIcon,
+    label: "settingsNav.shortcuts",
+  },
+  { view: "profile", icon: UserRoundIcon, label: "viewTitles.profile" },
+  { view: "agents", icon: BlocksIcon, label: "viewTitles.agents" },
+  {
+    view: "settings-logs",
+    icon: ScrollTextIcon,
+    label: "settingsNav.diagnostics",
+  },
+  { view: "about", icon: InfoIcon, label: "sidebar.about" },
+];
+
 export type MainView =
   | "chat"
   | "profile"
   | "mastery"
   | "learning"
   | "learning-gallery"
+  | "book"
   | "listening"
   | "dictation-review"
   | "about"
   | "agents"
   | "settings-logs"
   | "settings-general"
+  | "settings-appearance"
+  | "settings-data"
+  | "settings-shortcuts"
   | "settings-llm"
   | "settings-stt"
   | "settings-tts"
@@ -82,7 +133,7 @@ export function formatRelativeTime(ts: number, locale: Locale): string {
 // Type badge shown on each history row so the conversation kind (plain chat /
 // rapid Q&A / dictation / custom learning) is scannable at a glance. Mirrors
 // the icons used on the sidebar entries that start each kind.
-function conversationTypeIcon(c: ConversationMeta): ReactNode {
+export function conversationTypeIcon(c: ConversationMeta): ReactNode {
   switch (conversationType(c)) {
     case "learning_agent":
       return <BookOpenCheckIcon className="size-3.5 shrink-0" />;
@@ -135,6 +186,10 @@ interface SidebarProps {
   view: MainView;
   onSelect: (id: string) => void;
   onNewChat: () => void;
+  onSearch: () => void;
+  hidden: boolean;
+  overlay: boolean;
+  maxWidth: number;
   onRename: (id: string, title: string) => void;
   onDelete: (id: string) => void;
   onTogglePin: (id: string, pinned: boolean) => void;
@@ -156,6 +211,10 @@ export function Sidebar({
   view,
   onSelect,
   onNewChat,
+  onSearch,
+  hidden,
+  overlay,
+  maxWidth,
   onRename,
   onDelete,
   onTogglePin,
@@ -170,6 +229,11 @@ export function Sidebar({
   const confirm = useConfirm();
   const { t } = useTranslation();
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [reviewCollapsed, setReviewCollapsed] = useState(false);
+  useEffect(() => {
+    if (["book", "listening", "dictation-review", "mastery"].includes(view))
+      setReviewCollapsed(false);
+  }, [view]);
   const [draft, setDraft] = useState("");
   function startEdit(c: ConversationMeta) {
     setEditingId(c.id);
@@ -225,21 +289,13 @@ export function Sidebar({
 
   // A row in the settings sub-menu: same .codex-sidebar-action style as the
   // "New chat" / "Settings" entries, with the selected state driven by data-active.
-  const renderSettingsItem = (v: MainView, icon: ReactNode, label: string) => (
-    <button
-      key={v}
-      type="button"
-      className="codex-sidebar-action"
-      data-active={view === v}
-      onClick={() => onOpenView(v)}
-    >
-      <span className="codex-sidebar-leading-icon">{icon}</span>
-      <span>{label}</span>
-    </button>
-  );
-
   return (
-    <aside className="codex-sidebar" tabIndex={-1}>
+    <aside
+      id="workspace-sidebar"
+      className="codex-sidebar"
+      inert={hidden || undefined}
+      tabIndex={-1}
+    >
       <div className="codex-sidebar-content">
         <div
           className="codex-sidebar-track"
@@ -252,7 +308,7 @@ export function Sidebar({
               <button
                 type="button"
                 className="codex-sidebar-action group"
-                data-active={newChatActive}
+                data-active={newChatActive && view === "chat"}
                 onClick={onNewChat}
                 title={t("sidebar.newChatTooltip", {
                   shortcut: actionShortcutLabel("new-chat"),
@@ -263,10 +319,21 @@ export function Sidebar({
                   <SquarePenIcon className="size-4" />
                 </span>
                 <span>{t("sidebar.newChat")}</span>
-                <kbd className="ml-auto rounded border border-border/60 bg-muted px-1.5 py-0.5 font-sans text-ui-caption text-ui-muted opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
-                  {actionShortcutLabel("new-chat")}
-                </kbd>
+                <kbd>{actionShortcutLabel("new-chat")}</kbd>
               </button>
+              <button
+                type="button"
+                className="codex-sidebar-action group"
+                onClick={onSearch}
+                aria-keyshortcuts={actionAriaKeyshortcuts("command-palette")}
+              >
+                <span className="codex-sidebar-leading-icon">
+                  <SearchIcon size={16} />
+                </span>
+                <span>{t("app.search")}</span>
+                <kbd>{actionShortcutLabel("command-palette")}</kbd>
+              </button>
+              <div className="workspace-nav-rule" />
               <button
                 type="button"
                 className="codex-sidebar-action"
@@ -279,30 +346,59 @@ export function Sidebar({
                 </span>
                 <span>{t("sidebar.customLearning")}</span>
               </button>
-              <button
-                type="button"
-                className="codex-sidebar-action"
-                data-active={view === "listening"}
-                onClick={() => onOpenView("listening")}
-                title={t("sidebar.listeningTooltip")}
+              <EntitySection
+                icon={<LayersIcon size={16} />}
+                label={t("sidebar.review")}
+                collapsed={reviewCollapsed}
+                onToggle={() => setReviewCollapsed((value) => !value)}
               >
-                <span className="codex-sidebar-leading-icon">
-                  <HeadphonesIcon className="size-4" />
-                </span>
-                <span>{t("sidebar.listening")}</span>
-              </button>
-              <button
-                type="button"
-                className="codex-sidebar-action"
-                data-active={view === "dictation-review"}
-                onClick={() => onOpenView("dictation-review")}
-                title={t("sidebar.dictationReviewTooltip")}
-              >
-                <span className="codex-sidebar-leading-icon">
-                  <PencilIcon className="size-4" />
-                </span>
-                <span>{t("sidebar.dictationReview")}</span>
-              </button>
+                <button
+                  type="button"
+                  className="codex-sidebar-action"
+                  data-active={view === "book"}
+                  onClick={() => onOpenView("book")}
+                >
+                  <span className="codex-sidebar-leading-icon">
+                    <NotebookTextIcon className="size-4" />
+                  </span>
+                  <span>{t("book.title")}</span>
+                </button>
+                <button
+                  type="button"
+                  className="codex-sidebar-action"
+                  data-active={view === "listening"}
+                  onClick={() => onOpenView("listening")}
+                  title={t("sidebar.listeningTooltip")}
+                >
+                  <span className="codex-sidebar-leading-icon">
+                    <HeadphonesIcon className="size-4" />
+                  </span>
+                  <span>{t("sidebar.listening")}</span>
+                </button>
+                <button
+                  type="button"
+                  className="codex-sidebar-action"
+                  data-active={view === "dictation-review"}
+                  onClick={() => onOpenView("dictation-review")}
+                  title={t("sidebar.dictationReviewTooltip")}
+                >
+                  <span className="codex-sidebar-leading-icon">
+                    <PencilIcon className="size-4" />
+                  </span>
+                  <span>{t("sidebar.dictationReview")}</span>
+                </button>
+                <button
+                  type="button"
+                  className="codex-sidebar-action"
+                  data-active={view === "mastery"}
+                  onClick={() => onOpenView("mastery")}
+                >
+                  <span className="codex-sidebar-leading-icon">
+                    <ListChecksIcon className="size-4" />
+                  </span>
+                  <span>{t("viewTitles.mastery")}</span>
+                </button>
+              </EntitySection>
             </div>
 
             <nav className="codex-sidebar-scroll">
@@ -340,6 +436,21 @@ export function Sidebar({
                         key={c.id}
                         active={active}
                         icon={conversationTypeIcon(c)}
+                        tooltip={c.title}
+                        meta={
+                          <time dateTime={new Date(c.updatedAt).toISOString()}>
+                            {new Date(c.updatedAt).toLocaleString(
+                              document.documentElement.lang,
+                              group.key === "today"
+                                ? {
+                                    hour: "2-digit",
+                                    minute: "2-digit",
+                                    hourCycle: "h23",
+                                  }
+                                : { month: "short", day: "numeric" },
+                            )}
+                          </time>
+                        }
                         title={c.title}
                         onSelect={() => onSelect(c.id)}
                         onDoubleClick={() => startEdit(c)}
@@ -438,64 +549,21 @@ export function Sidebar({
             inert={!settingsMode || undefined}
           >
             <nav className="codex-sidebar-scroll">
-              <div className="codex-section-label">
-                {t("sidebar.sectionSettings")}
-              </div>
-              {renderSettingsItem(
-                "settings-general",
-                <SlidersHorizontalIcon className="size-4" />,
-                t("sidebar.general"),
-              )}
-
-              {renderSettingsItem(
-                "settings-llm",
-                <BotIcon className="size-4" />,
-                t("sidebar.llmProviders"),
-              )}
-              {renderSettingsItem(
-                "settings-stt",
-                <MicIcon className="size-4" />,
-                t("sidebar.sttProviders"),
-              )}
-              {renderSettingsItem(
-                "settings-tts",
-                <Volume2Icon className="size-4" />,
-                t("sidebar.ttsProviders"),
-              )}
-              {renderSettingsItem(
-                "settings-commands",
-                <SquareSlashIcon className="size-4" />,
-                t("sidebar.slashCommands"),
-              )}
-
-              <div className="codex-section-label">
-                {t("sidebar.sectionProfileDatabase")}
-              </div>
-              {renderSettingsItem(
-                "mastery",
-                <ListChecksIcon className="size-4" />,
-                t("sidebar.data"),
-              )}
-              {renderSettingsItem(
-                "agents",
-                <BlocksIcon className="size-4" />,
-                t("sidebar.capabilities"),
-              )}
-              {renderSettingsItem(
-                "settings-logs",
-                <ScrollTextIcon className="size-4" />,
-                t("sidebar.logs"),
-              )}
-              {renderSettingsItem(
-                "profile",
-                <UserRoundIcon className="size-4" />,
-                t("sidebar.profile"),
-              )}
-              {renderSettingsItem(
-                "about",
-                <InfoIcon className="size-4" />,
-                t("sidebar.about"),
-              )}
+              <div className="codex-section-label">{t("sidebar.settings")}</div>
+              {SETTINGS_PAGES.map(({ view: v, also, icon: Icon, label }) => (
+                <button
+                  key={v}
+                  type="button"
+                  className="codex-sidebar-action"
+                  data-active={view === v || view === also}
+                  onClick={() => onOpenView(v)}
+                >
+                  <span className="codex-sidebar-leading-icon">
+                    <Icon className="size-4" />
+                  </span>
+                  <span>{t(label)}</span>
+                </button>
+              ))}
             </nav>
 
             <div className="codex-sidebar-footer">
@@ -515,11 +583,42 @@ export function Sidebar({
         </div>
       </div>
 
-      <div
-        className="codex-sidebar-resizer"
-        onPointerDown={startResize}
-        title={t("sidebar.resizeTooltip")}
-      />
+      {!overlay && (
+        // biome-ignore lint/a11y/useSemanticElements: adjustable window splitter with keyboard and range semantics
+        <div
+          className="codex-sidebar-resizer"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={t("sidebar.resizeTooltip")}
+          aria-valuemin={SIDEBAR_MIN}
+          aria-valuenow={width}
+          aria-valuemax={maxWidth}
+          tabIndex={0}
+          onPointerDown={startResize}
+          onDoubleClick={() => onResize(SIDEBAR_DEFAULT)}
+          onKeyDown={(event) => {
+            const step = event.shiftKey ? 32 : 16;
+            switch (event.key) {
+              case "ArrowLeft":
+                onResize(width - step);
+                break;
+              case "ArrowRight":
+                onResize(width + step);
+                break;
+              case "Home":
+                onResize(SIDEBAR_MIN);
+                break;
+              case "End":
+                onResize(maxWidth);
+                break;
+              default:
+                return;
+            }
+            event.preventDefault();
+          }}
+          title={t("sidebar.resizeTooltip")}
+        />
+      )}
     </aside>
   );
 }

@@ -9,14 +9,25 @@ import { useRef, useState } from "react";
 import { version } from "../../package.json";
 import { useTranslation } from "../i18n";
 import { DESIGN_DOC_URL, GITHUB_URL, WEBSITE_URL } from "../lib/links";
-import { checkForUpdate } from "../lib/update-check";
+import {
+  automaticUpdates,
+  checkForUpdate,
+  refreshUpdates,
+  updateReady,
+} from "../lib/update-check";
+import { invoke } from "../native";
 import { openUrl } from "../native/shell";
 
 type UpdateStatus =
   | { kind: "idle" }
   | { kind: "checking" }
   | { kind: "upToDate" }
-  | { kind: "available"; version: string; releaseUrl: string }
+  | {
+      kind: "available";
+      version: string;
+      releaseUrl: string;
+      canDownload: boolean;
+    }
   | { kind: "error" };
 
 type AboutViewProps = {
@@ -28,6 +39,10 @@ const ONBOARDING_LOGO_CLICK_WINDOW_MS = 1500;
 
 export function AboutView({ onOpenOnboarding }: AboutViewProps) {
   const { t } = useTranslation();
+  const [auto, setAuto] = useState(
+    () => localStorage.getItem(automaticUpdates) === "1",
+  );
+  const [downloading, setDownloading] = useState(false);
   const logoClickRef = useRef({ count: 0, startedAt: 0 });
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus>({
     kind: "idle",
@@ -61,6 +76,7 @@ export function AboutView({ onOpenOnboarding }: AboutViewProps) {
               kind: "available",
               version: result.latestVersion,
               releaseUrl: result.releaseUrl,
+              canDownload: result.canDownload,
             }
           : { kind: "upToDate" },
       );
@@ -204,6 +220,59 @@ export function AboutView({ onOpenOnboarding }: AboutViewProps) {
                 </span>
               )}
             </div>
+            {window.converloop?.supportsSaveAs && (
+              <div className="mt-2 flex items-center flex-wrap gap-3 text-ui-caption text-ui-muted">
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={auto}
+                    onChange={(e) => {
+                      const enabled = e.target.checked;
+                      setAuto(enabled);
+                      localStorage.setItem(
+                        automaticUpdates,
+                        enabled ? "1" : "0",
+                      );
+                      if (enabled) void refreshUpdates();
+                    }}
+                  />
+                  {t("sync.auto")}
+                </label>
+                {updateStatus.kind === "available" &&
+                  updateStatus.canDownload && (
+                    <button
+                      type="button"
+                      className="text-primary"
+                      disabled={downloading}
+                      onClick={async () => {
+                        setDownloading(true);
+                        try {
+                          await invoke("download_update", {
+                            version: updateStatus.version,
+                            background: true,
+                          });
+                          sessionStorage.setItem(
+                            "converloop.manualUpdate",
+                            updateStatus.version,
+                          );
+                          sessionStorage.removeItem(updateReady);
+                          localStorage.setItem(
+                            updateReady,
+                            updateStatus.version,
+                          );
+                          window.dispatchEvent(new Event(updateReady));
+                        } catch {
+                          setUpdateStatus({ kind: "error" });
+                        } finally {
+                          setDownloading(false);
+                        }
+                      }}
+                    >
+                      {t(downloading ? "sync.downloading" : "sync.fetch")}
+                    </button>
+                  )}
+              </div>
+            )}
             <p className="mt-2 mb-0 text-ui-title font-semibold leading-snug">
               {t("about.mantra")}
             </p>

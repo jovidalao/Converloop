@@ -5,8 +5,10 @@ import deepSeekLogo from "@lobehub/icons-static-svg/icons/deepseek-color.svg?raw
 import geminiLogo from "@lobehub/icons-static-svg/icons/gemini-color.svg?raw";
 import grokLogo from "@lobehub/icons-static-svg/icons/grok.svg?raw";
 import kimiLogo from "@lobehub/icons-static-svg/icons/kimi-color.svg?raw";
+import lmStudioLogo from "@lobehub/icons-static-svg/icons/lmstudio.svg?raw";
 import minimaxLogo from "@lobehub/icons-static-svg/icons/minimax-color.svg?raw";
 import mistralLogo from "@lobehub/icons-static-svg/icons/mistral-color.svg?raw";
+import ollamaLogo from "@lobehub/icons-static-svg/icons/ollama.svg?raw";
 import openAiLogo from "@lobehub/icons-static-svg/icons/openai.svg?raw";
 import openRouterLogo from "@lobehub/icons-static-svg/icons/openrouter.svg?raw";
 import qwenLogo from "@lobehub/icons-static-svg/icons/qwen-color.svg?raw";
@@ -24,7 +26,7 @@ import {
   SunIcon,
   Trash2Icon,
 } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   BUILTIN_PROMPT_MACROS,
   isValidMacroName,
@@ -39,11 +41,11 @@ import {
   useTranslation,
 } from "@/i18n";
 import {
+  exportBackupAs,
   exportBackupToDownloads,
   importBackupBundle,
   parseBackupBundle,
 } from "@/lib/backup";
-import { isWindows } from "@/lib/platform";
 import { snapshotSettingsToMirror } from "@/lib/settings-mirror";
 import { cn } from "@/lib/utils";
 import {
@@ -53,6 +55,7 @@ import {
   findModelOption,
   getProviderFor,
   inferContextLimit,
+  isLocalServer,
   isOAuthProvider,
   isOpenAIWireProvider,
   loadConfig,
@@ -62,6 +65,7 @@ import {
   type ProviderSettings,
   type ProviderType,
   providerAllowsContextOverride,
+  providerConfigured,
   providerModelLabel,
   providerModels,
   saveConfig,
@@ -70,14 +74,8 @@ import { credentialExists, deleteSecret, setSecret } from "../keychain";
 import { languageToBcp47 } from "../lib/language";
 import { loginAnthropic } from "../oauth/anthropic";
 import { loginOpenAICodex } from "../oauth/openai";
-import { clearTokens, hasOAuthTokens } from "../oauth/store";
-import { applyProfilePreferenceInstruction } from "../orchestrator";
-import {
-  type PreferenceScope,
-  preferencesFromProfile,
-  updateProfilePreference,
-} from "../profile/preferences";
-import { readProfile, writeProfile } from "../profile/profile";
+import { clearTokens } from "../oauth/store";
+import { isCli } from "../providers/cli";
 import {
   type CustomPromptMacro,
   clearPromptMacroOverride,
@@ -121,8 +119,9 @@ import { synthesizeMimo } from "../tts/mimo";
 import { playSpeech } from "../tts/playback";
 import { clearTtsCache, getTtsCacheCount } from "../tts/speak";
 import { useConfirm } from "./confirm";
+import { FolderSync } from "./FolderSync";
+import { LocalModels, ModelCatalog } from "./LocalModels";
 import { MicButton } from "./MicButton";
-import { PreferencesPanel } from "./PreferencesPanel";
 import { CREDENTIALS_CHANGED_EVENT } from "./ProviderStatus";
 import { ShortcutsEditor } from "./ShortcutsEditor";
 import type { MainView } from "./Sidebar";
@@ -175,9 +174,7 @@ function SettingsPageHeader({
 }) {
   return (
     <div className="space-y-2 pb-1">
-      <h2 className="mt-0 text-ui-title font-semibold tracking-tight">
-        {title}
-      </h2>
+      <h2 className="sr-only">{title}</h2>
       <p className="m-0 max-w-3xl text-ui-body leading-relaxed text-ui-muted">
         {description}
       </p>
@@ -863,7 +860,10 @@ function BackupSection() {
       // Fold the latest localStorage values into app_state first so the bundle
       // carries the freshest settings snapshot.
       await snapshotSettingsToMirror().catch(() => {});
-      const { path } = await exportBackupToDownloads();
+      const path = window.converloop?.supportsSaveAs
+        ? await exportBackupAs()
+        : (await exportBackupToDownloads()).path;
+      if (!path) return;
       setStatus(t("settings.backup.exported", { path }));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -917,19 +917,7 @@ function BackupSection() {
 
   return (
     <div className="space-y-3">
-      <SettingsGroupHeader
-        title={t("settings.backup.title")}
-        description={t("settings.backup.note")}
-      />
-      <div className="flex gap-3 rounded-xl bg-muted/20 px-3.5 py-3 text-ui-caption leading-relaxed text-ui-muted">
-        <MonitorIcon className="mt-0.5 size-4 shrink-0 text-primary" />
-        <div>
-          <p className="m-0 font-medium text-foreground">
-            {t("settings.backup.portableTitle")}
-          </p>
-          <p className="mb-0 mt-1">{t("settings.backup.portableDesc")}</p>
-        </div>
-      </div>
+      {window.converloop?.supportsSaveAs && <FolderSync />}
       <div>
         <SettingRow label={t("settings.backup.exportLabel")}>
           <Button
@@ -964,6 +952,9 @@ function BackupSection() {
           }}
         />
       </div>
+      <p className="m-0 max-w-2xl text-ui-caption leading-relaxed text-ui-muted">
+        {t("settings.backup.note")} {t("settings.backup.portableDesc")}
+      </p>
       {status && (
         <p className="mt-2 break-all text-ui-body text-primary">{status}</p>
       )}
@@ -1134,7 +1125,9 @@ export function levelsForLanguage(
 const CUSTOM_MODEL_VALUE = "__custom_model__";
 export type SettingsSection =
   | "general"
-  | "conversation"
+  | "appearance"
+  | "data"
+  | "shortcuts"
   | "llm"
   | "stt"
   | "tts"
@@ -1173,7 +1166,13 @@ const PROVIDER_BRAND: Record<ProviderType, { svg: string; className: string }> =
     qwen: { svg: qwenLogo, className: "text-brand" },
     moonshot: { svg: kimiLogo, className: "text-foreground" },
     glm: { svg: chatglmLogo, className: "text-info" },
+    "minimax-plan": { svg: minimaxLogo, className: "text-destructive" },
     minimax: { svg: minimaxLogo, className: "text-destructive" },
+    "codex-cli": { svg: openAiLogo, className: "text-foreground" },
+    "claude-cli": { svg: claudeLogo, className: "text-info" },
+    "agy-cli": { svg: geminiLogo, className: "text-info" },
+    ollama: { svg: ollamaLogo, className: "text-foreground" },
+    lmstudio: { svg: lmStudioLogo, className: "text-foreground" },
     "claude-oauth": { svg: claudeLogo, className: "text-info" },
     "codex-oauth": { svg: openAiLogo, className: "text-foreground" },
   };
@@ -1381,18 +1380,6 @@ function LanguageSelect() {
         ))}
       </SelectContent>
     </Select>
-  );
-}
-
-function GlassToggle() {
-  const { glassEnabled, setGlassEnabled } = useTheme();
-  const { t } = useTranslation();
-  return (
-    <ToggleField
-      label={t("settings.general.glass")}
-      checked={glassEnabled}
-      onChange={setGlassEnabled}
-    />
   );
 }
 
@@ -1740,144 +1727,30 @@ function CommandsSettings() {
   );
 }
 
-// Self-contained host for the shared AI-preferences panel inside Conversation
-// settings (the same panel also lives in the Profile page). Loads the profile MD,
-// edits only its "Practice preferences" section, and persists on blur / smart-apply.
-function AiCustomizeSettings({
+/** Two pages that share one menu entry. */
+function SettingsTabs({
+  tabs,
+  current,
   onOpenView,
 }: {
-  onOpenView?: (view: MainView) => void;
+  tabs: { view: MainView; label: string }[];
+  current: MainView;
+  onOpenView: (view: MainView) => void;
 }) {
-  const { t } = useTranslation();
-  const [md, setMd] = useState("");
-  const [savedMd, setSavedMd] = useState("");
-  const [loaded, setLoaded] = useState(false);
-  const [smartDraft, setSmartDraft] = useState("");
-  const [smartBusy, setSmartBusy] = useState(false);
-  const [status, setStatus] = useState<string | null>(null);
-
-  useEffect(() => {
-    let alive = true;
-    readProfile(loadConfig()).then((m) => {
-      if (!alive) return;
-      setMd(m);
-      setSavedMd(m);
-      setLoaded(true);
-    });
-    return () => {
-      alive = false;
-    };
-  }, []);
-
-  const preferences = useMemo(() => preferencesFromProfile(md || ""), [md]);
-
-  // Refs so the unmount flush always sees the latest unsaved edits.
-  const mdRef = useRef("");
-  mdRef.current = md;
-  const savedMdRef = useRef("");
-  savedMdRef.current = savedMd;
-  const loadedRef = useRef(false);
-  loadedRef.current = loaded;
-
-  // Flush unsaved per-scope edits when navigating away from Settings.
-  useEffect(
-    () => () => {
-      if (loadedRef.current && mdRef.current !== savedMdRef.current) {
-        void writeProfile(mdRef.current);
-      }
-    },
-    [],
-  );
-
-  function updatePreference(scope: PreferenceScope, body: string) {
-    if (!loaded) return;
-    setMd((cur) => updateProfilePreference(cur, scope, body));
-  }
-
-  async function saveIfDirty() {
-    if (!loaded || mdRef.current === savedMdRef.current) return;
-    const next = mdRef.current;
-    await writeProfile(next);
-    setSavedMd(next);
-  }
-
-  async function applySmart() {
-    const instruction = smartDraft.trim();
-    if (!loaded || !instruction) return;
-    setSmartBusy(true);
-    setStatus(t("profile.aiClassifyingStatus"));
-    try {
-      await writeProfile(mdRef.current);
-      const next = await applyProfilePreferenceInstruction(
-        instruction,
-        mdRef.current,
-      );
-      await writeProfile(next);
-      setMd(next);
-      setSavedMd(next);
-      setSmartDraft("");
-      setStatus(t("profile.classifiedStatus"));
-    } catch (e) {
-      setStatus(
-        t("profile.classifyFailed", {
-          error: e instanceof Error ? e.message : String(e),
-        }),
-      );
-    } finally {
-      setSmartBusy(false);
-    }
-  }
-
   return (
-    <section className="space-y-4">
-      <PreferencesPanel
-        preferences={preferences}
-        smartDraft={smartDraft}
-        smartBusy={smartBusy}
-        variant="plain"
-        onSmartDraftChange={setSmartDraft}
-        onSmartApply={() => void applySmart()}
-        onScopeChange={updatePreference}
-        onScopeBlur={() => void saveIfDirty()}
-      />
-      {status && (
-        <p className="m-0 text-ui-body text-ui-muted" role="status">
-          {status}
-        </p>
-      )}
-      <button
-        type="button"
-        className="block w-fit text-ui-caption text-ui-muted hover:text-foreground"
-        onClick={() => onOpenView?.("agents")}
-      >
-        {t("settings.customize.toCapabilities")}
-      </button>
-    </section>
-  );
-}
-
-function ConversationSettings({
-  onOpenView,
-}: {
-  onOpenView?: (view: MainView) => void;
-}) {
-  const { t } = useTranslation();
-
-  return (
-    <section className="space-y-12">
-      <div className="space-y-2 pb-1">
-        <h2 className="mt-0 text-ui-title font-semibold tracking-tight">
-          {t("settings.conversation.title")}
-        </h2>
-        <p className="m-0 max-w-3xl text-ui-body leading-relaxed text-ui-muted">
-          {t("settings.conversation.description")}
-        </p>
-      </div>
-
-      <div>
-        <AiCustomizeSettings onOpenView={onOpenView} />
-      </div>
-    </section>
+    <div className="mb-6 flex gap-1">
+      {tabs.map(({ view, label }) => (
+        <Button
+          key={view}
+          size="sm"
+          variant={view === current ? "secondary" : "ghost"}
+          aria-pressed={view === current}
+          onClick={() => onOpenView(view)}
+        >
+          {label}
+        </Button>
+      ))}
+    </div>
   );
 }
 
@@ -1886,7 +1759,7 @@ export function SettingsView({
   onOpenView,
 }: {
   section: SettingsSection;
-  onOpenView?: (view: MainView) => void;
+  onOpenView: (view: MainView) => void;
 }) {
   const { t, locale } = useTranslation();
   const confirm = useConfirm();
@@ -1948,19 +1821,22 @@ export function SettingsView({
     qwen: "sk-…",
     moonshot: "sk-…",
     glm: "…",
+    "minimax-plan": "M Plan API Key",
     minimax: "eyJ…",
     "claude-oauth": "",
     "codex-oauth": "",
+    "claude-cli": "",
+    "agy-cli": "",
+    "codex-cli": "",
+    ollama: "",
+    lmstudio: "",
   };
 
   useEffect(() => {
     let alive = true;
     if (expandedLlm) {
       const provider = expandedLlm;
-      const status = isOAuthProvider(provider)
-        ? hasOAuthTokens(oauthAccount(provider))
-        : credentialExists(apiKeyAccount(provider));
-      void status.then((exists) => {
+      void providerConfigured(provider).then((exists) => {
         if (!alive) return;
         if (isOAuthProvider(provider)) {
           setOauthStatus((previous) => ({ ...previous, [provider]: exists }));
@@ -2004,6 +1880,7 @@ export function SettingsView({
     type: ProviderType,
     patch: Partial<ProviderSettings>,
   ) {
+    if (!patch.catalog) setLlmStatus(null);
     const next: AppConfig = {
       ...cfg,
       providers: {
@@ -2042,6 +1919,7 @@ export function SettingsView({
       contextTokens: undefined,
       jsonObjectFallback: undefined,
       customModels: undefined,
+      catalog: undefined,
     });
   }
 
@@ -2049,6 +1927,8 @@ export function SettingsView({
     const v = (keyInputs[type] ?? "").trim();
     if (!v) return;
     await setSecret(apiKeyAccount(type), v);
+    if (loadConfig().providers[type].catalog)
+      updateProvider(type, { catalog: undefined });
     setKeyInputs((prev) => ({ ...prev, [type]: "" }));
     setKeyStatus((prev) => ({ ...prev, [type]: true }));
     notifyCredentialsChanged();
@@ -2066,6 +1946,8 @@ export function SettingsView({
     )
       return;
     await deleteSecret(apiKeyAccount(type));
+    if (loadConfig().providers[type].catalog)
+      updateProvider(type, { catalog: undefined });
     setKeyStatus((prev) => ({ ...prev, [type]: false }));
     notifyCredentialsChanged();
     setLlmStatus({ type, text: t("settings.llm.keyCleared") });
@@ -2082,6 +1964,7 @@ export function SettingsView({
     setLlmStatus(null);
     try {
       await loginForProvider(type);
+      updateProvider(type, { catalog: undefined });
       setOauthStatus((prev) => ({ ...prev, [type]: true }));
       notifyCredentialsChanged();
       setLlmStatus({ type, text: t("settings.llm.loginSuccess") });
@@ -2106,6 +1989,7 @@ export function SettingsView({
     )
       return;
     await clearTokens(oauthAccount(type));
+    updateProvider(type, { catalog: undefined });
     setOauthStatus((prev) => ({ ...prev, [type]: false }));
     notifyCredentialsChanged();
     setLlmStatus({ type, text: t("settings.llm.loggedOut") });
@@ -2115,12 +1999,19 @@ export function SettingsView({
   // model id, and the provider's JSON request shape without depending on a
   // long-lived streaming connection.
   async function testConnection(type: ProviderType) {
+    if (testingLlm) return;
+    const tested = loadConfig();
     setTestingLlm(type);
     setLlmStatus(null);
     try {
       const provider = await getProviderFor(type);
       if (!provider) {
-        setLlmStatus({ type, text: t("settings.llm.testNoCredential") });
+        setLlmStatus({
+          type,
+          text: t(
+            isCli(type) ? "setup.missing" : "settings.llm.testNoCredential",
+          ),
+        });
         return;
       }
       const gen = await withTimeout(
@@ -2131,23 +2022,38 @@ export function SettingsView({
           temperature: 0,
           maxTokens: 64,
         }),
-        LLM_TEST_TIMEOUT_MS,
+        isCli(type) ? 95000 : LLM_TEST_TIMEOUT_MS,
         "Generate test",
       );
+      const current = loadConfig();
+      const entry = current.providers[type];
+      if (
+        entry.model !== tested.providers[type].model ||
+        entry.baseUrl !== tested.providers[type].baseUrl
+      )
+        return;
       let text = t("settings.llm.testOk", {
         sample: gen.trim().slice(0, 40),
       });
       // A custom model id that just verified successfully gets saved to the list so it can be reselected later.
-      const entry = cfg.providers[type];
       const model = entry.model.trim();
       if (
         model &&
         !isOAuthProvider(type) &&
         !findModelOption(type, entry, model)
       ) {
-        updateProvider(type, {
-          customModels: [...(entry.customModels ?? []), model],
-        });
+        const next = {
+          ...current,
+          providers: {
+            ...current.providers,
+            [type]: {
+              ...entry,
+              customModels: [...(entry.customModels ?? []), model],
+            },
+          },
+        };
+        setCfg(next);
+        saveConfig(next);
         setCustomModel((prev) => ({ ...prev, [type]: false }));
         text += ` ${t("settings.llm.modelAdded", { model })}`;
       }
@@ -2266,22 +2172,25 @@ export function SettingsView({
     const signedIn = oauthStatus[type] === true;
     const hasKey = keyStatus[type] === true;
     const configured = known === true;
-    const modelOptions = oauth ? preset.models : providerModels(type, entry);
+    const modelOptions = providerModels(type, entry);
     const selectedModel = modelOptions.find((m) => m.model === entry.model);
     const isCustom = !oauth && ((customModel[type] ?? false) || !selectedModel);
     const modelValue = isCustom
       ? CUSTOM_MODEL_VALUE
       : (selectedModel?.model ?? preset.model);
-    const statusText =
-      known === undefined
-        ? t("settings.llm.statusNotChecked")
-        : oauth
-          ? signedIn
-            ? t("settings.llm.statusSignedIn")
-            : t("settings.llm.statusSignedOut")
-          : hasKey
-            ? t("settings.llm.statusKeySaved")
-            : t("settings.llm.statusKeyUnset");
+    const statusText = isLocalServer(type)
+      ? t("setup.localServer")
+      : isCli(type) && known !== undefined
+        ? t(known ? "setup.installed" : "setup.unavailable")
+        : known === undefined
+          ? t("settings.llm.statusNotChecked")
+          : oauth
+            ? signedIn
+              ? t("settings.llm.statusSignedIn")
+              : t("settings.llm.statusSignedOut")
+            : hasKey
+              ? t("settings.llm.statusKeySaved")
+              : t("settings.llm.statusKeyUnset");
 
     return (
       <ProviderCard
@@ -2295,18 +2204,46 @@ export function SettingsView({
         onToggle={() => setExpandedLlm((prev) => (prev === type ? null : type))}
         onActivate={() => update("providerType", type)}
       >
-        {!oauth && (
+        {type === "minimax-plan" && (
+          <p className="text-ui-caption text-ui-muted">{t("setup.planKey")}</p>
+        )}
+        {!oauth && type !== "minimax-plan" && !isCli(type) && (
           <Field label={t(`settings.baseUrl.${type}`)}>
             <Input
               value={entry.baseUrl}
               onChange={(e) =>
-                updateProvider(type, { baseUrl: e.target.value })
+                updateProvider(type, {
+                  baseUrl: e.target.value,
+                  catalog: undefined,
+                })
               }
               placeholder={preset.baseUrl}
             />
           </Field>
         )}
 
+        <ModelCatalog
+          key={type + entry.baseUrl}
+          type={type}
+          entry={entry}
+          saved={oauth ? signedIn : hasKey && !keyInputs[type]}
+          onLoad={(catalog) => {
+            if (entry.catalog?.join("\n") !== catalog.join("\n"))
+              updateProvider(type, { catalog });
+          }}
+        />
+        {type === "agy-cli" && (
+          <p className="text-ui-caption text-ui-muted">
+            {t("setup.agyHistory")}
+          </p>
+        )}
+        {isLocalServer(type) && (
+          <LocalModels
+            key={entry.baseUrl}
+            baseUrl={entry.baseUrl}
+            onPick={(id) => selectModel(type, id)}
+          />
+        )}
         <Field label={t("settings.llm.model")}>
           <Select
             value={modelValue}
@@ -2321,7 +2258,7 @@ export function SettingsView({
                   {providerModelLabel(type, model.model)}
                 </SelectItem>
               ))}
-              {!oauth && (
+              {!oauth && type !== "minimax-plan" && (
                 <SelectItem value={CUSTOM_MODEL_VALUE}>
                   {t("settings.llm.customModelOption", {
                     label: preset.shortLabel,
@@ -2382,7 +2319,17 @@ export function SettingsView({
           </div>
         )}
 
-        {oauth ? (
+        {isCli(type) || isLocalServer(type) ? (
+          <p className="text-ui-caption text-ui-muted">
+            {t(
+              isCli(type)
+                ? hasKey
+                  ? "setup.cliPrivacy"
+                  : "setup.missing"
+                : "setup.localHint",
+            )}
+          </p>
+        ) : oauth ? (
           <div className="space-y-3">
             <ProviderActionStrip
               title={t("settings.llm.subscriptionLogin", {
@@ -2473,7 +2420,7 @@ export function SettingsView({
               size="sm"
               className="h-7 rounded-sm px-2.5 text-ui-caption"
               onClick={() => void testConnection(type)}
-              disabled={testingLlm === type}
+              disabled={testingLlm !== null}
             >
               <CheckIcon className="size-3.5" />
               {testingLlm === type
@@ -2496,111 +2443,90 @@ export function SettingsView({
   }
 
   return (
-    <div className="flex h-full max-w-5xl flex-col overflow-y-auto px-6 pt-14 pb-6">
-      <div
-        className={cn(
-          "w-full",
-          section !== "conversation" && SETTINGS_CONTROL_STYLES,
-        )}
-      >
+    <div className="flex h-full max-w-5xl flex-col overflow-y-auto px-6 pt-4 pb-6">
+      <div className={cn("w-full", SETTINGS_CONTROL_STYLES)}>
         {section === "general" && (
-          <section className="space-y-10">
-            <SettingsPageHeader
-              title={t("settings.general.title")}
-              description={t("settings.general.description")}
-            />
-
-            <div className="space-y-3">
-              <SettingsGroupHeader
-                title={t("settings.general.appearanceGroup")}
-              />
-              <div>
-                <SettingRow label={t("settings.general.interfaceLanguage")}>
-                  <LanguageSelect />
-                </SettingRow>
-                <SettingRow label={t("settings.general.theme")}>
-                  <ThemeToggle />
-                </SettingRow>
-                <SettingRow label={t("settings.general.accent")}>
-                  <AccentSelect />
-                </SettingRow>
-                {!isWindows() && <GlassToggle />}
-              </div>
+          <section>
+            <div>
+              <SettingRow label={t("settings.general.nativeLanguage")}>
+                <Select
+                  value={cfg.nativeLanguage}
+                  onValueChange={(v) => update("nativeLanguage", v)}
+                >
+                  <SelectTrigger variant="ghost">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {NATIVE_LANGUAGES.map((l) => (
+                      <SelectItem key={l.value} value={l.value}>
+                        {biLabel(l.label, locale)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </SettingRow>
+              <SettingRow label={t("settings.general.targetLanguage")}>
+                <Select
+                  value={cfg.targetLanguage}
+                  onValueChange={setTargetLanguage}
+                >
+                  <SelectTrigger variant="ghost">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {TARGET_LANGUAGES.map((l) => (
+                      <SelectItem key={l.value} value={l.value}>
+                        {biLabel(l.label, locale)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </SettingRow>
+              <SettingRow label={t("settings.general.level")}>
+                <Select
+                  value={cfg.level}
+                  onValueChange={(v) => update("level", v)}
+                >
+                  <SelectTrigger variant="ghost">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {levelsForLanguage(cfg.targetLanguage).map((l) => (
+                      <SelectItem key={l.value} value={l.value}>
+                        {biLabel(l.label, locale)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </SettingRow>
+              <SettingRow label={t("settings.general.dailyGoal")}>
+                <Select
+                  value={String(cfg.dailyGoal)}
+                  onValueChange={(v) => update("dailyGoal", Number(v))}
+                >
+                  <SelectTrigger variant="ghost">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {[5, 10, 20, 30].map((n) => (
+                      <SelectItem key={n} value={String(n)}>
+                        {t("practiceStats.sentencesUnit", { n })}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </SettingRow>
             </div>
+          </section>
+        )}
 
+        {section === "appearance" && (
+          <section className="space-y-10">
             <div className="space-y-3">
               <SettingsGroupHeader
-                title={t("settings.general.learningGroup")}
+                title={t("settings.general.conversationGroup")}
               />
               <div>
-                <SettingRow label={t("settings.general.nativeLanguage")}>
-                  <Select
-                    value={cfg.nativeLanguage}
-                    onValueChange={(v) => update("nativeLanguage", v)}
-                  >
-                    <SelectTrigger variant="ghost">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {NATIVE_LANGUAGES.map((l) => (
-                        <SelectItem key={l.value} value={l.value}>
-                          {biLabel(l.label, locale)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </SettingRow>
-                <SettingRow label={t("settings.general.targetLanguage")}>
-                  <Select
-                    value={cfg.targetLanguage}
-                    onValueChange={setTargetLanguage}
-                  >
-                    <SelectTrigger variant="ghost">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {TARGET_LANGUAGES.map((l) => (
-                        <SelectItem key={l.value} value={l.value}>
-                          {biLabel(l.label, locale)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </SettingRow>
-                <SettingRow label={t("settings.general.level")}>
-                  <Select
-                    value={cfg.level}
-                    onValueChange={(v) => update("level", v)}
-                  >
-                    <SelectTrigger variant="ghost">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {levelsForLanguage(cfg.targetLanguage).map((l) => (
-                        <SelectItem key={l.value} value={l.value}>
-                          {biLabel(l.label, locale)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </SettingRow>
-                <SettingRow label={t("settings.general.dailyGoal")}>
-                  <Select
-                    value={String(cfg.dailyGoal)}
-                    onValueChange={(v) => update("dailyGoal", Number(v))}
-                  >
-                    <SelectTrigger variant="ghost">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {[5, 10, 20, 30].map((n) => (
-                        <SelectItem key={n} value={String(n)}>
-                          {t("practiceStats.sentencesUnit", { n })}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </SettingRow>
                 <ToggleField
                   label={t("settings.general.autoBilingual")}
                   checked={cfg.autoBilingual}
@@ -2619,14 +2545,51 @@ export function SettingsView({
               </div>
             </div>
 
-            <BackupSection />
-
-            <ShortcutsEditor />
+            <div className="space-y-3">
+              <SettingsGroupHeader
+                title={t("settings.general.appearanceGroup")}
+              />
+              <div>
+                <SettingRow label={t("settings.general.interfaceLanguage")}>
+                  <LanguageSelect />
+                </SettingRow>
+                <SettingRow label={t("settings.general.theme")}>
+                  <ThemeToggle />
+                </SettingRow>
+                <SettingRow label={t("settings.general.accent")}>
+                  <AccentSelect />
+                </SettingRow>
+              </div>
+            </div>
           </section>
         )}
 
-        {section === "conversation" && (
-          <ConversationSettings onOpenView={onOpenView} />
+        {section === "data" && <BackupSection />}
+
+        {(section === "shortcuts" || section === "commands") && (
+          <SettingsTabs
+            current={`settings-${section}`}
+            onOpenView={onOpenView}
+            tabs={[
+              {
+                view: "settings-shortcuts",
+                label: t("settings.shortcuts.title"),
+              },
+              { view: "settings-commands", label: t("viewTitles.commands") },
+            ]}
+          />
+        )}
+        {section === "shortcuts" && <ShortcutsEditor />}
+
+        {(section === "tts" || section === "stt") && (
+          <SettingsTabs
+            current={`settings-${section}`}
+            onOpenView={onOpenView}
+            tabs={[
+              { view: "settings-tts", label: t("viewTitles.tts") },
+              { view: "settings-stt", label: t("viewTitles.stt") },
+            ]}
+          />
         )}
 
         {section === "llm" && (

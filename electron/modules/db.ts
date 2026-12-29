@@ -118,14 +118,13 @@ function statement(args: CommandArgs): string {
 }
 
 export const databaseCommands = {
-  /**
-   * Row objects keyed by column name, in SELECT order — the Drizzle sqlite-proxy
-   * bridge reconstructs positional values with Object.values().
-   */
-  db_select: (args: CommandArgs) =>
-    getDatabase()
-      .prepare(statement(args))
-      .all(...parameters(args)),
+  // Joins can select two columns named "id". Keep the SQL column order
+  // directly instead of losing one field to duplicate object keys.
+  db_select: (args: CommandArgs) => {
+    const query = getDatabase().prepare(statement(args));
+    query.setReturnArrays(true);
+    return query.all(...parameters(args));
+  },
 
   db_execute: (args: CommandArgs) => {
     const result = getDatabase()

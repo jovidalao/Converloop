@@ -1,18 +1,16 @@
 import { BotIcon, MicIcon, TriangleAlertIcon, Volume2Icon } from "lucide-react";
 import { useEffect, useState } from "react";
-
 import { type MessageKey, useTranslation } from "@/i18n";
 import { cn } from "@/lib/utils";
 import {
   activeProvider,
-  apiKeyAccount,
-  isOAuthProvider,
-  oauthAccount,
+  isLocalServer,
+  providerConfigured,
   providerModelLabel,
   useConfig,
 } from "../config";
 import { credentialExists } from "../keychain";
-import { hasOAuthTokens } from "../oauth/store";
+import { isCli } from "../providers/cli";
 import {
   type CloudSttProvider,
   loadSttConfig,
@@ -23,6 +21,7 @@ import {
 } from "../stt/config";
 import { type LocalSttEngine, localAsrModelStatus } from "../stt/local";
 import {
+  EDGE_AUTO_VOICE,
   EDGE_VOICES,
   loadTtsConfig,
   MIMO_TTS_KEY_ACCOUNT,
@@ -118,9 +117,7 @@ export function ProviderStatus({
     });
     void (async () => {
       const [llmConnected, ttsConnected, sttConnected] = await Promise.all([
-        isOAuthProvider(config.providerType)
-          ? hasOAuthTokens(oauthAccount(config.providerType))
-          : credentialExists(apiKeyAccount(config.providerType)),
+        providerConfigured(config.providerType),
         tts.ttsProvider === "edge"
           ? Promise.resolve(true)
           : credentialExists(MIMO_TTS_KEY_ACCOUNT),
@@ -155,7 +152,7 @@ export function ProviderStatus({
 
   const ttsValue =
     tts.ttsProvider === "edge"
-      ? `${t("newChat.ttsEdge")} · ${voiceShortLabel(EDGE_VOICES, tts.edgeVoice)}`
+      ? `${t("newChat.ttsEdge")} · ${tts.edgeVoice === EDGE_AUTO_VOICE ? t("book.auto") : voiceShortLabel(EDGE_VOICES, tts.edgeVoice)}`
       : `${t("newChat.ttsMimo")} · ${voiceShortLabel(MIMO_VOICES, tts.voice)}`;
   const sttValue =
     stt.sttProvider === null
@@ -210,7 +207,7 @@ export function ProviderStatus({
   const shown = kinds ? items.filter((it) => kinds.includes(it.kind)) : items;
 
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-ui-caption text-ui-muted">
+    <div className="flex min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1 text-ui-caption text-ui-muted">
       {shown.map(({ icon: Icon, label, value, unset, warn, kind }) => {
         const connection = connections[kind];
         const connectionText =
@@ -219,7 +216,15 @@ export function ProviderStatus({
             : unset
               ? t("newChat.providerDisconnected")
               : t("newChat.providerConnected");
-        const title = [warn, connectionText, value].filter(Boolean).join(" · ");
+        const hint =
+          kind === "llm" && isLocalServer(config.providerType)
+            ? t("setup.localServer")
+            : kind === "llm" &&
+                isCli(config.providerType) &&
+                connection !== "checking"
+              ? t(unset ? "setup.unavailable" : "setup.installed")
+              : connectionText;
+        const title = [warn, hint, value].filter(Boolean).join(" · ");
         const body = (
           <>
             <Icon className="size-3.5 shrink-0" />

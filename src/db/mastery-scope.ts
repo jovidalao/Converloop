@@ -11,6 +11,9 @@ import { conversation, masteryEvent, masteryItem } from "./schema";
  */
 export function normalizeMasteryLanguageScope(language: string): string {
   const trimmed = language.trim();
+  if (/^(traditional chinese|繁體中文|繁体中文|zh-hant)$/i.test(trimmed))
+    return "zh-hant";
+  if (/^(cantonese|粵語|粤语|yue)$/i.test(trimmed)) return "yue";
   const known = languageToBcp47(trimmed);
   if (known || !trimmed) return known;
 

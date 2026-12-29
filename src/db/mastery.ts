@@ -6,6 +6,7 @@ import { buildPracticePlan, type PracticePlan } from "../lib/practice-plan";
 import { db } from "./client";
 import {
   applyEvidenceSignal,
+  conversationStatus,
   deriveSignals,
   type EvidenceContextInput,
   effectiveMasteryStatus,
@@ -34,6 +35,7 @@ import {
   type MasteryItem,
   masteryEvent,
   masteryItem,
+  turn,
 } from "./schema";
 
 function signalPayloadJson(sig: Signal): string | null {
@@ -92,6 +94,30 @@ export function isIsolatedDrillKey(key: string): boolean {
   return k.startsWith(LISTENING_KEY_PREFIX) || k.startsWith("dictation:");
 }
 
+async function withConversation(
+  signals: Signal[],
+  turnId?: string,
+): Promise<Signal[]> {
+  if (!turnId || !signals.length) return signals;
+  const [row] = await db
+    .select({ id: turn.conversationId })
+    .from(turn)
+    .where(eq(turn.id, turnId))
+    .limit(1);
+  if (!row?.id) return signals;
+  return signals.map((sig) =>
+    isIsolatedDrillKey(sig.key)
+      ? sig
+      : {
+          ...sig,
+          payload: {
+            ...JSON.parse(signalPayloadJson(sig) ?? "{}"),
+            practiceConversationId: row.id,
+          },
+        },
+  );
+}
+
 async function insertMasteryEvent(
   sig: Signal,
   now: number,
@@ -138,6 +164,31 @@ async function upsertSignal(
       sig.evidenceContext,
       now,
     );
+    if (!isIsolatedDrillKey(sig.key)) {
+      const prior = await db
+        .select({
+          createdAt: masteryEvent.createdAt,
+          kind: masteryEvent.kind,
+          source: masteryEvent.source,
+          payloadJson: masteryEvent.payloadJson,
+        })
+        .from(masteryEvent)
+        .where(masteryEventKeyInScope(scope, sig.key))
+        .orderBy(asc(masteryEvent.createdAt));
+      next.status =
+        conversationStatus(
+          [
+            ...prior,
+            {
+              createdAt: now,
+              kind: sig.kind,
+              source: "tutor",
+              payloadJson: signalPayloadJson(sig),
+            },
+          ],
+          prior.length ? undefined : existing.status,
+        ) ?? next.status;
+    }
     await db
       .update(masteryItem)
       .set({
@@ -168,7 +219,15 @@ async function upsertSignal(
       type: sig.type,
       key: sig.key,
       label: sig.label,
-      status: fresh.status,
+      status:
+        conversationStatus([
+          {
+            createdAt: now,
+            kind: sig.kind,
+            source: "tutor",
+            payloadJson: signalPayloadJson(sig),
+          },
+        ]) ?? fresh.status,
       seenCount: fresh.seenCount,
       errorCount: fresh.errorCount,
       lastSeenAt: now,
@@ -211,7 +270,7 @@ async function recordSignalsInner(
   source: MasteryEventSource,
   now: number = Date.now(),
 ): Promise<void> {
-  for (const sig of signals) {
+  for (const sig of await withConversation(signals, turnId)) {
     await upsertSignal(sig, now, scope);
     await insertMasteryEvent(sig, now, scope, turnId, source);
   }
@@ -275,7 +334,7 @@ export function recordAnalysisIdempotent(
       },
     }));
 
-    for (const sig of signals) {
+    for (const sig of await withConversation(signals, turnId)) {
       let [item] = await db
         .select()
         .from(masteryItem)

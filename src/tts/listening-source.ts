@@ -9,3 +9,16 @@ export async function loadConversationListeningItems(
   const history = await loadChatHistory(conversation.id, limit);
   return buildConversationItems(conversation, history);
 }
+
+// How many recent conversations feed a review page before the learner picks any.
+const DEFAULT_RECENT = 20;
+
+/** The most recently active conversations, newest first. */
+export function recentConversationIds(
+  conversations: readonly ConversationMeta[],
+): string[] {
+  return [...conversations]
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .slice(0, DEFAULT_RECENT)
+    .map((c) => c.id);
+}

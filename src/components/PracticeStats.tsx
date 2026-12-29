@@ -46,7 +46,7 @@ function ChartTile({
   children: ReactNode;
 }) {
   return (
-    <div className="flex aspect-square flex-col gap-1.5 rounded-lg border border-border/70 p-2">
+    <div className="flex h-32 flex-col gap-1.5 rounded-lg border border-border/70 p-2">
       <div className="flex min-h-0 flex-1 items-center justify-center">
         {children}
       </div>
@@ -390,9 +390,10 @@ export function PracticeStats() {
 
   const today = localDayNumber(Date.now());
   const todaySentences = stats.dayCounts.get(today) ?? 0;
+  if (!stats.totalSentences) return null;
 
   return (
-    <section className="flex w-full max-w-md flex-col gap-3 rounded-xl border bg-card p-3.5">
+    <section className="flex w-full flex-col gap-3 rounded-2xl border bg-card p-4">
       <div className="flex items-start justify-between gap-3">
         <StreakBlock
           streak={stats.currentStreak}
@@ -416,36 +417,43 @@ export function PracticeStats() {
         </div>
       </div>
 
-      <div className="grid grid-cols-3 gap-2.5">
-        <ChartTile caption={t("practiceStats.goalCaption")}>
-          <GoalRing value={todaySentences} goal={dailyGoal} />
-        </ChartTile>
-        <ChartTile caption={t("practiceStats.trendCaption", { n: TREND_DAYS })}>
-          <TrendSparkline dayCounts={stats.dayCounts} today={today} t={t} />
-        </ChartTile>
-        <ChartTile
-          caption={t("practiceStats.activityCaption", {
-            n: HEATMAP_WEEKS * 7,
-          })}
-        >
-          <CalendarHeatmap
-            dayCounts={stats.dayCounts}
-            today={today}
-            locale={locale}
-            t={t}
-          />
-        </ChartTile>
-      </div>
+      <details>
+        <summary className="cursor-pointer text-ui-caption font-medium text-ui-muted">
+          {t("practiceStats.goalCaption")} · {todaySentences} / {dailyGoal}
+        </summary>
+        <div className="mt-3 grid grid-cols-3 gap-2.5">
+          <ChartTile caption={t("practiceStats.goalCaption")}>
+            <GoalRing value={todaySentences} goal={dailyGoal} />
+          </ChartTile>
+          <ChartTile
+            caption={t("practiceStats.trendCaption", { n: TREND_DAYS })}
+          >
+            <TrendSparkline dayCounts={stats.dayCounts} today={today} t={t} />
+          </ChartTile>
+          <ChartTile
+            caption={t("practiceStats.activityCaption", {
+              n: HEATMAP_WEEKS * 7,
+            })}
+          >
+            <CalendarHeatmap
+              dayCounts={stats.dayCounts}
+              today={today}
+              locale={locale}
+              t={t}
+            />
+          </ChartTile>
+        </div>
 
-      <p className="m-0 text-ui-caption text-ui-muted">
-        {todaySentences >= dailyGoal
-          ? t("practiceStats.goalMet")
-          : todaySentences > 0
-            ? t("practiceStats.goalRemaining", {
-                n: dailyGoal - todaySentences,
-              })
-            : t("practiceStats.goalNone", { goal: dailyGoal })}
-      </p>
+        <p className="m-0 text-ui-caption text-ui-muted">
+          {todaySentences >= dailyGoal
+            ? t("practiceStats.goalMet")
+            : todaySentences > 0
+              ? t("practiceStats.goalRemaining", {
+                  n: dailyGoal - todaySentences,
+                })
+              : t("practiceStats.goalNone", { goal: dailyGoal })}
+        </p>
+      </details>
     </section>
   );
 }

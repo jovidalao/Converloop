@@ -110,6 +110,7 @@ export function MicButton({
   // ⌘⇧V toggles recording from anywhere in the composer. Routed through a ref so the
   // global listener subscribes once (not on every render); toggle() self-guards on
   // disabled/transcribing, so the handler just forwards.
+  const buttonRef = useRef<HTMLButtonElement>(null);
   const toggleRef = useRef<() => void>(() => {});
   useEffect(() => {
     toggleRef.current = () => void toggle();
@@ -118,6 +119,9 @@ export function MicButton({
     function onKeyDown(e: KeyboardEvent) {
       if (e.isComposing || e.defaultPrevented) return;
       if (!matchesActionShortcut(e, "voice-input")) return;
+      if (!buttonRef.current?.getClientRects().length) return;
+      const modal = document.querySelector("dialog[open]");
+      if (modal && !modal.contains(buttonRef.current)) return;
       e.preventDefault();
       toggleRef.current();
     }
@@ -202,6 +206,7 @@ export function MicButton({
 
   return (
     <Button
+      ref={buttonRef}
       type="button"
       size="icon"
       variant={state === "recording" ? "default" : "ghost"}

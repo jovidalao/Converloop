@@ -17,7 +17,7 @@
 
 **[下载 Mac 版](https://github.com/jovidalao/Converloop/releases/latest)** · **[官网](https://jovidalao.com/converloop)** · **[设计说明](docs/design.md)** · **[反馈问题](https://github.com/jovidalao/Converloop/issues)**
 
-**桌面开发预览** · 以下截图来自 MyGo 开发版，使用示例对话。当前可下载的 macOS v0.1.1 还不包含这次更新。Windows 版仍在开发中。
+**桌面开发预览** · 以下截图来自 MyGo 开发版，使用示例对话。当前可下载的 macOS v0.1.1 还不包含这次更新。Windows x64 安装包可从源码构建。
 
 <table>
   <tr>
@@ -29,7 +29,7 @@
     <td width="50%" valign="top"><img src="docs/readme-assets/zh-scene.webp" alt="带着目标开口"><br><b>带着目标开口</b><br>先看双方身份和目标，也可以自己写情境。对方会一直扮演同一个角色。</td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><img src="docs/readme-assets/zh-book.webp" alt="回看自己的表达"><br><b>回看自己的表达</b><br>在句子本里搜索改写、听朗读、看解释，点标题回到当时的对话。</td>
+    <td width="50%" valign="top"><img src="docs/readme-assets/zh-book.webp" alt="回看自己的表达"><br><b>回看自己的表达</b><br>在句子本里查词收藏、安排复习、录音跟读，或根据母语提示回译。</td>
     <td width="50%" valign="top"><img src="docs/readme-assets/zh-practice.webp" alt="换种方式再练"><br><b>换种方式再练</b><br>把易错点拿出来单练，也可以听写，或用自己的话复述故事。</td>
   </tr>
 </table>
@@ -42,24 +42,39 @@
 
 | 接入方式 | 如何连接 |
 | --- | --- |
-| Codex CLI 或 Claude Code | 先在终端登录。检测只检查可执行文件，测试连接会通过所选账号和模型发送一句简短请求。 |
+| Codex CLI、Claude Code、Antigravity CLI（agy） | 在终端登录，打开提供方后自动读取 CLI 模型列表。选定模型后点「测试连接」。agy 可能在本机保留会话。 |
+| MiniMax M Plan（国际站） | 使用 [M Plan 专用密钥](https://platform.minimax.io/docs/m-plan/faq)。支持 MiniMax-M4、MiniMax-M3.1-Flash、DeepSeek-Flash。发送前验证套餐，不会切换到按量密钥。额度用尽后可能使用已购 Credits。 |
 | Ollama 或 LM Studio | 启动本地服务，点「查找本地模型」，选择已加载的模型。仅接受本机回环地址。 |
 | 云端 API | 可选 OpenAI、Claude、Gemini、DeepSeek、OpenRouter 等服务。密钥存放在系统凭据库中。 |
 
+在「设置 → AI 模型」中点「刷新模型列表」。ChatGPT 登录使用账号目录，云端 API 需要先保存密钥并使用官方地址。部分服务不提供目录，刷新失败会保留上次结果。刷新不会自动更换已选模型。目录中的模型仍可能受账号权限和额度限制，测试连接会发出一次简短请求。
+
+[百炼](https://help.aliyun.com/zh/model-studio/coding-plan) 和 [智谱](https://docs.bigmodel.cn/cn/coding-plan/tool/others) 的 Coding Plan 限定了适用工具。Converloop 中的通义千问和智谱入口使用普通 API，费用单独计算。
+
 对话和学习记录保存在本机 SQLite。所选模型会收到消息和相关学习记录。本机 CLI 也可能连接云端，一轮练习可能调用多次。语音输入和朗读各自独立设置。
 
-切换版本前请先备份。JSON 备份可能包含私人对话。保存到 iCloud 云盘或 OneDrive 文件夹后，需要在另一台设备手动导入，数据不会自动合并。
+## 在设备间继续学习
+
+切换版本前先导出备份并退出原应用。JSON 备份可能含有私人对话，请妥善保管。
+
+在 **设置 → 通用设置 → 加密同步** 生成密钥，另存到安全位置。选择 iCloud 云盘或 OneDrive 中的专用文件夹，核对收发和删除数量后同步。在支持文件夹同步的 iOS 版本中，先关闭原有的 iCloud 自动同步，再从「备份与迁移」使用同一密钥和文件夹。
+
+每次手动同步只写入变更。对话、消息、查词收藏、掌握项和学习事件会合并，删除也会传递。保留所有 `.clsync` 文件，等待云盘下载完成再同步。系统文件提供商需要支持文件夹读写，真实云盘互通仍待验收。详见[数据协议](docs/converloop-folder-sync-v1.schema.json)。
 
 ## 从源码运行
 
-现有 Electron 桌面版使用 Node.js 24 和 pnpm 11。
+安装 Node.js 24、pnpm 11 和 [Go 工具链](mygo/go.mod)。macOS 需 Xcode 命令行工具，Windows x64 需 WebView2、Visual Studio C++ x64 运行库分发文件和 NSIS。
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm check
 pnpm test
-pnpm dev
+pnpm start
 ```
+
+`pnpm dist` 在 `release/mygo` 生成本地测试安装包。`pnpm dev` 和 `pnpm dist:electron` 保留 Electron 兼容路径。可在「关于」开启 GitHub 自动下载更新，验证签名并确认后重启安装。
+
+桌面版采用 `年.月.当月公开构建序号`。年份取后两位，月份不补零，序号每月从 1 开始。例如 `26.12.1` 表示 2026 年 12 月的第一个公开构建。本地重打包不递增。发布前更新 `package.json`，Git 标签加上 `v` 前缀。
 
 ## 贡献与许可
 

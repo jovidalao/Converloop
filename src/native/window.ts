@@ -1,11 +1,7 @@
 import { invoke, isDesktopRuntime, onWindowResized } from "./index";
 
-// Window chrome over the Electron preload bridge. The app draws its own titlebar,
-// so it drives minimize / maximize / close and the small-window layout itself.
-//
-// Sizes and positions are device-independent pixels throughout. Electron's window
-// API is uniformly logical, so the two carriers below are interchangeable and the
-// centring maths in App stays consistent on HiDPI displays.
+// Both desktop hosts manage compact-mode geometry in native window units.
+// The individual size and position operations remain available to other callers.
 
 export class LogicalSize {
   constructor(
@@ -31,6 +27,7 @@ export class PhysicalPosition {
 export type WindowTheme = "light" | "dark" | null;
 
 export interface AppWindow {
+  setCompact(compact: boolean, animate: boolean): Promise<boolean>;
   minimize(): Promise<void>;
   toggleMaximize(): Promise<void>;
   close(): Promise<void>;
@@ -48,6 +45,8 @@ export interface AppWindow {
 
 export function getCurrentWindow(): AppWindow {
   return {
+    setCompact: (compact, animate) =>
+      invoke<boolean>("window_set_compact", { compact, animate }),
     minimize: () => invoke<void>("window_minimize"),
     toggleMaximize: () => invoke<void>("window_toggle_maximize"),
     close: () => invoke<void>("window_close"),

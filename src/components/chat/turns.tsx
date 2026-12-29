@@ -1,20 +1,26 @@
 import {
+  BookOpenIcon,
   BookOpenTextIcon,
   CheckCircle2Icon,
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   CopyIcon,
+  EyeIcon,
+  EyeOffIcon,
   LanguagesIcon,
+  LightbulbIcon,
   MoreHorizontalIcon,
   PencilIcon,
   RefreshCwIcon,
   RotateCcwIcon,
   SparklesIcon,
+  TextSearchIcon,
 } from "lucide-react";
 import {
   memo,
   type ReactNode,
+  type RefObject,
   useCallback,
   useEffect,
   useRef,
@@ -27,10 +33,18 @@ import type { NewConversationContext } from "../../db/conversations";
 import type { ChatTurn } from "../../db/turns";
 import { useTranslation } from "../../i18n";
 import {
+  type AppActionId,
   actionAriaKeyshortcuts,
   actionShortcutLabel,
+  actionShortcutTitle,
   useKeybindings,
 } from "../../lib/app-actions";
+import { emitAppEvent } from "../../lib/app-events";
+import {
+  closeDetail,
+  openDetail,
+  useDetailVisibility,
+} from "../../lib/detail-panel";
 import { type DisplayError, describeError } from "../../lib/error-display";
 import { languageToBcp47 } from "../../lib/language";
 import {
@@ -43,13 +57,14 @@ import { supportsReadingGuide } from "../../reading-guide";
 import { getActions, isAgentEnabled, isAgentHidden } from "../../runtime";
 import type { PersonaSpeechProfile } from "../../tts/persona";
 import { conversationActionDisplay } from "../conversation-action-display";
+import { Detail } from "../Detail";
 import {
-  hasCorrectedSentenceChange,
-  InlineCorrection,
+  CorrectionDetail,
+  CorrectionEntry,
   UserSentence,
 } from "../InlineCorrection";
 import { Markdown } from "../Markdown";
-import { ReplyExplanation } from "../ReplyExplanation";
+import { useReplyDetail } from "../ReplyDetail";
 import { remarkBilingual } from "../remark-bilingual";
 import { remarkReadingGuide } from "../remark-reading-guide";
 import { SpeakButton } from "../SpeakButton";
@@ -60,6 +75,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
 import { Spinner } from "../ui/spinner";
@@ -296,9 +312,23 @@ function LessonMasteryButton({
   );
 }
 
-// One AI reply: bubble (original / bilingual toggle) + action row (speak / explain / bilingual).
+/** What the keyboard can do with the latest reply. Missing: not available here. */
+export interface LatestReplyActions {
+  explain?: () => void;
+  ideas?: () => void;
+  bilingual?: () => void;
+  readingGuide?: () => void;
+  speak?: () => void;
+}
+
+export type RegisterLatestReply = (
+  turnId: string,
+  actions: RefObject<LatestReplyActions> | null,
+) => void;
+
+// One AI reply: text (original / bilingual) + action row. Actions rest until the
+// reply is hovered or focused; only the latest one keeps them on screen.
 // Bilingual view is generated on demand and replaces the original; clicking again restores it.
-// Generated bilingual/explanation content is local; expanded state is coordinated by ChatView.
 // Key invariant: TTS always reads the original (target-language) text; SpeakButton always receives the raw text.
 type PartnerReplyProps = {
   conversationId: string;
@@ -307,30 +337,17 @@ type PartnerReplyProps = {
   autoOpen?: boolean;
   /** Drill turnActions allow-list: restricts (never re-enables) the variant preset's reply actions. */
   allowedActions?: readonly string[];
+  /** The learner is about to answer this reply and may see ways to do it. */
+  canShowIdeas?: boolean;
   /** Fired once on the user's first manual open of explain/bilingual (signals comprehension difficulty; auto-open doesn't count). */
   onFirstExplain?: () => void;
   onFirstBilingual?: () => void;
   onLayoutChange?: () => void;
-  /** When provided, shows the "Regenerate reply" button (only attached to the latest reply). */
+  /** When provided, offers "Regenerate reply" (only attached to the latest reply). */
   onRegenerate?: () => void;
-  regenerating?: boolean;
   persona?: PersonaSpeechProfile & { id: string; name: string; icon: string };
-  registerLatestBilingualToggle?: (
-    turnId: string,
-    toggle: (() => void) | null,
-  ) => void;
-  registerLatestSpeakTrigger?: (
-    turnId: string,
-    trigger: (() => void) | null,
-  ) => void;
-  registerLatestExplanationToggle?: (
-    turnId: string,
-    toggle: (() => void) | null,
-  ) => void;
-  registerLatestReadingGuideToggle?: (
-    turnId: string,
-    toggle: (() => void) | null,
-  ) => void;
+  /** Provided for the latest reply only. */
+  registerLatest?: RegisterLatestReply;
 };
 
 // Drill turnActions: an action stays visible only when the variant preset shows it AND (no allow-list
@@ -349,16 +366,13 @@ export const PartnerReply = memo(function PartnerReply({
   text,
   autoOpen = false,
   allowedActions,
+  canShowIdeas = false,
   onFirstExplain,
   onFirstBilingual,
   onLayoutChange,
   onRegenerate,
-  regenerating = false,
   persona,
-  registerLatestBilingualToggle,
-  registerLatestSpeakTrigger,
-  registerLatestExplanationToggle,
-  registerLatestReadingGuideToggle,
+  registerLatest,
 }: PartnerReplyProps) {
   const { t } = useTranslation();
   const { actionLabels, targetLanguage, nativeLanguage } = useConfig();
@@ -367,9 +381,8 @@ export const PartnerReply = memo(function PartnerReply({
   // bilingual gloss keeps the native language's glyphs. Empty (unknown language) → inherit the document.
   const targetLang = languageToBcp47(targetLanguage) || undefined;
   const nativeLang = languageToBcp47(nativeLanguage) || undefined;
-  // One open drop-below popup at a time within this reply (explanation /
-  // custom transformer panels). Bilingual reading replaces the bubble text in place rather than
-  // dropping below, so it is independent and not part of this coordination.
+  // One open custom-transformer panel at a time within this reply. Bilingual reading
+  // replaces the bubble text in place, so it is not part of this coordination.
   const [activePanelId, setActivePanelId] = useState<ActivePanelId>(null);
   const [loading, setLoading] = useState(false);
   const [view, setView] = useState<string | null>(null); // bilingual Markdown
@@ -378,8 +391,10 @@ export const PartnerReply = memo(function PartnerReply({
   const [error, setError] = useState<DisplayError | null>(null);
   const didAutoOpen = useRef(false);
   const prevTextRef = useRef(text);
-  const toggleRef = useRef<() => void>(() => {});
-  const readingGuideToggleRef = useRef<() => void>(() => {});
+  const latest = !!registerLatest;
+  const latestActionsRef = useRef<LatestReplyActions>({});
+  const speakRef = useRef<(() => void) | null>(null);
+  const lookupOpenedRef = useRef(false);
   // Custom reply transformers: per-reply buttons. "replace" mode shares the bubble with bilingual, so activating
   // one closes the other (onReplaceActivate closes bilingual; bilingual's toggle clears replace).
   const replyTransformers = useReplyTransformers({
@@ -395,7 +410,9 @@ export const PartnerReply = memo(function PartnerReply({
   const bilingualHidden =
     isAgentHidden("builtin:transformer:bilingual") ||
     !drillActionAllowed(allowedActions, "bilingual", true);
-  const explainHidden = !drillActionAllowed(allowedActions, "explain", true);
+  const canExplain =
+    !isAgentHidden("builtin:transformer:explain") &&
+    drillActionAllowed(allowedActions, "explain", true);
   const readingGuideAvailable = supportsReadingGuide(targetLanguage);
   const showReadingGuide = readingGuideOpen && readingGuideAvailable;
   const readingGuidePlugins: Options["remarkPlugins"] = showReadingGuide
@@ -407,18 +424,17 @@ export const PartnerReply = memo(function PartnerReply({
         remarkReadingGuide(targetLanguage),
       ]
     : [[remarkBilingual, { lang: nativeLang }]];
-  const registerSpeakTrigger = useCallback(
-    (trigger: (() => void) | null) => {
-      registerLatestSpeakTrigger?.(turnId, trigger);
-    },
-    [registerLatestSpeakTrigger, turnId],
-  );
-  const registerExplanationTrigger = useCallback(
-    (trigger: (() => void) | null) => {
-      registerLatestExplanationToggle?.(turnId, trigger);
-    },
-    [registerLatestExplanationToggle, turnId],
-  );
+  const registerSpeakTrigger = useCallback((trigger: (() => void) | null) => {
+    speakRef.current = trigger;
+  }, []);
+  const detail = useReplyDetail({
+    conversationId,
+    turnId,
+    text,
+    canExplain,
+    canShowIdeas,
+    onFirstExplain,
+  });
 
   // When a reply is replaced by "Regenerate", the old bilingual view no longer corresponds to it
   // — collapse and reset. Skip on first mount to avoid fighting with autoOpen.
@@ -461,26 +477,23 @@ export const PartnerReply = memo(function PartnerReply({
     if (next) replyTransformers.clearReplace();
     setOpen(next);
   }
-  toggleRef.current = toggle;
-
-  useEffect(() => {
-    if (!registerLatestBilingualToggle || bilingualHidden) return;
-    const run = () => toggleRef.current();
-    registerLatestBilingualToggle(turnId, run);
-    return () => registerLatestBilingualToggle(turnId, null);
-  }, [registerLatestBilingualToggle, turnId, bilingualHidden]);
 
   function toggleReadingGuide() {
     setReadingGuideOpen((prev) => !prev);
   }
-  readingGuideToggleRef.current = toggleReadingGuide;
 
+  latestActionsRef.current = {
+    explain: canExplain ? () => detail.toggle("explain") : undefined,
+    ideas: canShowIdeas ? () => detail.toggle("ideas") : undefined,
+    bilingual: bilingualHidden ? undefined : toggle,
+    readingGuide: readingGuideAvailable ? toggleReadingGuide : undefined,
+    speak: () => speakRef.current?.(),
+  };
   useEffect(() => {
-    if (!registerLatestReadingGuideToggle || !readingGuideAvailable) return;
-    const run = () => readingGuideToggleRef.current();
-    registerLatestReadingGuideToggle(turnId, run);
-    return () => registerLatestReadingGuideToggle(turnId, null);
-  }, [registerLatestReadingGuideToggle, turnId, readingGuideAvailable]);
+    if (!registerLatest) return;
+    registerLatest(turnId, latestActionsRef);
+    return () => registerLatest(turnId, null);
+  }, [registerLatest, turnId]);
 
   // When "auto-open bilingual reading" is enabled in settings, a new reply expands and generates once on mount.
   // biome-ignore lint/correctness/useExhaustiveDependencies: run once when autoOpen flips, guarded by didAutoOpen ref; adding generate would re-fire every render
@@ -498,44 +511,19 @@ export const PartnerReply = memo(function PartnerReply({
 
   const showBilingual = open && !!view;
   const showBilingualError = open && !!error;
-  const latestExplanationShortcut = registerLatestExplanationToggle
-    ? actionShortcutLabel("toggle-latest-explanation")
-    : "";
-  const latestExplanationAriaKeyShortcuts = registerLatestExplanationToggle
-    ? actionAriaKeyshortcuts("toggle-latest-explanation")
-    : undefined;
-  const latestSpeakShortcut = registerLatestSpeakTrigger
-    ? actionShortcutLabel("speak-latest-reply")
-    : "";
-  const latestSpeakAriaKeyShortcuts = registerLatestSpeakTrigger
-    ? actionAriaKeyshortcuts("speak-latest-reply")
-    : undefined;
-  const latestRegenerateShortcut = onRegenerate
-    ? actionShortcutLabel("regenerate-latest-reply")
-    : "";
-  const regenerateTitle = latestRegenerateShortcut
-    ? `${t("chat.regenerateReply")} · ${latestRegenerateShortcut}`
-    : t("chat.regenerateReply");
-  const latestReadingGuideShortcut =
-    registerLatestReadingGuideToggle && readingGuideAvailable
-      ? actionShortcutLabel("toggle-latest-reading-guide")
-      : "";
-  const readingGuideTitle = latestReadingGuideShortcut
-    ? `${t("chat.readingGuideTitle")} · ${latestReadingGuideShortcut}`
-    : t("chat.readingGuideTitle");
-  const latestReadingGuideAriaKeyShortcuts =
-    registerLatestReadingGuideToggle && readingGuideAvailable
-      ? actionAriaKeyshortcuts("toggle-latest-reading-guide")
-      : undefined;
-  const bilingualTitle = registerLatestBilingualToggle
-    ? `${t("chat.bilingualTitle")} · ${actionShortcutLabel("toggle-latest-bilingual")}`
-    : t("chat.bilingualTitle");
-  const bilingualAriaKeyShortcuts = registerLatestBilingualToggle
-    ? actionAriaKeyshortcuts("toggle-latest-bilingual")
-    : undefined;
+  const bilingualOn = showBilingual || showBilingualError;
+  // Shortcuts act on the latest reply, so only its tooltips mention them.
+  const hint = (label: string, action: AppActionId) => ({
+    title: latest ? actionShortcutTitle(label, action) : label,
+    "aria-label": label,
+    "aria-keyshortcuts": latest ? actionAriaKeyshortcuts(action) : undefined,
+  });
 
   return (
-    <div className="flex max-w-none flex-col items-start gap-1.5 self-stretch">
+    <div
+      className="message-row flex max-w-none flex-col items-start gap-1 self-stretch"
+      data-latest={latest}
+    >
       <div
         className="self-stretch py-0.5 text-foreground"
         data-selectable-context
@@ -566,99 +554,144 @@ export const PartnerReply = memo(function PartnerReply({
           />
         )}
       </div>
-      <ReplyExplanation
-        panelId={`${turnId}:partner:explain`}
-        activePanelId={activePanelId}
-        setActivePanelId={setActivePanelId}
-        conversationId={conversationId}
-        turnId={turnId}
-        text={text}
-        hideExplain={explainHidden}
-        onFirstOpen={onFirstExplain}
-        onLayoutChange={onLayoutChange}
-        actions={
-          <>
-            <SpeakButton
-              text={text}
-              speechProfile={persona}
-              registerTrigger={
-                registerLatestSpeakTrigger ? registerSpeakTrigger : undefined
-              }
-              shortcutLabel={latestSpeakShortcut || undefined}
-              ariaKeyShortcuts={latestSpeakAriaKeyShortcuts}
-            />
-            {onRegenerate && (
-              <Button
-                type="button"
-                variant="action"
-                size="action"
-                title={regenerateTitle}
-                onClick={onRegenerate}
-                disabled={regenerating}
-                aria-keyshortcuts={actionAriaKeyshortcuts(
-                  "regenerate-latest-reply",
-                )}
-              >
-                {regenerating ? <Spinner /> : <RefreshCwIcon size={16} />}
-              </Button>
+      <div className="quiet-actions -ml-2">
+        {canExplain && (
+          <Button
+            type="button"
+            variant="action"
+            size="action"
+            data-active={detail.isOpen("explain")}
+            aria-expanded={detail.isOpen("explain")}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={(event) => detail.toggle("explain", event)}
+            {...hint(
+              t("replyExplanation.explain"),
+              "toggle-latest-explanation",
             )}
-            <ReplyTransformerButtons items={replyTransformers.items} />
-          </>
-        }
-        shortcutLabel={latestExplanationShortcut || undefined}
-        ariaKeyShortcuts={latestExplanationAriaKeyShortcuts}
-        registerTrigger={
-          registerLatestExplanationToggle
-            ? registerExplanationTrigger
-            : undefined
-        }
-        extraPanels={<ReplyTransformerPanels items={replyTransformers.items} />}
-        trailingActions={
-          <>
+          >
+            <BookOpenIcon className="size-4" />
+            {actionLabels && (
+              <span data-compact-label>{t("replyExplanation.explain")}</span>
+            )}
+          </Button>
+        )}
+        {!bilingualHidden && (
+          <Button
+            type="button"
+            variant="action"
+            size="action"
+            data-active={bilingualOn}
+            onClick={toggle}
+            disabled={loading}
+            aria-pressed={bilingualOn}
+            aria-busy={loading}
+            {...hint(t("chat.bilingualTitle"), "toggle-latest-bilingual")}
+          >
+            {loading ? (
+              <Spinner className="size-4 border-transparent border-t-current" />
+            ) : (
+              <LanguagesIcon className="size-4" />
+            )}
+            {actionLabels && (
+              <span data-compact-label>{t("chat.bilingualReading")}</span>
+            )}
+          </Button>
+        )}
+        <SpeakButton
+          text={text}
+          speechProfile={persona}
+          registerTrigger={latest ? registerSpeakTrigger : undefined}
+          shortcutLabel={
+            latest ? actionShortcutLabel("speak-latest-reply") : undefined
+          }
+          ariaKeyShortcuts={
+            latest ? actionAriaKeyshortcuts("speak-latest-reply") : undefined
+          }
+        />
+        {canShowIdeas && (
+          <Button
+            type="button"
+            variant="action"
+            size="action"
+            data-active={detail.isOpen("ideas")}
+            aria-expanded={detail.isOpen("ideas")}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={(event) => detail.toggle("ideas", event)}
+            {...hint(t("replyIdeas.title"), "toggle-reply-ideas")}
+          >
+            <LightbulbIcon className="size-4" />
+            <span data-compact-label>{t("replyIdeas.title")}</span>
+          </Button>
+        )}
+        <ReplyTransformerButtons items={replyTransformers.items} />
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              variant="action"
+              size="action"
+              title={t("sidebar.moreActions")}
+              aria-label={t("sidebar.moreActions")}
+            >
+              <MoreHorizontalIcon className="size-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            align="start"
+            className="min-w-44"
+            onCloseAutoFocus={(event) => {
+              // The lookup field takes focus instead of the menu's button.
+              if (lookupOpenedRef.current) event.preventDefault();
+              lookupOpenedRef.current = false;
+            }}
+          >
+            <DropdownMenuItem
+              onSelect={() => void navigator.clipboard.writeText(text)}
+            >
+              <CopyIcon size={16} />
+              {t("common.copy")}
+            </DropdownMenuItem>
+            {!isAgentHidden("builtin:transformer:translate") && (
+              <DropdownMenuItem
+                onSelect={() => {
+                  lookupOpenedRef.current = true;
+                  emitAppEvent("lookup-requested", {
+                    term: "",
+                    context: text,
+                    conversationId,
+                    turnId,
+                    focus: true,
+                  });
+                }}
+              >
+                <TextSearchIcon size={16} />
+                {t("lookup.title")}
+              </DropdownMenuItem>
+            )}
             {readingGuideAvailable && (
-              <Button
-                type="button"
-                variant="action"
-                size="action"
-                data-active={showReadingGuide}
-                onClick={toggleReadingGuide}
-                aria-pressed={showReadingGuide}
-                aria-keyshortcuts={latestReadingGuideAriaKeyShortcuts}
-                title={readingGuideTitle}
-              >
-                <BookOpenTextIcon className="size-4" />
-                {actionLabels && (
-                  <span data-compact-label>{t("chat.readingGuide")}</span>
+              <DropdownMenuItem onSelect={toggleReadingGuide}>
+                {showReadingGuide ? (
+                  <CheckIcon size={16} />
+                ) : (
+                  <BookOpenTextIcon size={16} />
                 )}
-              </Button>
+                {t("chat.readingGuide")}
+              </DropdownMenuItem>
             )}
-            {!bilingualHidden && (
-              <Button
-                type="button"
-                variant="action"
-                size="action"
-                data-active={!!showBilingual || !!showBilingualError}
-                onClick={toggle}
-                disabled={loading}
-                aria-pressed={!!showBilingual || !!showBilingualError}
-                aria-keyshortcuts={bilingualAriaKeyShortcuts}
-                title={bilingualTitle}
-              >
-                <span className="inline-flex size-4 shrink-0 items-center justify-center">
-                  {loading ? (
-                    <Spinner className="size-3.5 border-transparent border-t-current" />
-                  ) : (
-                    <LanguagesIcon className="size-4" />
-                  )}
-                </span>
-                {actionLabels && (
-                  <span data-compact-label>{t("chat.bilingualReading")}</span>
-                )}
-              </Button>
+            {onRegenerate && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={onRegenerate}>
+                  <RefreshCwIcon size={16} />
+                  {t("chat.regenerateReply")}
+                </DropdownMenuItem>
+              </>
             )}
-          </>
-        }
-      />
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+      <ReplyTransformerPanels items={replyTransformers.items} />
+      {detail.element}
     </div>
   );
 }, arePartnerReplyPropsEqual);
@@ -687,12 +720,12 @@ export function hasLearningFeedback(turn: ChatTurn): boolean {
   );
 }
 
-// User message actions. TTS prefers the "more natural" rewrite;
-// falls back to the corrected sentence. Rendered as the leading slot in the
-// correction action row, to the left of the toggle. Native/mixed turns
-// (expression_gap) have no target-language sentence to read, so speak is hidden.
+// Secondary actions for a learner message. TTS prefers the "more natural" rewrite and
+// falls back to the corrected sentence. Native/mixed turns (expression_gap) have
+// no target-language sentence to read, so speak is hidden.
 function UserMessageActions({
   turn,
+  natural,
   onEditFrom,
   onRedo,
   onTurnAction,
@@ -700,9 +733,9 @@ function UserMessageActions({
   showConversationActions = true,
 }: {
   turn: ChatTurn;
+  /** The rewrite under the sentence, when there is one to show or hide. */
+  natural?: { text: string; shown: boolean; onToggle: () => void };
   onEditFrom: () => void;
-  /** "Say it again": invite the learner to re-produce the corrected meaning from memory as a fresh graded turn —
-   *  the absorption step after a correction. Shown only when this turn actually got feedback. */
   onRedo?: () => void;
   // Registry-driven contextual actions (e.g. turn into a lesson or a custom action).
   onTurnAction: (actionId: string) => void;
@@ -713,16 +746,18 @@ function UserMessageActions({
 }) {
   const { t } = useTranslation();
   const analysis = turn.analysis;
-  const corrected = analysis?.corrected?.trim() || turn.userText;
-  const speakTarget = idiomaticText(analysis) ?? corrected;
   const canSpeak = !!analysis && !analysis.expression_gap;
   const conversationActions = showConversationActions
     ? getActions("turn").filter((action) => isAgentEnabled(action.id))
     : [];
   return (
     <>
-      {canSpeak && <SpeakButton text={speakTarget} />}
-      {onRedo && hasLearningFeedback(turn) && (
+      {canSpeak && (
+        <SpeakButton
+          text={natural?.text ?? (analysis.corrected?.trim() || turn.userText)}
+        />
+      )}
+      {onRedo && (
         <Button
           type="button"
           variant="action"
@@ -735,46 +770,53 @@ function UserMessageActions({
         </Button>
       )}
       <EditFromHereButton onClick={onEditFrom} disabled={editDisabled} />
-      {conversationActions.length > 0 && (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              type="button"
-              variant="action"
-              size="action"
-              title={t("sidebar.moreActions")}
-              aria-label={t("sidebar.moreActions")}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            type="button"
+            variant="action"
+            size="action"
+            title={t("sidebar.moreActions")}
+            aria-label={t("sidebar.moreActions")}
+          >
+            <MoreHorizontalIcon size={16} />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="min-w-48">
+          <DropdownMenuItem
+            onSelect={() => void navigator.clipboard.writeText(turn.userText)}
+          >
+            <CopyIcon size={16} />
+            {t("common.copy")}
+          </DropdownMenuItem>
+          {natural && (
+            <DropdownMenuItem onSelect={natural.onToggle}>
+              {natural.shown ? <EyeOffIcon size={16} /> : <EyeIcon size={16} />}
+              {t(natural.shown ? "chat.hidePolish" : "chat.showPolish")}
+            </DropdownMenuItem>
+          )}
+          {conversationActions.length > 0 && <DropdownMenuSeparator />}
+          {conversationActions.map((action) => (
+            <DropdownMenuItem
+              key={action.id}
+              disabled={editDisabled}
+              onSelect={() => onTurnAction(action.id)}
             >
-              <MoreHorizontalIcon size={16} />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent side="top" align="end" className="min-w-48">
-            {conversationActions.map((action) => {
-              const display = conversationActionDisplay(action, t);
-              return (
-                <DropdownMenuItem
-                  key={action.id}
-                  disabled={editDisabled}
-                  onSelect={() => onTurnAction(action.id)}
-                >
-                  <SparklesIcon size={16} />
-                  {display.label}
-                </DropdownMenuItem>
-              );
-            })}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      )}
+              <SparklesIcon size={16} />
+              {conversationActionDisplay(action, t).label}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
     </>
   );
 }
 
-// One user turn: bubble (original + optional "more natural" toggle) + action row / corrections.
-// The "more natural" toggle state lives here and drives both the bubble content and the action row button.
+// One user turn: the sentence as it was said, its correction inline, and one entry
+// into the full correction on the right.
 type UserTurnProps = {
   turn: ChatTurn;
   conversationId: string;
-  nativeLanguage: string;
   learningMode: boolean;
   // Practice sub-mode driving which actions apply: dictation hides "more natural"
   // and conversation actions; quickfire and review_drill hide conversation actions.
@@ -783,7 +825,8 @@ type UserTurnProps = {
   /** Drill turnActions allow-list: restricts (never re-enables) the variant preset's reply actions. */
   allowedActions?: readonly string[];
   onEditFrom: () => void;
-  /** "Say it again" — see UserMessageActions. Undefined hides the action (lessons, sentence drills). */
+  /** "Say it again": re-produce the corrected meaning from memory as a fresh graded turn — the absorption step
+   *  after a correction. Undefined hides the action (lessons, sentence drills). */
   onRedo?: () => void;
   onRetryCorrection?: (turnId: string) => void;
   onTurnAction: (actionId: string) => void;
@@ -791,10 +834,14 @@ type UserTurnProps = {
   editDisabled?: boolean;
 };
 
+const USER_ROW =
+  "message-row flex max-w-[min(88%,520px)] flex-col items-end gap-1 self-end";
+const USER_BUBBLE =
+  "user-bubble whitespace-pre-wrap px-3.5 py-2.5 text-ui-chat text-foreground";
+
 export const UserTurn = memo(function UserTurn({
   turn,
   conversationId,
-  nativeLanguage,
   learningMode,
   variant,
   allowedActions,
@@ -806,28 +853,31 @@ export const UserTurn = memo(function UserTurn({
   editDisabled = false,
 }: UserTurnProps) {
   const { t } = useTranslation();
-  // One open drop-below popup at a time within this message (corrected sentence /
-  // expression-gap explanation / grammar details / custom transformer panels). The
-  // "more natural" rewrite renders inside the bubble rather than dropping below,
-  // so it is independent and not part of this coordination.
+  // One open custom-transformer panel at a time within this message.
   const [activePanelId, setActivePanelId] = useState<ActivePanelId>(null);
+  const [naturalShown, setNaturalShown] = useState(true);
+  const detailId = `turn:${turn.id}:correction`;
+  const detailOpen = useDetailVisibility(detailId) === "top";
   // Dictation transcribes a fixed target sentence: there is no "more natural" rendering of the learner's attempt.
   const idiomatic =
     variant === "dictation" ? null : idiomaticText(turn.analysis);
-  const correctionPanelId = `${turn.id}:user:correction`;
-  const gapPanelId = `${turn.id}:user:gap`;
-  const grammarPanelId = `${turn.id}:user:grammar`;
-  const correctedSentence = hasCorrectedSentenceChange(
-    turn.userText,
-    turn.analysis,
-  )
-    ? turn.analysis!.corrected.trim()
-    : null;
-  const correctionOpen = activePanelId === correctionPanelId;
-  const [naturalOpen, setNaturalOpen] = useState(true);
-  const retryCorrection = onRetryCorrection
-    ? () => onRetryCorrection(turn.id)
-    : undefined;
+  const feedback = {
+    text: turn.userText,
+    analysis: turn.analysis,
+    proseFeedback: turn.analysisProse,
+    diagnostic: turn.analysisDiagnostic,
+    natural: idiomatic,
+  };
+  const redo =
+    onRedo &&
+    hasLearningFeedback(turn) &&
+    drillActionAllowed(allowedActions, "redo", variant !== "dictation")
+      ? () => {
+          // Saying it from memory means the answer goes away first.
+          closeDetail();
+          onRedo();
+        }
+      : undefined;
   // Custom transformers whose stage is the user's own message: per-turn buttons under this bubble.
   // (replace mode is gated out for this stage in the editor, so replaceMarkdown is left unwired here.)
   const userTransformers = useReplyTransformers({
@@ -843,18 +893,20 @@ export const UserTurn = memo(function UserTurn({
   // Off-record turn (/btw): dashed bubble + "not in context" label; no grading or correction/branch actions.
   if (turn.excludeFromContext) {
     return (
-      <div className="flex max-w-[min(88%,520px)] flex-col items-end gap-1 self-end">
+      <div className={USER_ROW}>
         <div
-          className="whitespace-pre-wrap rounded-2xl rounded-br-sm border border-dashed bg-secondary/50 px-3.5 py-2.5 text-ui-chat text-foreground"
+          className={`${USER_BUBBLE} border border-dashed`}
           data-selectable-context
         >
           {turn.userText}
         </div>
-        <div className="-mr-1 flex items-center gap-1.5 pr-1">
-          <span className="text-ui-caption text-ui-subtle">
+        <div className="-mr-2 flex items-center">
+          <span className="quiet-actions">
+            <EditFromHereButton onClick={onEditFrom} disabled={editDisabled} />
+          </span>
+          <span className="px-2 text-ui-meta text-ui-muted">
             {t("chat.btwLabel")}
           </span>
-          <EditFromHereButton onClick={onEditFrom} disabled={editDisabled} />
         </div>
       </div>
     );
@@ -863,14 +915,11 @@ export const UserTurn = memo(function UserTurn({
   // agent), with no grading / "more natural" / branch actions — it's a directive, not learner output.
   if (turn.displayText) {
     return (
-      <div className="flex max-w-[min(88%,520px)] flex-col items-end gap-1.5 self-end">
-        <div
-          className="whitespace-pre-wrap rounded-2xl rounded-br-sm border bg-secondary px-3.5 py-2.5 text-ui-chat text-foreground shadow-sm"
-          data-selectable-context
-        >
+      <div className={USER_ROW}>
+        <div className={USER_BUBBLE} data-selectable-context>
           {turn.displayText}
         </div>
-        <div className="-mr-1 flex items-center gap-0.5">
+        <div className="quiet-actions -mr-2">
           <EditFromHereButton onClick={onEditFrom} disabled={editDisabled} />
         </div>
       </div>
@@ -878,110 +927,106 @@ export const UserTurn = memo(function UserTurn({
   }
   if (learningMode) {
     return (
-      <div className="flex max-w-[min(88%,520px)] flex-col items-end gap-1.5 self-end">
-        <div
-          className="whitespace-pre-wrap rounded-2xl rounded-br-sm border bg-secondary px-3.5 py-2.5 text-ui-chat text-foreground shadow-sm"
-          data-selectable-context
-        >
+      <div className={USER_ROW}>
+        <div className={USER_BUBBLE} data-selectable-context>
           {turn.userText}
         </div>
-        <div className="-mr-1 flex items-center gap-0.5">
+        <div className="-mr-2 flex items-center gap-0.5">
+          <span className="quiet-actions">
+            <EditFromHereButton onClick={onEditFrom} disabled={editDisabled} />
+            <ReplyTransformerButtons items={userTransformers.items} />
+          </span>
           <LessonMasteryButton
             conversationId={conversationId}
             turnId={turn.id}
             disabled={editDisabled || !!turn.copiedFromTurnId}
             onChanged={onLayoutChange}
           />
-          <EditFromHereButton onClick={onEditFrom} disabled={editDisabled} />
-          <ReplyTransformerButtons items={userTransformers.items} />
         </div>
         <ReplyTransformerPanels items={userTransformers.items} />
       </div>
     );
   }
   return (
-    <div className="flex max-w-[min(88%,520px)] flex-col items-end gap-1.5 self-end">
-      <div
-        className="whitespace-pre-wrap rounded-2xl rounded-br-sm border bg-secondary px-3.5 py-2.5 text-ui-chat text-foreground shadow-sm"
-        data-selectable-context
-      >
-        <UserSentence
-          text={turn.userText}
-          analysis={turn.analysis}
-          nativeLanguage={nativeLanguage}
-        />
-        {idiomatic && naturalOpen && (
-          <div className="mt-2 flex items-start gap-1.5 border-t pt-2 text-ui-body text-ui-muted">
-            <span
-              className="mt-0.5 inline-flex shrink-0 text-primary"
-              aria-hidden
-            >
-              <SparklesIcon size={14} />
-            </span>
-            <span className="min-w-0 flex-1">{idiomatic}</span>
+    <div className={USER_ROW}>
+      <div className={USER_BUBBLE} data-selectable-context>
+        <div data-selectable-context>
+          <UserSentence text={turn.userText} analysis={turn.analysis} />
+        </div>
+        {idiomatic && naturalShown && (
+          <div
+            className="mt-2 border-t pt-2 text-ui-body leading-relaxed text-ui-muted"
+            data-selectable-context
+          >
+            {idiomatic}
           </div>
         )}
       </div>
-      <InlineCorrection
-        analysis={turn.analysis}
-        proseFeedback={turn.analysisProse}
-        pending={!!turn.analysisPending}
-        error={turn.analysisError}
-        diagnostic={turn.analysisDiagnostic}
-        activePanelId={activePanelId}
-        setActivePanelId={setActivePanelId}
-        panelIds={{
-          gap: gapPanelId,
-          grammar: grammarPanelId,
-        }}
-        leading={
-          <>
-            <UserMessageActions
-              turn={turn}
-              onEditFrom={onEditFrom}
-              onRedo={
-                drillActionAllowed(
-                  allowedActions,
-                  "redo",
-                  variant !== "dictation",
-                )
-                  ? onRedo
-                  : undefined
-              }
-              onTurnAction={onTurnAction}
-              editDisabled={editDisabled}
-              showConversationActions={drillActionAllowed(
-                allowedActions,
-                "branch",
-                variant === undefined,
-              )}
-            />
-            <ReplyTransformerButtons items={userTransformers.items} />
-          </>
-        }
-        correction={
-          correctedSentence
-            ? {
-                text: correctedSentence,
-                open: correctionOpen,
-                onToggle: () =>
-                  setActivePanelId((current) =>
-                    current === correctionPanelId ? null : correctionPanelId,
-                  ),
-              }
-            : undefined
-        }
-        natural={
-          idiomatic
-            ? {
-                open: naturalOpen,
-                onToggle: () => setNaturalOpen((v) => !v),
-              }
-            : undefined
-        }
-        onRetry={retryCorrection}
-      />
+      <div className="-mr-2 flex items-center justify-end gap-0.5">
+        <span className="quiet-actions">
+          <UserMessageActions
+            turn={turn}
+            natural={
+              idiomatic
+                ? {
+                    text: idiomatic,
+                    shown: naturalShown,
+                    onToggle: () => setNaturalShown((shown) => !shown),
+                  }
+                : undefined
+            }
+            onEditFrom={onEditFrom}
+            onRedo={redo}
+            onTurnAction={onTurnAction}
+            editDisabled={editDisabled}
+            showConversationActions={drillActionAllowed(
+              allowedActions,
+              "branch",
+              variant === undefined,
+            )}
+          />
+          <ReplyTransformerButtons items={userTransformers.items} />
+        </span>
+        <CorrectionEntry
+          feedback={feedback}
+          pending={!!turn.analysisPending}
+          error={turn.analysisError}
+          open={detailOpen}
+          onOpen={(event) =>
+            detailOpen
+              ? closeDetail()
+              : openDetail(detailId, { focus: event.detail === 0 })
+          }
+          onRetry={
+            onRetryCorrection ? () => onRetryCorrection(turn.id) : undefined
+          }
+        />
+      </div>
       <ReplyTransformerPanels items={userTransformers.items} />
+      <Detail
+        id={detailId}
+        conversationId={conversationId}
+        turnId={turn.id}
+        title={t("corrections.title")}
+      >
+        <CorrectionDetail
+          turnId={turn.id}
+          feedback={feedback}
+          footer={
+            redo && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="w-fit"
+                onClick={redo}
+              >
+                <RotateCcwIcon className="size-3.5" />
+                {t("chat.redo")}
+              </Button>
+            )
+          }
+        />
+      </Detail>
     </div>
   );
 }, areUserTurnPropsEqual);
@@ -1126,16 +1171,9 @@ function arePartnerReplyPropsEqual(
     prev.persona?.speechRate === next.persona?.speechRate &&
     prev.autoOpen === next.autoOpen &&
     prev.allowedActions === next.allowedActions &&
-    prev.regenerating === next.regenerating &&
+    prev.canShowIdeas === next.canShowIdeas &&
     Boolean(prev.onRegenerate) === Boolean(next.onRegenerate) &&
-    Boolean(prev.registerLatestBilingualToggle) ===
-      Boolean(next.registerLatestBilingualToggle) &&
-    Boolean(prev.registerLatestSpeakTrigger) ===
-      Boolean(next.registerLatestSpeakTrigger) &&
-    Boolean(prev.registerLatestExplanationToggle) ===
-      Boolean(next.registerLatestExplanationToggle) &&
-    Boolean(prev.registerLatestReadingGuideToggle) ===
-      Boolean(next.registerLatestReadingGuideToggle)
+    prev.registerLatest === next.registerLatest
   );
 }
 
@@ -1145,7 +1183,6 @@ function areUserTurnPropsEqual(prev: UserTurnProps, next: UserTurnProps) {
   return (
     prev.turn === next.turn &&
     prev.conversationId === next.conversationId &&
-    prev.nativeLanguage === next.nativeLanguage &&
     prev.learningMode === next.learningMode &&
     prev.variant === next.variant &&
     prev.allowedActions === next.allowedActions &&

@@ -6,6 +6,7 @@
 // and argument objects did not change when the native layer moved to Electron.
 
 interface ConverloopBridge {
+  supportsSaveAs?: boolean;
   invoke(command: string, args: Record<string, unknown>): Promise<unknown>;
   subscribeChannel(
     id: string,

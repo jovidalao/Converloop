@@ -4,13 +4,29 @@
 // the writers emit an event here and subscribers refetch once. Module-level (not
 // window events) so non-DOM code and tests can use it directly.
 
+export interface LookupRequest {
+  /** Empty: ask the learner which word they mean. */
+  term: string;
+  /** The message or sentence the term is read in. */
+  context: string;
+  conversationId?: string;
+  turnId?: string;
+  /** Asked from inside another detail, so "back" returns to it. */
+  nested?: boolean;
+  focus?: boolean;
+}
+
 interface AppEventPayloads {
   /** A turn_annotation or memory_proposal row was written/updated. */
   "learning-data-changed": { turnId?: string };
   /** Input hints for a conversation were (re)generated and cached. */
   "input-hints-changed": { conversationId: string };
   /** A detailed guide became visible; the next learner turn is model-assisted. */
-  "reply-ideas-shown": { conversationId: string; anchorHint: string };
+  "reply-ideas-shown": { conversationId: string };
+  /** Put a suggested line into the current draft for the learner to finish. */
+  "draft-insert": { text: string };
+  /** Open the lookup detail for a word or phrase in its sentence. */
+  "lookup-requested": LookupRequest;
 }
 
 export type AppEventName = keyof AppEventPayloads;

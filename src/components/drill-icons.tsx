@@ -6,11 +6,14 @@ import {
   HeadphonesIcon,
   LanguagesIcon,
   MessageCircleIcon,
+  MessagesSquareIcon,
   MicIcon,
   PenLineIcon,
+  ScaleIcon,
   SparklesIcon,
   TargetIcon,
   TimerIcon,
+  WandSparklesIcon,
   ZapIcon,
 } from "lucide-react";
 import type { ComponentType } from "react";
@@ -32,6 +35,9 @@ const DRILL_ICONS: Record<string, ComponentType<{ className?: string }>> = {
   "pen-line": PenLineIcon,
   "message-circle": MessageCircleIcon,
   "book-open-check": BookOpenCheckIcon,
+  scale: ScaleIcon,
+  "wand-sparkles": WandSparklesIcon,
+  "messages-square": MessagesSquareIcon,
 };
 
 export function DrillIcon({

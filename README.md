@@ -17,7 +17,7 @@ Practice a conversation you actually need. See the correction next to what you s
 
 **[Download for Mac](https://github.com/jovidalao/Converloop/releases/latest)** · **[Website](https://jovidalao.com/converloop)** · **[Design](docs/design.md)** · **[Issues](https://github.com/jovidalao/Converloop/issues)**
 
-**Desktop preview** · These screenshots use sample conversations in the MyGo development build. The macOS v0.1.1 download predates this preview. Windows is a build target.
+**Desktop preview** · These screenshots use sample conversations in the MyGo development build. The macOS v0.1.1 download predates this preview. The Windows x64 installer is available from source.
 
 <table>
   <tr>
@@ -29,7 +29,7 @@ Practice a conversation you actually need. See the correction next to what you s
     <td width="50%" valign="top"><img src="docs/readme-assets/en-scene.webp" alt="Give the conversation a goal"><br><b>Give the conversation a goal</b><br>Check the roles and the goal, or write your own scene. The partner stays in character.</td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><img src="docs/readme-assets/en-book.webp" alt="Keep the better sentence"><br><b>Keep the better sentence</b><br>Find a rewrite, hear it spoken and jump back to the conversation that prompted it.</td>
+    <td width="50%" valign="top"><img src="docs/readme-assets/en-book.webp" alt="Keep the better sentence"><br><b>Keep the better sentence</b><br>Look up an expression, save it for review, shadow the speaker or translate a sentence back from your language.</td>
     <td width="50%" valign="top"><img src="docs/readme-assets/en-practice.webp" alt="Practice it again"><br><b>Practice it again</b><br>Revisit mistakes in focused practice, try dictation or retell a story in your own words.</td>
   </tr>
 </table>
@@ -42,24 +42,39 @@ Download the DMG for Apple silicon or Intel, drag Converloop to Applications, th
 
 | Connection | Setup |
 | --- | --- |
-| Codex CLI or Claude Code | Sign in from a terminal first. Detection checks the executable. Testing sends a short prompt using the selected model and account. |
+| Codex CLI, Claude Code or Antigravity CLI (agy) | Sign in from your terminal. Open the provider to load its CLI catalog, choose a model and test the connection. agy may retain sessions locally. |
+| MiniMax M Plan (international) | Use an [M Plan key](https://platform.minimax.io/docs/m-plan/faq) for MiniMax-M4, MiniMax-M3.1-Flash or DeepSeek-Flash. Converloop verifies the plan before sending a prompt and never switches to a metered key. Overage may consume purchased Credits. |
 | Ollama or LM Studio | Start the local server, choose **Find models** and select a loaded model. Only loopback addresses are accepted. |
 | Cloud API | Choose OpenAI, Claude, Gemini, DeepSeek, OpenRouter or another supported provider. Save the key in the system credential store. |
 
+Choose **Refresh models** under AI settings. ChatGPT sign-in uses the account catalog. Cloud API discovery requires a saved key and an official endpoint. Some services do not expose a catalog. A failed refresh keeps the previous list, and refreshing never changes your selection. Access may depend on your account and quota. Testing sends one short prompt.
+
+[Alibaba Cloud](https://help.aliyun.com/zh/model-studio/coding-plan) and [Zhipu](https://docs.bigmodel.cn/cn/coding-plan/tool/others) restrict their Coding Plans to designated tools. Converloop’s Qwen and GLM connections use separately billed APIs.
+
 Chats and learning records live in local SQLite. Your chosen model can receive messages and relevant learning history. A CLI may use a cloud account, and one turn can involve several requests. Speech recognition and read-aloud have separate settings.
 
-Export a backup before switching builds. A JSON backup can contain private conversations. Saving it to an iCloud Drive or OneDrive folder transfers a file. Import it manually on the other device. There is no automatic merge.
+## Continue on another device
+
+Export a backup and quit the other build before switching. Keep the JSON file private. It may contain conversations.
+
+In **Settings → General → Encrypted sync**, generate a key and save it somewhere safe. Choose a dedicated iCloud Drive or OneDrive folder and review the incoming changes and deletions. On an iOS build with folder sync, turn off automatic iCloud sync first, then use the same key and folder in Backup and Transfer.
+
+Each manual sync writes only changes. Chats, turns, saved expressions, mastery items and learning events merge across devices. Deletions travel too. Keep all `.clsync` files and let the drive finish downloading before syncing. The system file provider must allow folder access. Live cloud delivery still needs device testing. See the [data contract](docs/converloop-folder-sync-v1.schema.json).
 
 ## Build from source
 
-Use Node.js 24 and pnpm 11 for the existing Electron desktop app.
+Use Node.js 24, pnpm 11 and the [Go toolchain](mygo/go.mod). macOS needs Xcode command line tools. Windows x64 needs WebView2, Visual Studio C++ x64 redistributable files and NSIS.
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm check
 pnpm test
-pnpm dev
+pnpm start
 ```
+
+Run `pnpm dist` for a local test installer in `release/mygo`. The Electron fallback uses `pnpm dev` and `pnpm dist:electron`. In About, opt into automatic downloads from GitHub. Installation requires confirmation and a matching publisher signature.
+
+Desktop versions use `YY.M.N`. The last number counts public builds in that month, starting at 1. For example, `26.12.1` is the first public build of December 2026. Local rebuilds keep the same version. Set the version in `package.json` before tagging the release as `vYY.M.N`.
 
 ## Contributing and licensing
 

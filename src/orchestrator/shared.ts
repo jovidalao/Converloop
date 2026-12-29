@@ -153,6 +153,9 @@ export async function resolveDrill(
 ): Promise<ResolvedDrill | undefined> {
   const marker = mods.drill;
   if (!marker) return undefined;
+  // The editable sprint and preset roleplays share the scenario training ID.
+  // Mixing the sprint's live prompts into a preset would switch roles every turn.
+  if (marker.def?.sceneId) return marker;
   try {
     const live = await getDrill(marker.modeId);
     if (live) {

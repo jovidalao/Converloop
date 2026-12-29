@@ -1,6 +1,11 @@
 import { z } from "zod";
+import { version as appVersion } from "../../package.json";
 import { loadConfig } from "../config";
 import { db } from "../db/client";
+import {
+  foldMasteryAccounting,
+  type MasteryEventLike,
+} from "../db/mastery-logic";
 import { normalizeMasteryLanguageScope } from "../db/mastery-scope";
 import {
   agentJob,
@@ -15,6 +20,7 @@ import {
   turn,
   turnAnnotation,
 } from "../db/schema";
+import { lookupKey, lookupSchema, lookups, studyKey } from "../db/study";
 import { invoke, isDesktopRuntime } from "../native";
 import { readProfileRaw, writeProfile } from "../profile/profile";
 import { learningOnlyProfile } from "../profile/sanity";
@@ -48,6 +54,9 @@ const PORTABLE_OPTIONAL_COLLECTIONS = [
 ] as const;
 
 const SAFE_APP_STATE_KEYS = new Set([
+  lookupKey,
+  studyKey,
+  "learning.saved-scenes.v1",
   // Learner progress, not a cache or a device preference.
   "dictation-review:practice-log:v1",
   "dictation-review:progress:v3",
@@ -120,7 +129,7 @@ interface PortableBackupEnvelope {
   version: number;
   exportedAt: string;
   source: {
-    platform: "macos" | "windows" | "linux" | "ios";
+    platform: "macos" | "windows" | "linux" | "ios" | "android";
     appVersion?: string | null;
   };
   data: {
@@ -368,7 +377,7 @@ const PortableEnvelopeSchema = z
     exportedAt: PortableDateSchema,
     source: z
       .object({
-        platform: z.enum(["macos", "windows", "linux", "ios"]),
+        platform: z.enum(["macos", "windows", "linux", "ios", "android"]),
         appVersion: z.string().nullable().optional(),
       })
       .passthrough(),
@@ -624,6 +633,7 @@ function desktopTurnOriginFromPortable(
 
 function portableDataFromLegacy(
   bundle: BackupBundle,
+  allScopes = false,
 ): PortableBackupEnvelope["data"] {
   const config = parseJsonObject(bundle.settings["lang-agent.config"]);
   const profile =
@@ -693,6 +703,7 @@ function portableDataFromLegacy(
   const masteryItems = (bundle.tables.mastery_item ?? [])
     .filter(
       (row) =>
+        allScopes ||
         normalizeMasteryLanguageScope(
           stringValue(row.targetLanguage, profileScope),
         ) === profileScope,
@@ -1207,7 +1218,7 @@ export interface BackupSummary {
   turns: number;
   masteryItems: number;
   exportedAt: number;
-  sourcePlatform: "macos" | "windows" | "linux" | "ios" | "unknown";
+  sourcePlatform: "macos" | "windows" | "linux" | "ios" | "android" | "unknown";
   restoreScope: "full" | "portable";
 }
 
@@ -1254,7 +1265,7 @@ export async function buildBackupBundle(): Promise<{
     kind: PORTABLE_BACKUP_KIND,
     version: PORTABLE_BACKUP_VERSION,
     exportedAt: new Date(bundle.exportedAt).toISOString(),
-    source: { platform: desktopPlatform(), appVersion: "0.1.1" },
+    source: { platform: desktopPlatform(), appVersion },
     data: portableDataFromLegacy({
       ...bundle,
       settings: learningIdentitySettings,
@@ -1278,8 +1289,12 @@ export async function buildBackupBundle(): Promise<{
   };
 }
 
-// Export to the Downloads folder via the Rust command (atomic write + reveal in
-// the file manager). Returns the absolute path of the written file.
+// MyGo returns an empty path if the user cancels the native save dialog.
+export async function exportBackupAs() {
+  const { json } = await buildBackupBundle();
+  return invoke<string>("save_backup_as", { content: json });
+}
+
 export async function exportBackupToDownloads(): Promise<{
   path: string;
   summary: BackupSummary;
@@ -1830,5 +1845,150 @@ export async function importBackupBundle(bundle: BackupBundle): Promise<void> {
     throw new Error(
       `Backup restore failed; the previous data was restored: ${errorText(error)}`,
     );
+  }
+}
+
+// Reuse backup wire mappings, but never transfer the native extension or profile.
+type SyncTables = BackupBundle["tables"];
+function projectSync(
+  tables: SyncTables,
+  savedLookups: Awaited<ReturnType<typeof lookups>>,
+) {
+  const { conversations, turns, masteryItems, masteryEvents } =
+    portableDataFromLegacy(
+      {
+        kind: BACKUP_KIND,
+        version: BACKUP_VERSION,
+        exportedAt: Date.now(),
+        tables,
+        profileMd: null,
+        settings: {},
+      },
+      true,
+    );
+  for (const rows of [
+    conversations,
+    turns,
+    masteryItems,
+    masteryEvents,
+    savedLookups,
+  ])
+    for (const row of rows) {
+      for (const k of [
+        "createdAt",
+        "updatedAt",
+        "lastSeenAt",
+        "statusOverrideAt",
+      ]) {
+        const value = (row as Record<string, unknown>)[k];
+        if (typeof value === "string")
+          (row as Record<string, unknown>)[k] = value.replace(/\.\d+Z$/, "Z");
+      }
+    }
+  for (const c of conversations) {
+    c.summary = null;
+    c.summaryThroughTurnID = null;
+  }
+  return { conversations, turns, masteryItems, masteryEvents, savedLookups };
+}
+export function decodeSync(
+  data: ReturnType<typeof projectSync>,
+  affected: string[] = [],
+) {
+  const savedLookups = lookupSchema.array().parse(data.savedLookups);
+  const scopes = new Set(
+    [...data.masteryItems, ...data.masteryEvents].map((r) =>
+      MasteryLanguageScopeSchema.parse(r.targetLanguage),
+    ),
+  );
+  const tables: SyncTables = {
+    conversation: [],
+    turn: [],
+    mastery_item: [],
+    mastery_event: [],
+  };
+  for (const scope of [null, ...scopes]) {
+    const portable = validatePortableEnvelope({
+      kind: PORTABLE_BACKUP_KIND,
+      version: 1,
+      source: { platform: "ios" },
+      extensions: {},
+      exportedAt: new Date().toISOString(),
+      data: {
+        profile: scope
+          ? {
+              id: "sync",
+              nativeLanguage: "und",
+              targetLanguage: scope,
+              level: "A1",
+              profileMarkdown: "",
+              createdAt: new Date(0).toISOString(),
+              updatedAt: new Date(0).toISOString(),
+            }
+          : null,
+        conversations: scope ? [] : data.conversations,
+        turns: scope ? [] : data.turns,
+        masteryItems: data.masteryItems.filter(
+          (r) => r.targetLanguage === scope,
+        ),
+        masteryEvents: data.masteryEvents.filter(
+          (r) => r.targetLanguage === scope,
+        ),
+      },
+    });
+    const next = legacyBundleFromPortable(portable, new Set()).tables;
+    for (const name of Object.keys(tables))
+      tables[name] = tables[name].concat(next[name]);
+  }
+  const changed = new Set(affected);
+  const events = new Map<string, MasteryEventLike[]>();
+  for (const row of tables.mastery_event) {
+    const key = JSON.stringify([row.targetLanguage, row.key]);
+    const group = events.get(key) ?? [];
+    group.push(row as unknown as MasteryEventLike);
+    events.set(key, group);
+  }
+  for (const item of tables.mastery_item) {
+    const group = events.get(JSON.stringify([item.targetLanguage, item.key]));
+    if (!group?.some((e) => e.source !== "manual")) continue;
+    const acc = foldMasteryAccounting(group);
+    item.lastRetrievedAt = acc.lastRetrievedAt;
+    if (changed.has(String(item.id)) && acc.seenCount >= Number(item.seenCount))
+      Object.assign(item, acc);
+  }
+  return { tables, normalized: projectSync(tables, savedLookups) };
+}
+export type SyncPreview = {
+  incoming: number;
+  outgoing: number;
+  deleted: number;
+  conflicts: number;
+};
+export async function syncFolder(
+  secret: string,
+  approve: (info: SyncPreview) => Promise<boolean>,
+) {
+  const token = await invoke<string | null>("sync_begin");
+  if (!token) return false;
+  try {
+    const tables: SyncTables = {};
+    for (const name of [
+      "conversation",
+      "turn",
+      "mastery_item",
+      "mastery_event",
+    ] as const) {
+      tables[name] = safeNativeRows(name, await db.select().from(TABLES[name]));
+    }
+    const local = projectSync(tables, await lookups());
+    const plan = await invoke<
+      SyncPreview & { affected: string[]; merged: typeof local }
+    >("sync_prepare", { token, secret, local });
+    const decoded = decodeSync(plan.merged, plan.affected);
+    if (!(await approve(plan))) return false;
+    await invoke("sync_commit", { token, ...decoded });
+    return true;
+  } finally {
+    await invoke("sync_cancel", { token });
   }
 }

@@ -13,7 +13,7 @@
       "type": "object",
       "required": ["platform"],
       "properties": {
-        "platform": { "enum": ["ios", "macos", "windows", "linux"] },
+        "platform": { "enum": ["ios", "macos", "windows", "linux", "android"] },
         "appVersion": { "type": ["string", "null"] }
       },
       "additionalProperties": true

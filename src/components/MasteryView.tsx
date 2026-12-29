@@ -614,7 +614,9 @@ function MasteryRow({
 
 export function MasteryView({
   onStartLesson,
+  onOpenConversation,
 }: {
+  onOpenConversation: (conversationId: string, turnId?: string) => void;
   onStartLesson: (target: MasteryLessonTarget) => void;
 }) {
   const { t, locale } = useTranslation();
@@ -845,10 +847,8 @@ export function MasteryView({
     }
   }
   return (
-    <div className="flex h-full max-w-5xl flex-col overflow-y-auto px-6 pt-14 pb-6">
-      <h2 className="mt-0 mb-3 text-ui-title font-semibold tracking-tight">
-        {t("sidebar.data")}
-      </h2>
+    <div className="flex h-full max-w-5xl flex-col overflow-y-auto px-6 pt-4 pb-6">
+      <h2 className="sr-only">{t("viewTitles.mastery")}</h2>
 
       {(pendingProposals.length > 0 ||
         observations.length > 0 ||
@@ -941,9 +941,18 @@ export function MasteryView({
                         {dateTimeLabel(observation.turnCreatedAt, locale)}
                       </div>
                     </div>
-                    <div className="mt-0.5 truncate text-ui-caption text-ui-muted">
-                      {observation.conversationTitle}
-                    </div>
+                    <button
+                      type="button"
+                      className="mt-0.5 max-w-full truncate text-ui-caption text-ui-muted hover:text-foreground hover:underline"
+                      onClick={() =>
+                        onOpenConversation(
+                          observation.conversationId,
+                          observation.turnId,
+                        )
+                      }
+                    >
+                      {observation.conversationTitle || t("book.open")} ↗
+                    </button>
                     <Markdown className="mt-2 text-ui-body leading-relaxed">
                       {observation.bodyMd}
                     </Markdown>

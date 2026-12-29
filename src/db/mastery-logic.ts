@@ -406,6 +406,65 @@ export function foldRetentionModel(events: MasteryEventLike[]): RetentionModel {
   return model;
 }
 
+// Older events have no session identity. Replay their original accounting
+// until a scoped attempt appears, without inventing a streak from totals.
+export function conversationStatus(
+  events: MasteryEventLike[],
+  initial: MasteryStatus = "learning",
+): MasteryStatus | undefined {
+  const correct = new Set<string>();
+  let legacy = { seenCount: 0, errorCount: 0 };
+  let status: MasteryStatus | undefined;
+  for (const event of events) {
+    if (event.source === "manual") {
+      const action = parseManualAction(event.payloadJson);
+      if (action?.manual_action === "projection_baseline") {
+        correct.clear();
+        legacy = {
+          seenCount: action.seenCount ?? legacy.seenCount,
+          errorCount: action.errorCount ?? legacy.errorCount,
+        };
+        initial =
+          action.status ??
+          statusFromCounts(legacy.seenCount, legacy.errorCount);
+        status = undefined;
+      }
+      continue;
+    }
+    if (
+      !signalCountsAsRetrieval(
+        event.kind,
+        evidenceContextFromPayload(event.payloadJson),
+      )
+    )
+      continue;
+    let id: unknown;
+    try {
+      id = JSON.parse(event.payloadJson ?? "null")?.practiceConversationId;
+    } catch {
+      id = null;
+    }
+    if (!id && status === undefined) {
+      const counts = applySignal(legacy, event.kind, event.createdAt);
+      legacy = counts;
+      initial = counts.status;
+      continue;
+    }
+    if (event.kind === "gap" || event.kind === "error") {
+      correct.clear();
+      initial = "struggling";
+      if (status !== undefined || id) status = "struggling";
+    } else if (typeof id === "string" && id) {
+      correct.add(id);
+      status =
+        (status ?? initial) === "known" || correct.size >= 3
+          ? "known"
+          : "learning";
+    }
+  }
+  return status;
+}
+
 // PROJECTOR: deterministically recompute an item's accounting snapshot (counts/status/lastSeenAt and the
 // retrieval anchor) from its full event timeline. Signal events fold through the SAME applySignal the live
 // write uses, so replay and the incremental path can never diverge. Learner/manual actions are audit-only:
@@ -458,7 +517,11 @@ export function foldMasteryAccounting(
         break;
     }
   }
-  return { ...state, lastRetrievedAt };
+  return {
+    ...state,
+    status: conversationStatus(ordered) ?? state.status,
+    lastRetrievedAt,
+  };
 }
 
 // issues[] → error signals (span_original treated as real error evidence);
@@ -469,11 +532,11 @@ export function deriveSignals(analysis: TutorAnalysis): Signal[] {
   // Once a key in the same turn is claimed by negative evidence (error/gap) or an earlier signal,
   // subsequent correct/introduced signals must not count it again: otherwise the same message would
   // both report an error and report it correct, inflating seenCount and diluting the error rate.
-  // Issues are not deduplicated against each other (repeated error = genuine repeated evidence).
+  // A repeated issue in the same answer is still a single attempt.
   const claimed = new Set<string>();
   for (const issue of analysis.issues) {
     const key = normalizeKey(issue.mastery_key);
-    if (isTemporaryTutorKey(key)) continue;
+    if (isTemporaryTutorKey(key) || claimed.has(key)) continue;
     signals.push({
       key,
       label: issue.mastery_label,

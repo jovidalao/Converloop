@@ -22,7 +22,7 @@ export function LessonStartScreen({
     <div className="flex w-full max-w-2xl flex-col gap-5 pt-4 pb-2">
       <div className="flex flex-col gap-2">
         <div className="flex items-center gap-2 text-ui-title font-semibold text-foreground">
-          <BookOpenCheckIcon className="size-5 text-primary" />
+          <BookOpenCheckIcon className="size-5" />
           {name}
         </div>
         {description && (
@@ -34,8 +34,7 @@ export function LessonStartScreen({
 
       <Button
         type="button"
-        variant="ghost"
-        className="self-start border border-border bg-transparent px-4 hover:bg-accent"
+        className="self-start px-4"
         disabled={busy}
         onClick={onStart}
       >

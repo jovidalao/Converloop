@@ -84,13 +84,6 @@ export const LOCAL_DATA_REGISTRY = [
     legacyRestore: true,
   },
   {
-    key: "lang-agent-glass",
-    category: "device_preference",
-    settingsMirror: true,
-    nativeDesktopBackup: false,
-    legacyRestore: true,
-  },
-  {
     key: "promptMacroOverrides",
     category: "desktop_user_asset",
     settingsMirror: true,

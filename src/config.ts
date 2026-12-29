@@ -1,8 +1,12 @@
 import { useSyncExternalStore } from "react";
 import { z } from "zod";
+import { staticT } from "./i18n";
 import { credentialExists } from "./keychain";
 import { createAnthropicProvider } from "./providers/anthropic";
+import { catalogEndpoints, mPlanModels } from "./providers/catalog";
+import { cliInstalled, createCliProvider, isCli } from "./providers/cli";
 import { createGeminiProvider } from "./providers/gemini";
+import { localEndpoint } from "./providers/local";
 import { createOpenAIProvider } from "./providers/openai";
 import { createOpenAICodexProvider } from "./providers/openai-responses";
 import { defaultPlugins, withPlugins } from "./providers/plugins";
@@ -22,6 +26,12 @@ export const PROVIDER_TYPES = [
   "moonshot",
   "glm",
   "minimax",
+  "minimax-plan",
+  "codex-cli",
+  "claude-cli",
+  "agy-cli",
+  "ollama",
+  "lmstudio",
   "claude-oauth",
   "codex-oauth",
 ] as const;
@@ -36,7 +46,8 @@ const ProviderSettingsSchema = z.object({
   /** Override the endpoint's json-schema capability: true forces the json_object fallback, false forces json_schema,
    *  unset = the provider preset's default (see effectiveJsonObjectFallback). Only used by OpenAI-wire providers. */
   jsonObjectFallback: z.boolean().optional(),
-  /** Custom model ids the user typed and verified via "test connection"; shown alongside the preset models. */
+  /** Last successful provider catalog, separate from manually tested IDs. */
+  catalog: z.array(z.string()).optional(),
   customModels: z.array(z.string()).optional(),
 });
 
@@ -63,6 +74,12 @@ const AppConfigSchema = z.object({
     moonshot: ProviderSettingsSchema,
     glm: ProviderSettingsSchema,
     minimax: ProviderSettingsSchema,
+    "minimax-plan": ProviderSettingsSchema,
+    "codex-cli": ProviderSettingsSchema,
+    "claude-cli": ProviderSettingsSchema,
+    "agy-cli": ProviderSettingsSchema,
+    ollama: ProviderSettingsSchema,
+    lmstudio: ProviderSettingsSchema,
     "claude-oauth": ProviderSettingsSchema,
     "codex-oauth": ProviderSettingsSchema,
   }),
@@ -121,7 +138,8 @@ const CONTEXT_WINDOW_TABLE: { prefix: string; tokens: number }[] = [
   { prefix: "moonshot", tokens: 131_072 },
   { prefix: "glm-4.6", tokens: 200_000 },
   { prefix: "glm", tokens: 204_800 },
-  { prefix: "minimax-m3", tokens: 512_000 },
+  { prefix: "minimax-m4", tokens: 1_000_000 },
+  { prefix: "minimax-m3", tokens: 1_000_000 },
   { prefix: "minimax", tokens: 204_800 },
 ];
 
@@ -157,6 +175,9 @@ export function getContextLimitForSelection(
 }
 
 // Each provider's key is stored separately so switching providers does not lose the other.
+export function isLocalServer(type: ProviderType) {
+  return type === "ollama" || type === "lmstudio";
+}
 export function apiKeyAccount(type: ProviderType): string {
   return `${type}_api_key`;
 }
@@ -174,12 +195,14 @@ export function isOAuthProvider(type: ProviderType): boolean {
 }
 
 export function providerAllowsContextOverride(type: ProviderType): boolean {
-  return !isOAuthProvider(type);
+  return !isOAuthProvider(type) && !isCli(type);
 }
 
 // Providers that speak the OpenAI chat/completions wire format (routed through createOpenAIProvider). Excludes the
 // native adapters (gemini/anthropic) and the OAuth providers; gates the json_object-fallback switch in settings.
 const OPENAI_WIRE_PROVIDERS = new Set<ProviderType>([
+  "ollama",
+  "lmstudio",
   "openai",
   "deepseek",
   "openrouter",
@@ -189,6 +212,7 @@ const OPENAI_WIRE_PROVIDERS = new Set<ProviderType>([
   "moonshot",
   "glm",
   "minimax",
+  "minimax-plan",
 ]);
 
 export function isOpenAIWireProvider(type: ProviderType): boolean {
@@ -224,14 +248,63 @@ interface ProviderPreset {
   jsonObjectFallback?: boolean;
 }
 
+// The CLI picks the model itself, following whatever it is set to in the terminal.
+const CLI_MODELS: ProviderModelOption[] = [
+  {
+    get label() {
+      return staticT("setup.cliDefault");
+    },
+    model: "default",
+  },
+];
+
 // Presets shared between the settings page and chat input when switching providers (baseUrl + optional model list).
 export const PROVIDER_PRESETS: Record<ProviderType, ProviderPreset> = {
+  "codex-cli": {
+    label: "Codex CLI",
+    shortLabel: "Codex CLI",
+    baseUrl: "",
+    model: "default",
+    models: CLI_MODELS,
+  },
+  "claude-cli": {
+    label: "Claude Code",
+    shortLabel: "Claude Code",
+    baseUrl: "",
+    model: "default",
+    models: CLI_MODELS,
+  },
+  "agy-cli": {
+    label: "Antigravity CLI (agy)",
+    shortLabel: "Antigravity",
+    baseUrl: "",
+    model: "default",
+    models: CLI_MODELS,
+  },
+  ollama: {
+    label: "Ollama",
+    shortLabel: "Ollama",
+    baseUrl: "http://127.0.0.1:11434/v1",
+    model: "qwen3:8b",
+    jsonObjectFallback: true,
+    models: [{ label: "Qwen 3 8B", model: "qwen3:8b" }],
+  },
+  lmstudio: {
+    label: "LM Studio",
+    shortLabel: "LM Studio",
+    baseUrl: "http://127.0.0.1:1234/v1",
+    model: "local-model",
+    models: [{ label: "Local model", model: "local-model" }],
+  },
   openai: {
-    label: "OpenAI Compatible (OpenAI / OpenRouter / LM Studio)",
+    label: "OpenAI / OpenAI Compatible",
     shortLabel: "OpenAI Compatible",
-    baseUrl: "https://api.openai.com/v1",
-    model: "gpt-4o-mini",
+    baseUrl: catalogEndpoints.openai,
+    model: "gpt-5.6-luna",
     models: [
+      { label: "GPT-5.6 Luna", model: "gpt-5.6-luna" },
+      { label: "GPT-5.6 Terra", model: "gpt-5.6-terra" },
+      { label: "GPT-5.6 Sol", model: "gpt-5.6-sol" },
       { label: "GPT-4o mini", model: "gpt-4o-mini" },
       { label: "GPT-4o", model: "gpt-4o" },
       { label: "GPT-4.1", model: "gpt-4.1" },
@@ -242,9 +315,11 @@ export const PROVIDER_PRESETS: Record<ProviderType, ProviderPreset> = {
   gemini: {
     label: "Gemini (Native API)",
     shortLabel: "Gemini",
-    baseUrl: "https://generativelanguage.googleapis.com/v1beta",
-    model: "gemini-3.5-flash",
+    baseUrl: catalogEndpoints.gemini,
+    model: "gemini-3.8-flash",
     models: [
+      { label: "Gemini 3.8 Flash", model: "gemini-3.8-flash" },
+      { label: "Gemini 3.5 Flash-Lite", model: "gemini-3.5-flash-lite" },
       { label: "Gemini 3.5 Flash", model: "gemini-3.5-flash" },
       { label: "Gemini 3.1 Pro Preview", model: "gemini-3.1-pro-preview" },
       { label: "Gemini 3 Flash Preview", model: "gemini-3-flash-preview" },
@@ -256,9 +331,13 @@ export const PROVIDER_PRESETS: Record<ProviderType, ProviderPreset> = {
   anthropic: {
     label: "Anthropic (Claude)",
     shortLabel: "Anthropic Claude",
-    baseUrl: "https://api.anthropic.com/v1",
-    model: "claude-sonnet-4-20250514",
+    baseUrl: catalogEndpoints.anthropic,
+    model: "claude-sonnet-5",
     models: [
+      { label: "Claude Sonnet 5", model: "claude-sonnet-5" },
+      { label: "Claude Opus 5", model: "claude-opus-5" },
+      { label: "Claude Haiku 4.5", model: "claude-haiku-4-5" },
+      { label: "Claude Opus 5.6", model: "claude-opus-5-6" },
       { label: "Claude Sonnet 4", model: "claude-sonnet-4-20250514" },
       { label: "Claude Opus 4.1", model: "claude-opus-4-1-20250805" },
       { label: "Claude Haiku 3.5", model: "claude-3-5-haiku-20241022" },
@@ -269,10 +348,11 @@ export const PROVIDER_PRESETS: Record<ProviderType, ProviderPreset> = {
   deepseek: {
     label: "DeepSeek",
     shortLabel: "DeepSeek",
-    baseUrl: "https://api.deepseek.com/v1",
-    model: "deepseek-chat",
+    baseUrl: catalogEndpoints.deepseek,
+    model: "deepseek-flash",
     jsonObjectFallback: true,
     models: [
+      { label: "DeepSeek V4.1 Flash", model: "deepseek-flash" },
       { label: "DeepSeek V3.2 (chat)", model: "deepseek-chat" },
       { label: "DeepSeek V3.2 (reasoner)", model: "deepseek-reasoner" },
       { label: "DeepSeek V4 Flash", model: "deepseek-v4-flash" },
@@ -282,10 +362,14 @@ export const PROVIDER_PRESETS: Record<ProviderType, ProviderPreset> = {
   openrouter: {
     label: "OpenRouter (200+ models)",
     shortLabel: "OpenRouter",
-    baseUrl: "https://openrouter.ai/api/v1",
-    model: "anthropic/claude-sonnet-4.6",
-    // OpenRouter model ids are vendor/model; type any slug from openrouter.ai/models.
+    baseUrl: catalogEndpoints.openrouter,
+    model: "openai/gpt-5.6-luna",
     models: [
+      { label: "GPT-5.6 Luna", model: "openai/gpt-5.6-luna" },
+      { label: "Claude Sonnet 5", model: "anthropic/claude-sonnet-5" },
+      { label: "Gemini 3.8 Flash", model: "google/gemini-3.8-flash" },
+      { label: "GLM-5.3 Flash", model: "z-ai/glm-5.3-flash" },
+      { label: "DeepSeek V4.1 Flash", model: "deepseek/deepseek-v4.1-flash" },
       { label: "Claude Sonnet 4.6", model: "anthropic/claude-sonnet-4.6" },
       { label: "Claude Opus 4.8", model: "anthropic/claude-opus-4.8" },
       { label: "GPT-5.5", model: "openai/gpt-5.5" },
@@ -296,7 +380,7 @@ export const PROVIDER_PRESETS: Record<ProviderType, ProviderPreset> = {
   xai: {
     label: "xAI (Grok)",
     shortLabel: "xAI Grok",
-    baseUrl: "https://api.x.ai/v1",
+    baseUrl: catalogEndpoints.xai,
     model: "grok-4.3",
     models: [
       { label: "Grok 4.3", model: "grok-4.3" },
@@ -307,7 +391,7 @@ export const PROVIDER_PRESETS: Record<ProviderType, ProviderPreset> = {
   mistral: {
     label: "Mistral AI",
     shortLabel: "Mistral",
-    baseUrl: "https://api.mistral.ai/v1",
+    baseUrl: catalogEndpoints.mistral,
     model: "mistral-medium-latest",
     models: [
       { label: "Mistral Medium", model: "mistral-medium-latest" },
@@ -321,7 +405,7 @@ export const PROVIDER_PRESETS: Record<ProviderType, ProviderPreset> = {
     label: "Qwen (Alibaba DashScope)",
     shortLabel: "Qwen",
     // DashScope OpenAI-compatible mode; switch to dashscope-intl.aliyuncs.com for the international account.
-    baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    baseUrl: catalogEndpoints.qwen,
     model: "qwen-plus",
     jsonObjectFallback: true,
     models: [
@@ -335,7 +419,7 @@ export const PROVIDER_PRESETS: Record<ProviderType, ProviderPreset> = {
     label: "Moonshot (Kimi)",
     shortLabel: "Kimi",
     // China endpoint; switch to api.moonshot.ai/v1 for the international account.
-    baseUrl: "https://api.moonshot.cn/v1",
+    baseUrl: catalogEndpoints.moonshot,
     model: "kimi-latest",
     jsonObjectFallback: true,
     models: [
@@ -349,7 +433,7 @@ export const PROVIDER_PRESETS: Record<ProviderType, ProviderPreset> = {
     label: "Zhipu GLM",
     shortLabel: "GLM",
     // bigmodel.cn endpoint; switch to api.z.ai/api/paas/v4 for the international (z.ai) account.
-    baseUrl: "https://open.bigmodel.cn/api/paas/v4",
+    baseUrl: catalogEndpoints.glm,
     model: "glm-5.1",
     jsonObjectFallback: true,
     models: [
@@ -359,14 +443,25 @@ export const PROVIDER_PRESETS: Record<ProviderType, ProviderPreset> = {
       { label: "GLM-4.6", model: "glm-4.6" },
     ],
   },
+  "minimax-plan": {
+    label: "MiniMax M Plan",
+    shortLabel: "M Plan",
+    baseUrl: catalogEndpoints.minimax,
+    model: mPlanModels[0],
+    jsonObjectFallback: true,
+    models: mPlanModels.map((model) => ({ model, label: model })),
+  },
   minimax: {
     label: "MiniMax",
     shortLabel: "MiniMax",
     // International OpenAI-compatible endpoint; switch to api.minimaxi.com/v1 for the China account.
-    baseUrl: "https://api.minimax.io/v1",
-    model: "MiniMax-M3",
+    baseUrl: catalogEndpoints.minimax,
+    model: "MiniMax-M4",
     jsonObjectFallback: true,
     models: [
+      { label: "MiniMax-M4", model: "MiniMax-M4" },
+      { label: "MiniMax-M4-Highspeed", model: "MiniMax-M4-Highspeed" },
+      { label: "MiniMax-M3.1-Flash", model: "MiniMax-M3.1-Flash" },
       { label: "MiniMax-M3", model: "MiniMax-M3" },
       { label: "MiniMax-M2.7", model: "MiniMax-M2.7" },
       { label: "MiniMax-M2", model: "MiniMax-M2" },
@@ -422,15 +517,26 @@ export function providerModels(
   type: ProviderType,
   settings: ProviderSettings,
 ): ProviderModelOption[] {
-  const presetModels = PROVIDER_PRESETS[type].models;
+  if (type === "minimax-plan") return PROVIDER_PRESETS[type].models;
+  const presetModels =
+    settings.catalog?.length && !isCli(type)
+      ? []
+      : PROVIDER_PRESETS[type].models;
   const seen = new Set(presetModels.map((m) => m.model));
   const custom: ProviderModelOption[] = [];
-  for (const raw of settings.customModels ?? []) {
+  for (const raw of [
+    ...(settings.catalog ?? []),
+    ...(settings.customModels ?? []),
+  ]) {
     const model = raw.trim();
     if (!model || seen.has(model)) continue;
     seen.add(model);
     custom.push({ label: model, model });
   }
+  // A refreshed list may no longer include a saved subscription selection.
+  // Keep it visible rather than displaying a different model than we send.
+  if (isOAuthProvider(type) && settings.model && !seen.has(settings.model))
+    custom.push({ model: settings.model, label: settings.model });
   return [...presetModels, ...custom];
 }
 
@@ -465,6 +571,12 @@ function defaultProviders(): Record<ProviderType, ProviderSettings> {
     moonshot: presetSettings("moonshot"),
     glm: presetSettings("glm"),
     minimax: presetSettings("minimax"),
+    "minimax-plan": presetSettings("minimax-plan"),
+    "codex-cli": presetSettings("codex-cli"),
+    "claude-cli": presetSettings("claude-cli"),
+    "agy-cli": presetSettings("agy-cli"),
+    ollama: presetSettings("ollama"),
+    lmstudio: presetSettings("lmstudio"),
     "claude-oauth": presetSettings("claude-oauth"),
     "codex-oauth": presetSettings("codex-oauth"),
   };
@@ -605,12 +717,35 @@ function providerCredential(type: ProviderType): NativeCredential {
   return { account: apiKeyAccount(type), scheme: "bearer" };
 }
 
+/** Installed, keyed or signed in, so a message could be tried. Sends nothing. */
+export async function providerConfigured(type: ProviderType): Promise<boolean> {
+  if (isCli(type)) return cliInstalled(type);
+  if (isLocalServer(type)) return true;
+  return credentialExists(providerCredential(type).account);
+}
+
 // Build a provider from the given provider type's config + keychain. Returns null when there is no key or the user is not logged in.
-async function buildProviderFor(
+export async function buildProviderFor(
   config: AppConfig,
   type: ProviderType,
 ): Promise<ModelProvider | null> {
   const entry = config.providers[type];
+  if (isCli(type)) {
+    if (!(await cliInstalled(type))) return null;
+    return withPlugins(createCliProvider(type, entry.model), defaultPlugins());
+  }
+  if (isLocalServer(type)) {
+    const baseUrl = localEndpoint(entry.baseUrl);
+    return withPlugins(
+      createOpenAIProvider({
+        baseUrl,
+        credential: null,
+        model: entry.model,
+        jsonObjectFallback: effectiveJsonObjectFallback(type, entry),
+      }),
+      defaultPlugins(),
+    );
+  }
   const credential = providerCredential(type);
 
   if (type === "claude-oauth") {

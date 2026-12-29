@@ -1,21 +1,26 @@
 {
   "name": "converloop",
   "private": true,
-  "version": "0.1.1",
+  "version": "26.12.1",
   "description": "A local-first AI language tutor that turns every conversation into better practice next time.",
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "main": "dist-electron/main.cjs",
   "scripts": {
+    "start": "node scripts/build-mygo.mjs --run",
     "dev": "node scripts/dev.mjs",
     "dev:renderer": "vite",
     "build": "tsc && tsc -p tsconfig.electron.json && vite build && node scripts/build-electron.mjs",
-    "dist": "pnpm build && electron-builder --publish never && pnpm verify:package",
+    "dist": "pnpm build:mygo && pnpm verify:mygo && pnpm package:mygo",
+    "package:mygo": "node scripts/package-mygo.mjs",
+    "dist:electron": "pnpm build && electron-builder --publish never && pnpm verify:package",
     "verify:package": "node scripts/verify-package.mjs",
     "preview": "vite preview",
     "test": "vitest run",
     "check": "biome check && tsc --noEmit && tsc -p tsconfig.electron.json --noEmit",
-    "format": "biome check --write"
+    "format": "biome check --write",
+    "verify:mygo": "node scripts/verify-mygo.mjs",
+    "build:mygo": "node scripts/build-mygo.mjs"
   },
   "dependencies": {
     "@lobehub/icons-static-svg": "^1.91.0",
@@ -106,6 +111,7 @@
     "electron": "^43.2.0",
     "electron-builder": "^26.15.3",
     "esbuild": "^0.25.0",
+    "resedit": "1.7.2",
     "typescript": "~5.8.3",
     "vite": "^7.0.4",
     "vitest": "^4.1.7",

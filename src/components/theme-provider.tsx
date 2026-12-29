@@ -5,7 +5,6 @@ import {
   useEffect,
   useState,
 } from "react";
-import { isWindows } from "../lib/platform";
 import { getCurrentWindow } from "../native/window";
 
 export type Theme = "light" | "dark" | "system";
@@ -13,15 +12,12 @@ export type Accent = "gray" | "blue" | "purple" | "claude" | "vercel";
 
 const STORAGE_KEY = "lang-agent-theme";
 const ACCENT_STORAGE_KEY = "lang-agent-accent";
-const GLASS_STORAGE_KEY = "lang-agent-glass";
 
 type ThemeContextValue = {
   theme: Theme;
   setTheme: (theme: Theme) => void;
   accent: Accent;
   setAccent: (accent: Accent) => void;
-  glassEnabled: boolean;
-  setGlassEnabled: (enabled: boolean) => void;
 };
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
@@ -39,10 +35,6 @@ function loadAccent(): Accent {
   if (stored === "vercel") return "vercel";
   if (localStorage.getItem("lang-agent-palette") === "claude") return "claude";
   return "blue";
-}
-
-function loadGlassEnabled(): boolean {
-  return localStorage.getItem(GLASS_STORAGE_KEY) !== "false";
 }
 
 // Resolve the active theme to a concrete light/dark and reflect it on <html>.
@@ -72,8 +64,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     () => (localStorage.getItem(STORAGE_KEY) as Theme | null) ?? "system",
   );
   const [accent, setAccentState] = useState<Accent>(loadAccent);
-  const [glassEnabled, setGlassEnabledState] =
-    useState<boolean>(loadGlassEnabled);
 
   // Apply on mount + whenever the choice changes; keep "system" live by
   // listening to the OS preference while it's selected.
@@ -91,13 +81,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     document.documentElement.dataset.accent = accent;
   }, [accent]);
 
-  // Glass (native vibrancy) is macOS-only; Windows uses solid chrome by decision,
-  // so force it off there regardless of the stored preference.
-  useEffect(() => {
-    document.documentElement.dataset.glass =
-      glassEnabled && !isWindows() ? "on" : "off";
-  }, [glassEnabled]);
-
   function setTheme(next: Theme) {
     localStorage.setItem(STORAGE_KEY, next);
     setThemeState(next);
@@ -108,11 +91,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     setAccentState(next);
   }
 
-  function setGlassEnabled(next: boolean) {
-    localStorage.setItem(GLASS_STORAGE_KEY, String(next));
-    setGlassEnabledState(next);
-  }
-
   return (
     <ThemeContext.Provider
       value={{
@@ -120,8 +98,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         setTheme,
         accent,
         setAccent,
-        glassEnabled,
-        setGlassEnabled,
       }}
     >
       {children}

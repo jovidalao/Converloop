@@ -1,4 +1,14 @@
+import { createHash } from "node:crypto";
 import { net } from "electron";
+import {
+  catalogEndpoints,
+  chatModelIds,
+  codexModels,
+  hasCatalog,
+  mPlanModels,
+  validPlanResponse,
+} from "../../src/providers/catalog";
+import { localEndpoint, modelIds } from "../../src/providers/local";
 import type { CommandArgs, CommandChannel } from "../ipc";
 import { resolveOAuthAccess } from "./oauth";
 import { readSecret } from "./secrets";
@@ -45,6 +55,7 @@ const BEARER_ACCOUNTS = new Set([
   "moonshot_api_key",
   "glm_api_key",
   "minimax_api_key",
+  "minimax-plan_api_key",
 ]);
 
 /** Each scheme accepts only its own fixed account, decided here and not by the caller. */
@@ -140,12 +151,46 @@ function buildHeaders(
   return out;
 }
 
+let verifiedPlan: { fingerprint: string; expires: number } | undefined;
+async function requirePlan(key: string) {
+  const fingerprint = createHash("sha256").update(key).digest("hex");
+  if (
+    verifiedPlan?.fingerprint === fingerprint &&
+    Date.now() < verifiedPlan.expires
+  )
+    return;
+  const response = await net.fetch(
+    "https://api.minimax.io/backend/account/token_plan/remains_percent",
+    {
+      headers: { Authorization: `Bearer ${key}` },
+      redirect: "error",
+      signal: AbortSignal.timeout(8000),
+    },
+  );
+  if (!response.ok || !validPlanResponse(await response.json()))
+    throw Error("MiniMax M Plan: subscription key verification failed");
+  verifiedPlan = { fingerprint, expires: Date.now() + 300_000 };
+}
+
 async function send(args: CommandArgs): Promise<Response> {
   const url = String(args.url ?? "");
   const credential = await resolveCredential(
     args.credential as CredentialRequest | null,
   );
-  return net.fetch(url, {
+  if (
+    (args.credential as CredentialRequest | undefined)?.account ===
+    "minimax-plan_api_key"
+  ) {
+    if (
+      !credential ||
+      url !== `${catalogEndpoints.minimax}/chat/completions` ||
+      !mPlanModels.includes(String((args.body as { model: string })?.model))
+    )
+      throw Error("Invalid M Plan endpoint or model");
+    await requirePlan(credential.secret);
+  }
+  return net.fetch(credential ? url : localEndpoint(url), {
+    redirect: "error",
     method: "POST",
     headers: buildHeaders(
       (args.headers ?? {}) as Record<string, string>,
@@ -156,6 +201,47 @@ async function send(args: CommandArgs): Promise<Response> {
 }
 
 export const llmCommands = {
+  provider_models: async (args: CommandArgs) => {
+    const chatgpt = args.provider === "codex-oauth";
+    const type = chatgpt ? "openai" : String(args.provider);
+    if (!hasCatalog(type)) throw Error("Unknown provider");
+    const credential = await resolveCredential(
+      chatgpt
+        ? { account: "codex-oauth_oauth", scheme: "codex_oauth" }
+        : {
+            account: `${type}_api_key`,
+            scheme:
+              type === "anthropic"
+                ? "anthropic_api_key"
+                : type === "gemini"
+                  ? "gemini_api_key"
+                  : "bearer",
+          },
+    );
+    const headers = buildHeaders(
+      type === "anthropic" ? { "anthropic-version": "2023-06-01" } : {},
+      credential,
+    );
+    const url = new URL(`${catalogEndpoints[type]}/models`);
+    if (type === "gemini") url.searchParams.set("pageSize", "1000");
+    if (type === "anthropic") url.searchParams.set("limit", "1000");
+    const response = await net.fetch(url.href, {
+      headers,
+      redirect: "error",
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!response.ok) throw Error("Model catalog unavailable");
+    const body = await response.json();
+    return chatgpt ? codexModels(body) : chatModelIds(type, body);
+  },
+  local_models: async (args: CommandArgs) => {
+    const response = await net.fetch(
+      `${localEndpoint(String(args.baseUrl))}/models`,
+      { redirect: "error", signal: AbortSignal.timeout(5000) },
+    );
+    if (!response.ok) throw Error("Local model list unavailable");
+    return modelIds(await response.json());
+  },
   /** Non-streaming: the full body on success, `HTTP <code>: <body>` on failure. */
   llm_request: async (args: CommandArgs) => {
     const response = await send(args);

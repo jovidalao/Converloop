@@ -1,9 +1,9 @@
 import { FileTextIcon, XIcon } from "lucide-react";
 import { useState } from "react";
-
 import { useTranslation } from "@/i18n";
 import type { DisplayError } from "@/lib/error-display";
 import { describeError } from "@/lib/error-display";
+import { savedSceneReport, saveSceneReport } from "../db/turn-annotations";
 import { generateDrillSessionReport } from "../orchestrator";
 import { CopyButton } from "./chat/turns";
 import { Markdown } from "./Markdown";
@@ -13,12 +13,14 @@ import { Spinner } from "./ui/spinner";
 
 // End-of-session report for drills whose document has a # Report section: a bar above the composer
 // (mirroring LessonSessionReview) that runs the report instructions over the transcript and shows
-// the Markdown wrap-up inline. Read-only — closing it discards the text.
+// the Markdown wrap-up inline. Scene reports are also available in Learning Data.
 export function DrillSessionReport({
   conversationId,
+  sceneTurnId,
   visible,
 }: {
   conversationId: string;
+  sceneTurnId?: string;
   /** Only shown once the session has enough learner output to report on. */
   visible: boolean;
 }) {
@@ -35,7 +37,23 @@ export function DrillSessionReport({
     setReport(null);
     setError(null);
     try {
-      setReport(await generateDrillSessionReport(conversationId));
+      const saved = sceneTurnId
+        ? await savedSceneReport(conversationId, sceneTurnId)
+        : undefined;
+      if (saved) {
+        setReport(saved);
+        return;
+      }
+      const text = (await generateDrillSessionReport(conversationId)).trim();
+      if (!text) throw Error(t("setup.emptyReply"));
+      setReport(text);
+      if (sceneTurnId)
+        await saveSceneReport(
+          conversationId,
+          sceneTurnId,
+          t("drillReport.title"),
+          text,
+        );
     } catch (e) {
       setError(describeError(e, t));
     } finally {
@@ -80,6 +98,11 @@ export function DrillSessionReport({
             <span className="min-w-0 flex-1 text-ui-caption font-medium text-ui-muted">
               {t("drillReport.title")}
             </span>
+            {error && (
+              <span role="alert" className="text-ui-caption text-destructive">
+                {t("drillReport.saveFailed")}
+              </span>
+            )}
             <CopyButton text={report} />
             <button
               type="button"

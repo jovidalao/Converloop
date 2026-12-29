@@ -29,6 +29,7 @@ const VALID_ACCOUNTS = new Set([
   "moonshot_api_key",
   "glm_api_key",
   "minimax_api_key",
+  "minimax-plan_api_key",
   "claude-oauth_oauth",
   "codex-oauth_oauth",
   "soniox_stt_api_key",

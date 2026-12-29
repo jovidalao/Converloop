@@ -10,10 +10,10 @@ import type {
 } from "./types";
 
 // OpenAI-compatible adapter: covers OpenAI / OpenRouter / LM Studio and similar.
-// HTTP uses Rust's llm_request / llm_stream (bypasses CORS + true streaming).
+// HTTP uses the desktop service’s llm_request / llm_stream (bypasses CORS + true streaming).
 export interface OpenAIConfig {
   baseUrl: string; // e.g. https://api.openai.com/v1
-  credential: NativeCredential;
+  credential: NativeCredential | null;
   model: string;
   /** When the endpoint can't honor response_format:json_schema (many non-OpenAI vendors: DeepSeek/Qwen/Kimi/GLM/MiniMax),
    *  downgrade json_schema requests to json_object up front and put the schema in the prompt instead. */
@@ -64,8 +64,28 @@ export function buildBody(
   // Ask for a final usage chunk on streamed responses (prompt_tokens = real context size). Endpoints that don't
   // support stream_options ignore it, and we silently fall back to the local estimate.
   if (stream) body.stream_options = { include_usage: true };
-  if (opts.temperature !== undefined) body.temperature = opts.temperature;
-  if (opts.maxTokens !== undefined) body.max_tokens = opts.maxTokens;
+  // Same sampling and output limits as the mobile adapters. Relays keep
+  // their own max_tokens wire format even for vendor-prefixed model IDs.
+  const name = cfg.model.toLowerCase().split("/").pop() ?? "";
+  const reasoning =
+    /^o[134](?:-|$)/.test(name) || Number(/^gpt-(\d+)/.exec(name)?.[1]) >= 5;
+  const minimax =
+    cfg.baseUrl.replace(/\/+$/, "") === "https://api.minimax.io/v1" &&
+    /^(MiniMax-M(4|3\.1-Flash)|DeepSeek-Flash)/i.test(cfg.model);
+  if (minimax) body.reasoning_effort = "low";
+  const fixedSampling =
+    minimax ||
+    reasoning ||
+    name.includes("claude") ||
+    Number(/^gemini-(\d+)/.exec(name)?.[1]) >= 3;
+  if (opts.temperature !== undefined && !fixedSampling)
+    body.temperature = opts.temperature;
+  if (opts.maxTokens !== undefined)
+    body[
+      reasoning && !cfg.model.includes("/")
+        ? "max_completion_tokens"
+        : "max_tokens"
+    ] = minimax ? Math.max(1024, opts.maxTokens) : opts.maxTokens;
   if (opts.jsonSchema && cfg.jsonObjectFallback) {
     // Provider can't enforce json_schema → ask for a plain JSON object and carry the schema in the prompt.
     body.response_format = { type: "json_object" };

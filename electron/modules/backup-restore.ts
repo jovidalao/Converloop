@@ -33,7 +33,7 @@ function snakeCase(name: string): string {
   return name.replace(/[A-Z]/g, (character) => `_${character.toLowerCase()}`);
 }
 
-function tableColumns(table: string): Set<string> {
+export function tableColumns(table: string): Set<string> {
   const rows = getDatabase()
     .prepare(`PRAGMA table_info(${quoteIdentifier(table)})`)
     .all() as { name: string }[];
@@ -50,10 +50,11 @@ function bindValue(table: string, value: unknown): SQLInputValue {
   throw new Error(`nested JSON is not a database value in ${table}`);
 }
 
-function insertRow(
+export function insertRow(
   table: string,
   allowedColumns: Set<string>,
   row: Record<string, unknown>,
+  merge = false,
 ): void {
   // Backup rows use Drizzle's camelCase property names. Intersecting them with
   // the live schema means an unknown extension field is ignored rather than
@@ -66,9 +67,18 @@ function insertRow(
   }
   const columns = entries.map(([column]) => quoteIdentifier(column)).join(", ");
   const placeholders = entries.map(() => "?").join(", ");
+  const updates = entries
+    .map(([name]) => name)
+    .filter(
+      (name) =>
+        !["id", "internal_instruction", "copied_from_turn_id"].includes(name),
+    )
+    .map((name) => `${quoteIdentifier(name)}=excluded.${quoteIdentifier(name)}`)
+    .join(", ");
+  const suffix = merge ? ` ON CONFLICT(id) DO UPDATE SET ${updates}` : "";
   getDatabase()
     .prepare(
-      `INSERT INTO ${quoteIdentifier(table)} (${columns}) VALUES (${placeholders})`,
+      `INSERT INTO ${quoteIdentifier(table)} (${columns}) VALUES (${placeholders})${suffix}`,
     )
     .run(...entries.map(([, value]) => bindValue(table, value)));
 }
@@ -89,8 +99,16 @@ export const backupRestoreCommands = {
     try {
       for (const entry of plan) {
         const columns = tableColumns(entry.name);
-        db.exec(`DELETE FROM ${quoteIdentifier(entry.name)}`);
-        for (const row of entry.rows) insertRow(entry.name, columns, row);
+        db.exec(
+          entry.name === "app_state"
+            ? "DELETE FROM app_state WHERE key NOT GLOB 'sync.*'"
+            : `DELETE FROM ${quoteIdentifier(entry.name)}`,
+        );
+        for (const row of entry.rows) {
+          if (entry.name === "app_state" && String(row.key).startsWith("sync."))
+            continue;
+          insertRow(entry.name, columns, row);
+        }
       }
       db.exec("COMMIT");
     } catch (error) {

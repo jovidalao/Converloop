@@ -14,4 +14,7 @@ export const DRILL_ICON_NAMES = [
   "pen-line",
   "message-circle",
   "book-open-check",
+  "scale",
+  "wand-sparkles",
+  "messages-square",
 ] as const;

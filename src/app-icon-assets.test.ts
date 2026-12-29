@@ -4,7 +4,7 @@ import { inflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 
 const SOURCE_SHA256 =
-  "01548f3cb04a879687b293d7635e220e45e02e38cf74302f462ad780b4040f2b";
+  "8fa4880f94a4465a4c87a79dabb71c08d3c28ac688fc1975120107515be421e1";
 
 const EXPECTED_PNG_SIZES = {
   "assets/brand/app-icon-source.png": 1024,
@@ -21,15 +21,15 @@ const EXPECTED_ROUNDED_ICON_PATHS = [
 
 const EXPECTED_GENERATED_HASHES = {
   "assets/icon.png":
-    "2d3a110cca7353be7c8a864b0464553b96b156e2887d0e38f3e29c12b84d6721",
+    "6081359aa25d6c4e89c8ad302029a0537ac6f9c38a5e2a9b3c8d05b3d7b93fae",
   "assets/icon.icns":
-    "2785e2795772a95395b6850bd5cbe9856154d1025e42931af1a8f8ab53956cb3",
+    "c410093cfbde8d543187b70d354f05a3e8b7335d16f995766d5c386a891eaa75",
   "assets/icon.ico":
-    "787c4f10d421a099a3cd074919fd5abf5b59166bfab6b5c4366771456a222d99",
+    "8102c472cb67bf8aa48aae2d5007064311450be75f18f90ba539bd8be76f3062",
   "public/icon.png":
-    "2d3a110cca7353be7c8a864b0464553b96b156e2887d0e38f3e29c12b84d6721",
+    "6081359aa25d6c4e89c8ad302029a0537ac6f9c38a5e2a9b3c8d05b3d7b93fae",
   "public/favicon-32x32.png":
-    "c41f9358de4e615bc8fcdf15dd6df96ac91ac07123c53bdbbb0aeec3044f93ef",
+    "de4d8201db649331ebed96184a6a793311db66acdeb2fad555d5f1b6b74fc5b6",
 } as const;
 
 function repositoryFile(path: string): URL {
@@ -190,7 +190,7 @@ function readRgbaPngBounds(path: string): PngBounds {
   };
 }
 
-describe("Electron app icon assets", () => {
+describe("Desktop app icon assets", () => {
   it.each(
     EXPECTED_ROUNDED_ICON_PATHS,
   )("%s uses the coordinated rounded rectangle and optical margins", (path) => {
@@ -217,7 +217,7 @@ describe("Electron app icon assets", () => {
     expect(icon.insets).toEqual({
       top: 100,
       right: 100,
-      bottom: 100,
+      bottom: 92, // The macOS renderer extends the shadow below the tile.
       left: 100,
     });
     expect(icon.alphaAt(0, 0)).toBe(0);
@@ -270,6 +270,8 @@ describe("Electron app icon assets", () => {
     const expectedReferences = {
       "README.md": 'src="public/icon.png"',
       "README.zh-CN.md": 'src="public/icon.png"',
+      "src/components/ChatView.tsx": 'src="/icon.png"',
+      "src/components/OnboardingWizard.tsx": 'src="/icon.png"',
       "src/components/AboutView.tsx": 'src="/icon.png"',
       "index.html": 'href="/favicon-32x32.png"',
     } as const;

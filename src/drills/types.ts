@@ -36,6 +36,9 @@ export interface DrillLocaleOverride {
 // OPTIONAL fields with defaults that reproduce the pre-capability behavior, so old documents keep
 // working untouched (compat rule #1 — see capabilities.ts).
 export interface DrillDefinition {
+  /** Immutable shelf preset. The editable sprint has a different conversation structure. */
+  sceneId?: string;
+  customScene?: import("./scenes").Scene;
   format: 1;
   name: string;
   description: string;

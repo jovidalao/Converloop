@@ -111,13 +111,19 @@ function toGeminiSchema(node: unknown): unknown {
 type Body = Record<string, unknown>;
 
 /** Matches the official generateContent request body; shared between the adapter and unit tests. */
-export function buildGeminiRequestBody(opts: GenerateOptions): Body {
+export function buildGeminiRequestBody(
+  opts: GenerateOptions,
+  model = "",
+): Body {
   const { contents, systemInstruction } = toGeminiContents(opts.messages);
   const body: Body = { contents };
   if (systemInstruction) body.systemInstruction = systemInstruction;
 
   const generationConfig: Body = {};
-  if (opts.temperature !== undefined)
+  if (
+    opts.temperature !== undefined &&
+    !(Number(/^gemini-(\d+)/i.exec(model)?.[1]) >= 3)
+  )
     generationConfig.temperature = opts.temperature;
   if (opts.maxTokens !== undefined)
     generationConfig.maxOutputTokens = opts.maxTokens;
@@ -230,7 +236,7 @@ export function createGeminiProvider(cfg: GeminiConfig): ModelProvider {
       const text = await invoke<string>("llm_request", {
         url: geminiGenerateUrl(cfg),
         headers: authHeaders(),
-        body: buildGeminiRequestBody(opts),
+        body: buildGeminiRequestBody(opts, cfg.model),
         credential: cfg.credential,
       });
       const json = JSON.parse(text) as {
@@ -268,7 +274,7 @@ export function createGeminiProvider(cfg: GeminiConfig): ModelProvider {
       await invoke("llm_stream", {
         url: geminiStreamUrl(cfg),
         headers: authHeaders(),
-        body: buildGeminiRequestBody(opts),
+        body: buildGeminiRequestBody(opts, cfg.model),
         credential: cfg.credential,
         onChunk: channel,
       });

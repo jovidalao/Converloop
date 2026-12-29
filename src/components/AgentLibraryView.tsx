@@ -979,19 +979,17 @@ export function AgentLibraryView({
   })).filter((g) => g.items.length > 0);
 
   return (
-    <div className="flex h-full max-w-5xl flex-col overflow-y-auto px-6 pt-14 pb-6">
+    <div className="flex h-full max-w-5xl flex-col overflow-y-auto px-6 pt-4 pb-6">
       <div className="mb-5 flex items-start justify-between gap-4">
         <div className="min-w-0">
-          <h2 className="mt-0 mb-1 text-ui-title font-semibold">
-            {t("agentLibrary.title")}
-          </h2>
+          <h2 className="sr-only">{t("agentLibrary.title")}</h2>
           <p className="m-0 text-ui-body text-ui-muted">
             {t("agentLibrary.description")}
           </p>
           <button
             type="button"
             className="mt-1.5 block text-ui-caption text-ui-muted hover:text-foreground"
-            onClick={() => onOpenView?.("settings-general")}
+            onClick={() => onOpenView?.("profile")}
           >
             {t("agentLibrary.toPreferences")}
           </button>

@@ -1,4 +1,4 @@
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { emitAppEvent } from "../lib/app-events";
 import { db } from "./client";
 import { ensureLegacyConversationLanguageScope } from "./mastery-scope";
@@ -84,4 +84,38 @@ export async function listRecentLearningDataAnnotations(
     .limit(Math.max(1, Math.min(200, Math.floor(limit))))
     .offset(Math.max(0, Math.floor(offset)));
   return rows;
+}
+
+// Reports belong to the last completed turn. Existing turn cleanup, language
+// filtering and backup policies therefore apply even when a chat is edited.
+const SCENE_REPORT = "builtin:scene-report";
+export async function savedSceneReport(conversationId: string, turnId: string) {
+  const [entry] = await db
+    .select({ text: turnAnnotation.bodyMd })
+    .from(turnAnnotation)
+    .innerJoin(turn, eq(turn.id, turnAnnotation.turnId))
+    .where(
+      and(
+        eq(turn.conversationId, conversationId),
+        eq(turn.id, turnId),
+        eq(turnAnnotation.agentId, SCENE_REPORT),
+      ),
+    )
+    .limit(1);
+  return entry?.text;
+}
+
+export async function saveSceneReport(
+  conversationId: string,
+  turnId: string,
+  title: string,
+  report: string,
+) {
+  // INSERT ... SELECT prevents a late model response recreating a deleted note.
+  await db.run(sql`INSERT INTO turn_annotation (id,turn_id,agent_id,title,body_md,created_at)
+ SELECT ${`scene-report:${turnId}`},id,${SCENE_REPORT},${title},${report},${Date.now()}
+ FROM turn WHERE id=${turnId} AND conversation_id=${conversationId}
+ AND exclude_from_context=0 AND copied_from_turn_id IS NULL
+ ON CONFLICT(id) DO NOTHING`);
+  emitAppEvent("learning-data-changed", { turnId });
 }
