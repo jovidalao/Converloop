@@ -76,6 +76,8 @@ pnpm start
 
 桌面版采用 `年.月.当月公开构建序号`。年份取后两位，月份不补零，序号每月从 1 开始。例如 `26.12.1` 表示 2026 年 12 月的第一个公开构建。本地重打包不递增。发布前更新 `package.json`，Git 标签加上 `v` 前缀。
 
+GitHub Actions 在 PR 和 main 推送时生成测试安装包。推送匹配版本的标签后，自动发布已签名并通过公证的 Apple 芯片和 Intel 版 DMG 及 SHA-256 校验文件。Windows 在配置正式签名前仅生成测试包。
+
 ## 贡献与许可
 
 提交改动前请阅读[设计说明](docs/design.md)和[贡献者协议](CLA.md)。项目采用 [GNU AGPL-3.0-or-later](LICENSE) 开源许可，也提供独立的[商业许可](COMMERCIAL.md)。
