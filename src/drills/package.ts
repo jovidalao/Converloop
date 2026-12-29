@@ -26,7 +26,7 @@ const CanonicalTraining = z
     description: z.string().min(1).max(240),
     intro: z.string().max(600).optional(),
     icon: z.string().max(40).optional(),
-    locales: z.record(LocaleOverride).optional(),
+    locales: z.record(z.string(), LocaleOverride).optional(),
     requires: z.array(z.string().min(1).max(80)).default([]),
     behavior: z.object({
       interaction: z.enum(["chat", "say-hidden"]),

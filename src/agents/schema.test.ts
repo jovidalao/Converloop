@@ -127,6 +127,21 @@ describe("tutorJsonSchema", () => {
 });
 
 describe("tutorMemoryJsonSchema", () => {
+  it("keeps defaulted arrays optional and disallows unknown provider keys", () => {
+    const { schema } = tutorMemoryJsonSchema();
+    expect(schema.required).toEqual(["expression_gap"]);
+    expect(schema.additionalProperties).toBe(false);
+    expect(schema.properties).toMatchObject({
+      issue_keys: {
+        items: {
+          additionalProperties: false,
+          properties: { issue_index: { type: "integer", minimum: 0 } },
+        },
+      },
+    });
+    expect(JSON.stringify(schema)).not.toContain('"$ref"');
+  });
+
   it("keeps the background memory pass schema small and key-focused", () => {
     const { name, schema } = tutorMemoryJsonSchema(false);
     expect(name).toBe("TutorMemoryKeying");

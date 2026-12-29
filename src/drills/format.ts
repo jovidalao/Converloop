@@ -42,7 +42,7 @@ const Frontmatter = z
     tags: z.array(z.string()).optional(),
     author: z.string().optional(),
     version: z.union([z.string(), z.number()]).optional(),
-    locales: z.record(LocaleOverride).optional(),
+    locales: z.record(z.string(), LocaleOverride).optional(),
     interaction: z.enum(["chat", "say-hidden"]).default("chat"),
     setup: z.enum(["none", "topic", "review-items"]).default("topic"),
     grading: z.enum(["tutor", "standard-answer", "none"]).default("tutor"),

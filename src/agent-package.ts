@@ -42,7 +42,7 @@ const LegacyAgentPackageSchema = z.object({
   }),
   files: z.object({
     "prompt.md": z.string().min(1),
-    "schema.json": z.record(z.unknown()).nullable().optional(),
+    "schema.json": z.record(z.string(), z.unknown()).nullable().optional(),
     "examples.json": z.array(z.unknown()).default([]),
   }),
 });
@@ -57,7 +57,7 @@ const PackageBaseItem = z.object({
   writebackPolicy: z
     .enum(LEARNING_AGENT_WRITEBACK_POLICY_VALUES)
     .default("none"),
-  outputSchema: z.record(z.unknown()).nullable().optional(),
+  outputSchema: z.record(z.string(), z.unknown()).nullable().optional(),
   examples: z.array(z.unknown()).default([]),
 });
 
