@@ -60,7 +60,7 @@ const TYPE_MAP: Record<string, string> = {
   object: "OBJECT",
 };
 
-// JSON Schema (produced by zod-to-json-schema) → Gemini responseSchema:
+// JSON Schema (produced by Zod) → Gemini responseSchema:
 // uppercase types, keep enum/required/properties/items, drop additionalProperties / $schema and other unsupported keys.
 function toGeminiSchema(node: unknown): unknown {
   if (node === null || typeof node !== "object") return node;
