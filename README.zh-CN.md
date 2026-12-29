@@ -74,6 +74,8 @@ pnpm start
 
 `pnpm dist` 在 `release/mygo` 生成本地测试安装包。`pnpm dev` 和 `pnpm dist:electron` 保留 Electron 兼容路径。可在「关于」开启 GitHub 自动下载更新，验证签名并确认后重启安装。
 
+桌面版采用 `年.月.当月公开构建序号`。年份取后两位，月份不补零，序号每月从 1 开始。例如 `26.12.1` 表示 2026 年 12 月的第一个公开构建。本地重打包不递增。发布前更新 `package.json`，Git 标签加上 `v` 前缀。
+
 ## 贡献与许可
 
 提交改动前请阅读[设计说明](docs/design.md)和[贡献者协议](CLA.md)。项目采用 [GNU AGPL-3.0-or-later](LICENSE) 开源许可，也提供独立的[商业许可](COMMERCIAL.md)。

@@ -125,3 +125,20 @@ it.runIf(process.platform === "darwin")(
     }
   },
 );
+
+it.each([
+  ["0.1.1", "26.12.1", true],
+  ["26.12.1", "26.12.1", false],
+  ["26.12.9", "26.12.10", true],
+  ["26.9.12", "26.10.1", true],
+  ["26.12.10", "27.1.1", true],
+  ["27.1.1", "26.12.10", false],
+])("compares public builds %s → %s", (current, latest, expected) => {
+  const plan = releasePlan(
+    { tag_name: `v${latest}` },
+    current,
+    "darwin",
+    "arm64",
+  );
+  expect(plan.result.hasUpdate).toBe(expected);
+});

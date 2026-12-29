@@ -74,6 +74,8 @@ pnpm start
 
 Run `pnpm dist` for a local test installer in `release/mygo`. The Electron fallback uses `pnpm dev` and `pnpm dist:electron`. In About, opt into automatic downloads from GitHub. Installation requires confirmation and a matching publisher signature.
 
+Desktop versions use `YY.M.N`. The last number counts public builds in that month, starting at 1. For example, `26.12.1` is the first public build of December 2026. Local rebuilds keep the same version. Set the version in `package.json` before tagging the release as `vYY.M.N`.
+
 ## Contributing and licensing
 
 Read the [design notes](docs/design.md) and [contributor agreement](CLA.md) before opening a pull request. Converloop is available under the [GNU AGPL-3.0-or-later](LICENSE) or a separate [commercial license](COMMERCIAL.md).

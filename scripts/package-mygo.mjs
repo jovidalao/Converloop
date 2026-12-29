@@ -15,7 +15,11 @@ import path from "node:path";
 import { verifyWindowsIcon } from "./windows-icon.mjs";
 
 const { version } = JSON.parse(readFileSync("package.json", "utf8"));
-assert.match(version, /^\d+\.\d+\.\d+$/);
+assert.match(
+  version,
+  /^\d{2}\.(?:[1-9]|1[0-2])\.[1-9]\d*$/,
+  "Expected YY.M.N, where N counts public builds for that month from 1",
+);
 const signed = process.argv.includes("--signed");
 const env = process.env;
 if (env.GITHUB_REF_TYPE === "tag") {
